@@ -16,9 +16,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.logging.Level;
 
-import de.hpi.swa.trufflesqueak.nodes.plugins.network.SqueakSocketContext;
 import org.graalvm.collections.UnmodifiableEconomicMap;
-
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -37,7 +35,6 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.utilities.CyclicAssumption;
-
 import de.hpi.swa.trufflesqueak.SqueakImage;
 import de.hpi.swa.trufflesqueak.SqueakLanguage;
 import de.hpi.swa.trufflesqueak.SqueakOptions.SqueakContextOptions;
@@ -80,6 +77,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.B2D;
 import de.hpi.swa.trufflesqueak.nodes.plugins.BitBlt;
 import de.hpi.swa.trufflesqueak.nodes.plugins.JPEGReader;
 import de.hpi.swa.trufflesqueak.nodes.plugins.Zip;
+import de.hpi.swa.trufflesqueak.nodes.plugins.network.SqueakSocketContext;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.nodes.process.SignalSemaphoreNodeGen;
 import de.hpi.swa.trufflesqueak.shared.SqueakImageLocator;
@@ -235,6 +233,7 @@ public final class SqueakImageContext {
     public final BitBlt bitblt = new BitBlt(this);
     public String[] dropPluginFileList = ArrayUtils.EMPTY_STRINGS_ARRAY;
     public final JPEGReader jpegReader = new JPEGReader();
+    @CompilationFinal(dimensions = 1) private final byte[] sessionId = new byte[4];
     public final SqueakSocketContext squeakSocketContext = new SqueakSocketContext();
     public final Zip zip = new Zip();
 
@@ -256,6 +255,7 @@ public final class SqueakImageContext {
         assert homePath != null && homePath.exists() : "Home directory does not exist: " + homePath;
         initializeMethodCache();
 
+        ArrayUtils.fillRandomly(sessionId);
         DebugUtils.registerContext(this);
     }
 
@@ -1288,6 +1288,11 @@ public final class SqueakImageContext {
 
     public NativeObject asByteArray(final byte[] bytes) {
         return NativeObject.newNativeBytes(byteArrayClass, bytes);
+    }
+
+    /** Returns a copy of the random bytes that identify this session. */
+    public byte[] getSessionId() {
+        return sessionId.clone();
     }
 
     public NativeObject asByteString(final byte[] bytes) {
