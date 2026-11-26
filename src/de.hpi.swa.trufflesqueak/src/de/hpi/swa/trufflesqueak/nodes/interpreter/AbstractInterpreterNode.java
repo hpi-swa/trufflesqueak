@@ -13,6 +13,10 @@ import com.oracle.truffle.api.CompilerDirectives.EarlyInline;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
 import com.oracle.truffle.api.bytecode.BytecodeDSLAccess;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.GenerateInline;
+import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -44,6 +48,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractDispatchNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0NodeFactory.Dispatch0NodeGen;
@@ -52,6 +57,7 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2NodeFactory.Disp
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchNaryNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchValueNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchValueWithArgNodeGen;
+import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNodeFactory.ReadLiteralVariableNodeGen;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
@@ -148,12 +154,15 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         return false;
     }
 
-    static final class ReadLiteralVariableNode extends AbstractNode {
-        private final SqueakObjectAt0NodeGen at0Node = insert((SqueakObjectAt0NodeGen) SqueakObjectAt0NodeGen.create());
+    @GenerateInline(false)
+    abstract static class ReadLiteralVariableNode extends AbstractNode {
+        abstract Object execute(Object literal);
 
-        Object execute(final Node node, final Object literal) {
+        @Specialization
+        protected static Object doSpecialized(final Object literal,
+                        @Bind final Node node,
+                        @Cached(inline = true) final SqueakObjectAt0Node at0Node) {
             final Object value = at0Node.execute(node, literal, ASSOCIATION.VALUE);
-
             if (value instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
                 CompilerDirectives.transferToInterpreter();
                 final Object resolved = obj.resolveForwardingPointer();
@@ -287,13 +296,13 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
      * Literals
      */
 
-    protected static final Object getLiteralVariableOrCreateLiteralNode(final Object literal) {
+    protected final Object getLiteralVariableOrCreateLiteralNode(final Object literal) {
         if (literal instanceof final AbstractSqueakObjectWithClassAndHash l) {
             final String squeakClassName = l.getSqueakClassName();
             if (ArrayUtils.containsEqual(READONLY_CLASSES, squeakClassName)) {
                 return SqueakObjectAt0NodeGen.executeUncached(literal, ASSOCIATION.VALUE);
             } else {
-                return new ReadLiteralVariableNode();
+                return insert(ReadLiteralVariableNodeGen.create());
             }
         } else {
             throw SqueakException.create("Unexpected literal", literal);
@@ -302,8 +311,8 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
 
     protected final Object readLiteralVariable(final int currentPC, final int index) {
         final Object literalVariableOrNode = getData(currentPC);
-        if (literalVariableOrNode instanceof final ReadLiteralVariableNode node) {
-            return node.execute(this, code.getAndResolveLiteral(index));
+        if (literalVariableOrNode instanceof final ReadLiteralVariableNodeGen node) {
+            return node.execute(code.getAndResolveLiteral(index));
         } else {
             if (literalVariableOrNode instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
