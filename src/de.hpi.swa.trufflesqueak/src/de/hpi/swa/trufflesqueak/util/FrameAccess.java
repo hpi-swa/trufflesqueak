@@ -418,6 +418,13 @@ public final class FrameAccess {
         frame.clearObjectStatic(SlotIndices.STACK_START + sp);
     }
 
+    public static void pushToStack(final VirtualFrame frame, final Object value) {
+        final int stackPointer = FrameAccess.getStackPointer(frame) + 1;
+        assert stackPointer <= FrameAccess.getCodeObject(frame).getMaxStackSize() : "Bad stack pointer";
+        FrameAccess.setStackPointer(frame, stackPointer);
+        FrameAccess.setStackValue(frame, stackPointer - 1, value);
+    }
+
     public static void terminateFrame(final Frame frame) {
         setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);
         setSender(frame, NilObject.SINGLETON);
