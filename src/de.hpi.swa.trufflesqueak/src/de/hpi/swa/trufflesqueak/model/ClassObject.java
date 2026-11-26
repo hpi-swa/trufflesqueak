@@ -98,10 +98,12 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     public ObjectLayout getLayout() {
         if (layout == null) {
             /*
-             * Do not invalidate here: megamorphic callers such as `Behavior>>new` reach this once
-             * for every class that is instantiated for the first time, and would be recompiled
-             * each time.
+             * Only invalidate code that folded this class. Uncached allocations see many classes,
+             * and the first instance of each must not invalidate them.
              */
+            if (CompilerDirectives.isPartialEvaluationConstant(this)) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+            }
             initializeLayout();
         }
         return layout;
