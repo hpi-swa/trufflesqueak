@@ -95,7 +95,6 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.Dispatch
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.ResolveMethodNode;
-import de.hpi.swa.trufflesqueak.nodes.interpreter.PushToStackNode;
 import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsNode.CheckForInterruptsFullNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -306,10 +305,9 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimSignalNode extends AbstractPrimitiveWithFrameNode implements Primitive0WithFallback {
         @Specialization(guards = "isSemaphore(receiver)")
         protected static final Object doSignal(final VirtualFrame frame, final PointersObject receiver,
-                        @Cached final SignalSemaphoreNode signalSemaphoreNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final SignalSemaphoreNode signalSemaphoreNode) {
             if (signalSemaphoreNode.executeSignal(frame, receiver)) {
-                pushNode.execute(frame, receiver);
+                FrameAccess.pushToStack(frame, receiver);
                 throw ProcessSwitch.SINGLETON;
             } else {
                 return receiver;
@@ -328,8 +326,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final AbstractPointersObjectWriteNode writeNode,
                         @Cached final AddLastLinkToListNode addLastLinkToListNode,
                         @Cached final WakeHighestPriorityNode wakeHighestPriorityNode,
-                        @Cached final GetActiveProcessNode getActiveProcessNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final GetActiveProcessNode getActiveProcessNode) {
             assert isSemaphore(receiver);
             final long excessSignals = pointersReadNode.executeLong(receiver, SEMAPHORE.EXCESS_SIGNALS);
             if (excessSignals > 0) {
@@ -338,7 +335,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             } else {
                 addLastLinkToListNode.execute(getActiveProcessNode.execute(node), receiver);
                 wakeHighestPriorityNode.executeWake(frame);
-                pushNode.execute(frame, receiver);
+                FrameAccess.pushToStack(frame, receiver);
                 throw ProcessSwitch.SINGLETON;
             }
         }
@@ -350,14 +347,13 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final Object doResume(final VirtualFrame frame, final PointersObject receiver,
                         @Cached final AbstractPointersObjectReadNode readNode,
-                        @Cached final ResumeProcessNode resumeProcessNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final ResumeProcessNode resumeProcessNode) {
             if (!(readNode.execute(receiver, PROCESS.SUSPENDED_CONTEXT) instanceof ContextObject)) {
                 CompilerDirectives.transferToInterpreter();
                 throw PrimitiveFailed.GENERIC_ERROR;
             }
             if (resumeProcessNode.executeResume(frame, receiver)) {
-                pushNode.execute(frame, receiver);
+                FrameAccess.pushToStack(frame, receiver);
                 throw ProcessSwitch.SINGLETON;
             } else {
                 return receiver;
@@ -373,11 +369,10 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final Object doSuspendActiveProcess(final VirtualFrame frame, @SuppressWarnings("unused") final PointersObject receiver,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Exclusive @Cached final GetActiveProcessNode getActiveProcessNode,
-                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode) {
             wakeHighestPriorityNode.executeWake(frame);
             /* Leave `nil` as result on stack. */
-            pushNode.execute(frame, NilObject.SINGLETON);
+            FrameAccess.pushToStack(frame, NilObject.SINGLETON);
             throw ProcessSwitch.SINGLETON;
         }
 
@@ -408,11 +403,10 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final Object doSuspendActiveProcess(final VirtualFrame frame, @SuppressWarnings("unused") final PointersObject receiver,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Exclusive @Cached final GetActiveProcessNode getActiveProcessNode,
-                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode) {
             wakeHighestPriorityNode.executeWake(frame);
             /* Leave `nil` as result on stack. */
-            pushNode.execute(frame, NilObject.SINGLETON);
+            FrameAccess.pushToStack(frame, NilObject.SINGLETON);
             throw ProcessSwitch.SINGLETON;
         }
 
@@ -868,13 +862,12 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final Object doGC(final VirtualFrame frame, @SuppressWarnings("unused") final Object receiver,
                         @Bind final SqueakImageContext image,
-                        @Cached final CheckForInterruptsFullNode interruptNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final CheckForInterruptsFullNode interruptNode) {
             final Object result = GCHelper.doGC(image, true);
             try {
                 interruptNode.execute(frame);
             } catch (final ProcessSwitch ps) {
-                pushNode.execute(frame, result);
+                FrameAccess.pushToStack(frame, result);
                 throw ps;
             }
             return result;
@@ -887,13 +880,12 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final Object doGC(final VirtualFrame frame, @SuppressWarnings("unused") final Object receiver,
                         @Bind final SqueakImageContext image,
-                        @Cached final CheckForInterruptsFullNode interruptNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final CheckForInterruptsFullNode interruptNode) {
             final Object result = GCHelper.doGC(image, false);
             try {
                 interruptNode.execute(frame);
             } catch (final ProcessSwitch ps) {
-                pushNode.execute(frame, result);
+                FrameAccess.pushToStack(frame, result);
                 throw ps;
             }
             return result;
@@ -923,8 +915,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final GetActiveProcessNode getActiveProcessNode,
                         @Cached final AbstractPointersObjectReadNode pointersReadNode,
                         @Cached final AddLastLinkToListNode addLastLinkToListNode,
-                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode) {
             final PointersObject activeProcess = getActiveProcessNode.execute(node);
             final long priority = pointersReadNode.executeLong(activeProcess, PROCESS.PRIORITY);
             final ArrayObject processLists = pointersReadNode.executeArray(scheduler, PROCESS_SCHEDULER.PROCESS_LISTS);
@@ -934,7 +925,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             }
             addLastLinkToListNode.execute(activeProcess, processList);
             wakeHighestPriorityNode.executeWake(frame);
-            pushNode.execute(frame, NilObject.SINGLETON);
+            FrameAccess.pushToStack(frame, NilObject.SINGLETON);
             throw ProcessSwitch.SINGLETON;
         }
     }
@@ -977,12 +968,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final PointersObject doExitNonEmpty(final VirtualFrame frame, final PointersObject mutex, @SuppressWarnings("unused") final Object firstLink,
                             @Cached final AbstractPointersObjectReadNode readNode,
                             @Exclusive @Cached final AbstractPointersObjectWriteNode writeNode,
-                            @Cached final ResumeProcessNode resumeProcessNode,
-                            @Cached final PushToStackNode pushNode) {
+                            @Cached final ResumeProcessNode resumeProcessNode) {
                 final PointersObject owningProcess = mutex.removeFirstLinkOfList(readNode, writeNode);
                 writeNode.execute(mutex, MUTEX.OWNER, owningProcess);
                 if (resumeProcessNode.executeResume(frame, owningProcess)) {
-                    pushNode.execute(frame, mutex);
+                    FrameAccess.pushToStack(frame, mutex);
                     throw ProcessSwitch.SINGLETON;
                 } else {
                     return mutex;
@@ -1038,12 +1028,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final Object doEnter(final VirtualFrame frame, final PointersObject mutex, @SuppressWarnings("unused") final Object mutexOwner,
                         final PointersObject effectiveProcess,
                         @Cached final AddLastLinkToListNode addLastLinkToListNode,
-                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final WakeHighestPriorityNode wakeHighestPriorityNode) {
             addLastLinkToListNode.execute(effectiveProcess, mutex);
             wakeHighestPriorityNode.executeWake(frame);
             /* Leave `false` as result on stack. */
-            pushNode.execute(frame, BooleanObject.FALSE);
+            FrameAccess.pushToStack(frame, BooleanObject.FALSE);
             throw ProcessSwitch.SINGLETON;
         }
     }
@@ -1356,8 +1345,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final Object doRelinquish(final VirtualFrame frame, final Object receiver, final long timeMicroseconds,
                         @Bind final SqueakImageContext image,
-                        @Cached final CheckForInterruptsFullNode interruptNode,
-                        @Cached final PushToStackNode pushNode) {
+                        @Cached final CheckForInterruptsFullNode interruptNode) {
             try {
                 // Register this thread to be notified if an interrupt occurs.
                 image.interrupt.setVMThread(Thread.currentThread());
@@ -1366,7 +1354,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                 try {
                     interruptNode.execute(frame);
                 } catch (final ProcessSwitch ps) {
-                    pushNode.execute(frame, receiver);
+                    FrameAccess.pushToStack(frame, receiver);
                     throw ps;
                 }
 
