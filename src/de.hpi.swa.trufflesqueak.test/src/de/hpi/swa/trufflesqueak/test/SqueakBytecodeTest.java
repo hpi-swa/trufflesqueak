@@ -17,6 +17,7 @@ import java.util.List;
 
 import org.junit.Test;
 import com.oracle.truffle.api.Truffle;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.NonLocalReturn;
@@ -796,5 +797,17 @@ public final class SqueakBytecodeTest extends AbstractSqueakTestCaseWithDummyIma
         final int oldNumSlots = method.getFrameDescriptor().getNumberOfSlots();
         method.atput0(method.getBytecodeOffset() + 1, 0x70); // pop -> self needs more stack slots
         assertTrue(method.getFrameDescriptor().getNumberOfSlots() > oldNumSlots);
+    }
+
+    @Test
+    public void testContextSlotsAboveStackPointerAreNil() {
+        final CompiledCodeObject method = makeMethod(makeHeaderWord(0, 4, 2, false, false), new Object[0], 0x7C);
+        final MaterializedFrame frame = Truffle.getRuntime().createMaterializedFrame(FrameAccess.newWith(NilObject.SINGLETON, null, NilObject.SINGLETON), method.getFrameDescriptor());
+        final ContextObject contextObject = ContextObject.createMaterialized(frame);
+        FrameAccess.setStackValue(frame, 0, BooleanObject.TRUE);
+        FrameAccess.setStackValue(frame, 2, BooleanObject.TRUE); // stale value above the stack pointer
+        FrameAccess.setStackPointer(frame, 1);
+        assertSame(BooleanObject.TRUE, contextObject.atTemp(0));
+        assertSame(NilObject.SINGLETON, contextObject.atTemp(2));
     }
 }
