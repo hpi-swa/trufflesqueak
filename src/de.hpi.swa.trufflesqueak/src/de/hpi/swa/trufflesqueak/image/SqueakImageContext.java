@@ -10,6 +10,7 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.ref.ReferenceQueue;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -228,12 +229,13 @@ public final class SqueakImageContext {
     @CompilationFinal private PointersObject scheduler;
     @CompilationFinal private Object smalltalkScope;
 
-    /* Plugins */
-    public final Map<String, SymbolLookup> loadedLibraries = new HashMap<>();
+    /* Plugins (fields sorted alphabetically) */
     public final B2D b2d = new B2D(this);
     public final BitBlt bitblt = new BitBlt(this);
     public String[] dropPluginFileList = ArrayUtils.EMPTY_STRINGS_ARRAY;
+    public final ArrayList<Object> interpreterProxyObjects = new ArrayList<>();
     public final JPEGReader jpegReader = new JPEGReader();
+    public final Map<String, SymbolLookup> loadedLibraries = new HashMap<>();
     @CompilationFinal(dimensions = 1) private final byte[] sessionId = new byte[4];
     public final SqueakSocketContext squeakSocketContext = new SqueakSocketContext();
     public final Zip zip = new Zip();
