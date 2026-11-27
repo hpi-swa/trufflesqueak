@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.logging.Level;
 
 import org.graalvm.polyglot.Engine;
-
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -42,11 +41,11 @@ import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.LanguageInfo;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.Source.LiteralBuilder;
 import com.oracle.truffle.api.source.Source.SourceBuilder;
 import com.oracle.truffle.api.utilities.TriState;
-
 import de.hpi.swa.trufflesqueak.SqueakLanguage;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakExceptionWrapper;
@@ -2176,9 +2175,21 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveHostIdentityHashCode")
     protected abstract static class PrimHostIdentityHashCodeNode extends AbstractPrimitiveNode implements Primitive1 {
-        @Specialization
-        protected static final long identityHashCode(@SuppressWarnings("unused") final Object receiver, final Object object) {
-            return System.identityHashCode(object);
+        /* Interop values such as host objects can be wrapped differently each time, so use interop identity. */
+        @Specialization(limit = "2")
+        protected static final long identityHashCode(@SuppressWarnings("unused") final Object receiver, final Object object,
+                        @Bind final Node node,
+                        @CachedLibrary("object") final InteropLibrary lib,
+                        @Cached final InlinedConditionProfile hasIdentityProfile) {
+            if (hasIdentityProfile.profile(node, lib.hasIdentity(object))) {
+                try {
+                    return lib.identityHashCode(object);
+                } catch (final UnsupportedMessageException e) {
+                    throw CompilerDirectives.shouldNotReachHere(e);
+                }
+            } else {
+                return System.identityHashCode(object);
+            }
         }
     }
 
