@@ -18,6 +18,7 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants.ObjectHeader;
 import de.hpi.swa.trufflesqueak.image.SqueakImageReader;
 import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
+import de.hpi.swa.trufflesqueak.interop.SqueakLanguageView;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
@@ -244,5 +245,12 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
     @Test
     public void testHostFieldOfSubclassHidesSuperclassField() throws Exception {
         assertEquals(2L, InteropLibrary.getUncached().readMember(JavaObjectWrapper.wrap(new HostSub()), "value"));
+    }
+
+    @Test
+    public void testLanguageViewOfValueFromOtherLanguage() {
+        // Truffle requests language views for primitives and values of other languages (here: host).
+        final Object hostObject = image.env.asGuestValue(new Object());
+        assertTrue(InteropLibrary.getUncached().hasLanguageId(SqueakLanguageView.create(hostObject)));
     }
 }
