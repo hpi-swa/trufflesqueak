@@ -26,6 +26,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeVisitor;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.AbstractStandardSendReturn;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.CannotReturnToTarget;
@@ -574,6 +575,17 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     protected static final RuntimeException unknownBytecode(final int pc, final int b) {
         CompilerDirectives.transferToInterpreter();
         throw CompilerDirectives.shouldNotReachHere("Unknown bytecode: " + b + " at pc = " + pc);
+    }
+
+    /**
+     * Primitive failures are handled by the dispatch nodes that execute primitives. A failure that
+     * reaches a bytecode loop was thrown while executing a bytecode, for example by a node that is
+     * shared between primitives and bytecodes. Report it here instead of letting an unrelated
+     * primitive further up the stack handle it.
+     */
+    protected final RuntimeException unexpectedPrimitiveFailure(final PrimitiveFailed e) {
+        CompilerDirectives.transferToInterpreter();
+        throw CompilerDirectives.shouldNotReachHere("Unexpected primitive failure (code " + e.getPrimFailCode() + ") while executing a bytecode of " + code);
     }
 
     public static final int calculateShortOffset(final int bytecode) {

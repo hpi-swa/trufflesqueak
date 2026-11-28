@@ -17,6 +17,7 @@ import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.nodes.LoopNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.CountingConditionProfile;
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.AbstractStandardSendReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
@@ -1015,6 +1016,8 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
         } catch (final StackOverflowError e) {
             CompilerDirectives.transferToInterpreter();
             throw image.tryToSignalLowSpace(frame, e);
+        } catch (final PrimitiveFailed e) {
+            throw unexpectedPrimitiveFailure(e);
         }
     }
 
