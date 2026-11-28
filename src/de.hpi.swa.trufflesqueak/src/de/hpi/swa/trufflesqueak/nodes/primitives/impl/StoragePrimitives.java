@@ -26,7 +26,6 @@ import com.oracle.truffle.api.profiles.InlinedIntValueProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
-import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.ActiveContextUnbindException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
@@ -233,12 +232,8 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            try {
-                atPut0Node.execute(node, receiver, index - 1, value);
-                return value;
-            } catch (final ActiveContextUnbindException e) {
-                throw PrimitiveFailed.BAD_ARGUMENT;
-            }
+            atPut0Node.execute(node, receiver, index - 1, value);
+            return value;
         }
     }
 
@@ -251,12 +246,8 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            try {
-                atPut0Node.execute(node, target, index - 1, value);
-                return value;
-            } catch (final ActiveContextUnbindException e) {
-                throw PrimitiveFailed.BAD_ARGUMENT;
-            }
+            atPut0Node.execute(node, target, index - 1, value);
+            return value;
         }
     }
 
@@ -474,12 +465,8 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            try {
-                atPut0Node.execute(node, receiver, index - 1, value);
-                return value;
-            } catch (final ActiveContextUnbindException e) {
-                throw PrimitiveFailed.BAD_ARGUMENT;
-            }
+            atPut0Node.execute(node, receiver, index - 1, value);
+            return value;
         }
     }
 
@@ -491,12 +478,8 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            try {
-                atPut0Node.execute(node, target, index - 1, value);
-                return value;
-            } catch (final ActiveContextUnbindException e) {
-                throw PrimitiveFailed.BAD_ARGUMENT;
-            }
+            atPut0Node.execute(node, target, index - 1, value);
+            return value;
         }
     }
 

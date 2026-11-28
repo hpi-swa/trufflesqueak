@@ -24,7 +24,7 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
-import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.ActiveContextUnbindException;
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -974,10 +974,15 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     public void unbindFromFrame() {
         assert hasTruffleFrame();
 
-        // ToDo: Ensure primitives only operate on heap-based Contexts.
         if (isPotentiallyActiveOnTruffleStack() && isActuallyActiveOnTruffleStack()) {
+            /*
+             * A context that is running on the Truffle stack cannot give up its frame. Only
+             * primitives get here: store bytecodes force their receiver to the heap before they
+             * write (see AbstractInterpreterNode#ensureContextReceiverIsNotActive), so there is
+             * always a primitive that can fail.
+             */
             CompilerDirectives.transferToInterpreter();
-            throw new ActiveContextUnbindException();
+            throw PrimitiveFailed.BAD_ARGUMENT;
         }
 
         // Extract all state from the Truffle frame using the existing slow-path getters

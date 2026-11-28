@@ -20,7 +20,6 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
-import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.ActiveContextUnbindException;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
@@ -70,12 +69,8 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
                         final SqueakObjectInstSizeNode instSizeNode, final SqueakObjectAtPut0Node atput0Node, final InlinedBranchProfile outOfBounceProfile, final Node node) {
             final int instSize = instSizeNode.execute(node, receiver);
             if (inBoundsOfSqueakObject(receiver, instSize, index, sizeNode, node)) {
-                try {
-                    atput0Node.execute(node, receiver, index - 1 + instSize, value);
-                    return value;
-                } catch (final ActiveContextUnbindException e) {
-                    throw PrimitiveFailed.BAD_ARGUMENT;
-                }
+                atput0Node.execute(node, receiver, index - 1 + instSize, value);
+                return value;
             } else {
                 outOfBounceProfile.enter(node);
                 throw PrimitiveFailed.BAD_INDEX;
