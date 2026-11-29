@@ -97,12 +97,17 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      */
     public ObjectLayout getLayout() {
         if (layout == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
+            /*
+             * Do not invalidate here: megamorphic callers such as `Behavior>>new` reach this once
+             * for every class that is instantiated for the first time, and would be recompiled
+             * each time.
+             */
             initializeLayout();
         }
         return layout;
     }
 
+    @TruffleBoundary
     private void initializeLayout() {
         assert format >= 0 : this + " needs a format before it can have a layout";
         layout = new ObjectLayout(getBasicInstanceSize());
@@ -266,10 +271,14 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     /* see SpurMemoryManager>>#ensureBehaviorHash: */
     public void ensureBehaviorHash() {
         if (getSqueakHashInt() == SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN) {
-            CompilerDirectives.transferToInterpreter();
             /* This happens only once for a class and should thus happen on the slow path. */
-            image.enterIntoClassTable(this);
+            enterIntoClassTable();
         }
+    }
+
+    @TruffleBoundary
+    private void enterIntoClassTable() {
+        image.enterIntoClassTable(this);
     }
 
     public ClassObject withEnsuredBehaviorHash() {
