@@ -50,23 +50,27 @@ public abstract class SqueakObjectClassNode extends AbstractNode {
     }
 
     @Specialization
-    protected final ClassObject doSmallInteger(@SuppressWarnings("unused") final long value) {
-        return getContext().smallIntegerClass;
+    protected static final ClassObject doSmallInteger(@SuppressWarnings("unused") final long value,
+                    @Bind final SqueakImageContext image) {
+        return image.smallIntegerClass;
     }
 
     @Specialization
-    protected final ClassObject doDouble(@SuppressWarnings("unused") final double value) {
-        return getContext().smallFloatClass;
+    protected static final ClassObject doDouble(@SuppressWarnings("unused") final double value,
+                    @Bind final SqueakImageContext image) {
+        return image.smallFloatClass;
     }
 
     @Specialization(guards = {"!isAbstractSqueakObject(value)", "!isUsedJavaPrimitive(value)"}, assumptions = "getContext($node).getForeignObjectClassStableAssumption()")
-    protected final ClassObject doForeignObject(@SuppressWarnings("unused") final Object value) {
-        return getContext().getForeignObjectClass();
+    protected static final ClassObject doForeignObject(@SuppressWarnings("unused") final Object value,
+                    @Bind final SqueakImageContext image) {
+        return image.getForeignObjectClass();
     }
 
     @Specialization
-    protected final ClassObject doNil(@SuppressWarnings("unused") final NilObject value) {
-        return getContext().nilClass;
+    protected static final ClassObject doNil(@SuppressWarnings("unused") final NilObject value,
+                    @Bind final SqueakImageContext image) {
+        return image.nilClass;
     }
 
     @Specialization
@@ -77,32 +81,38 @@ public abstract class SqueakObjectClassNode extends AbstractNode {
     }
 
     @Specialization
-    protected final ClassObject doChar(@SuppressWarnings("unused") final char value) {
-        return getContext().characterClass;
+    protected static final ClassObject doChar(@SuppressWarnings("unused") final char value,
+                    @Bind final SqueakImageContext image) {
+        return image.characterClass;
     }
 
     @Specialization
-    protected final ClassObject doContext(@SuppressWarnings("unused") final ContextObject value) {
-        return getContext().methodContextClass;
+    protected static final ClassObject doContext(@SuppressWarnings("unused") final ContextObject value,
+                    @Bind final SqueakImageContext image) {
+        return image.methodContextClass;
     }
 
     @Specialization(guards = "value.isAFullBlockClosure()")
-    protected final ClassObject doFullBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value) {
-        return getContext().getFullBlockClosureClass();
+    protected static final ClassObject doFullBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value,
+                    @Bind final SqueakImageContext image) {
+        return image.getFullBlockClosureClass();
     }
 
     @Specialization(guards = "value.isABlockClosure()")
-    protected final ClassObject doBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value) {
-        return getContext().blockClosureClass;
+    protected static final ClassObject doBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value,
+                    @Bind final SqueakImageContext image) {
+        return image.blockClosureClass;
     }
 
     @Specialization
-    protected final ClassObject doFloat(@SuppressWarnings("unused") final FloatObject value) {
-        return getContext().floatClass;
+    protected static final ClassObject doFloat(@SuppressWarnings("unused") final FloatObject value,
+                    @Bind final SqueakImageContext image) {
+        return image.floatClass;
     }
 
     @Specialization
-    protected final ClassObject doCharacter(@SuppressWarnings("unused") final CharacterObject value) {
-        return getContext().characterClass;
+    protected static final ClassObject doCharacter(@SuppressWarnings("unused") final CharacterObject value,
+                    @Bind final SqueakImageContext image) {
+        return image.characterClass;
     }
 }

@@ -42,8 +42,8 @@ public abstract class LookupMethodNode extends AbstractNode {
 
     @ReportPolymorphism.Megamorphic
     @Specialization(replaces = "doCached")
-    protected final Object doUncached(final ClassObject classObject, final NativeObject selector) {
-        final MethodCacheEntry cachedEntry = getContext().findMethodCacheEntry(classObject, selector);
+    protected static final Object doUncached(final Node node, final ClassObject classObject, final NativeObject selector) {
+        final MethodCacheEntry cachedEntry = getContext(node).findMethodCacheEntry(classObject, selector);
         if (cachedEntry.getResult() == null) {
             cachedEntry.setResult(classObject.lookupInMethodDictSlow(selector));
         }
