@@ -38,7 +38,6 @@ import de.hpi.swa.trufflesqueak.shared.WatchdogBridge;
 public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
     private static final String ENGINE_MODE_OPTION = "engine.Mode";
     private static final String ENGINE_MODE_LATENCY = "latency";
-    private static final String ENGINE_DYNAMIC_COMPILATION_THRESHOLDS_OPTION = "engine.DynamicCompilationThresholds";
 
     private boolean headless;
     private boolean printImagePath;
@@ -49,7 +48,6 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
     private String sourceCode;
     private boolean enableTranscriptForwarding;
     private boolean addEnableEngineModeLatency = true;
-    private boolean addDisableDynamicCompilationThresholds = true;
     private int sdlPollTimeoutMilliseconds;
     private int watchdogTimeoutMinutes;
     private int contextStackDepth = DEFAULT_CONTEXT_STACK_DEPTH;
@@ -102,8 +100,6 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
                 // Check for options explicitly set by user
                 if (arg.contains(ENGINE_MODE_OPTION)) {
                     addEnableEngineModeLatency = false;
-                } else if (arg.contains(ENGINE_DYNAMIC_COMPILATION_THRESHOLDS_OPTION)) {
-                    addDisableDynamicCompilationThresholds = false;
                 }
                 unrecognized.add(arg);
             }
@@ -220,11 +216,6 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
         final boolean enableEngineModeLatency = addEnableEngineModeLatency && hasGraalCompiler;
         if (enableEngineModeLatency) {
             contextBuilder.option(ENGINE_MODE_OPTION, ENGINE_MODE_LATENCY);
-        }
-
-        final boolean disableDynamicCompilationThresholds = addDisableDynamicCompilationThresholds && hasGraalCompiler;
-        if (disableDynamicCompilationThresholds) {
-            contextBuilder.option(ENGINE_DYNAMIC_COMPILATION_THRESHOLDS_OPTION, Boolean.toString(false));
         }
 
         contextBuilder.allowAllAccess(true);
