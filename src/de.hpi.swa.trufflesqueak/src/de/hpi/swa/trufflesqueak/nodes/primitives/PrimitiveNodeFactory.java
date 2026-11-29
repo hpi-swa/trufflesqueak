@@ -172,6 +172,16 @@ public final class PrimitiveNodeFactory {
         }
     }
 
+    /** Whether the named primitive call of the method cannot be resolved or was disabled by the image. */
+    public static boolean isNamedPrimitiveDisabled(final CompiledCodeObject method) {
+        if (!(method.getLiteral(0) instanceof final ArrayObject literal) || !literal.isObjectType()) {
+            return true;
+        }
+        final Object[] values = literal.getObjectStorage();
+        return values.length <= NAMED_PRIMITIVE_FUNCTION_NAME_INDEX || values[NAMED_PRIMITIVE_FUNCTION_NAME_INDEX] == NilObject.SINGLETON ||
+                        values.length > NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX && values[NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX] instanceof final Long index && index < 0;
+    }
+
     public static AbstractPrimitiveNode getOrCreateNamed(final CompiledCodeObject method, final int numReceiverAndArguments) {
         assert method.primitiveIndex() == PRIMITIVE_EXTERNAL_CALL_INDEX;
         SqueakImageContext.getSlow().registerNamedPrimitiveMethod(method);
