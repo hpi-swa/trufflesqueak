@@ -10,10 +10,9 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.ref.ReferenceQueue;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
-import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
-import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.logging.Level;
 
@@ -81,6 +80,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.B2D;
 import de.hpi.swa.trufflesqueak.nodes.plugins.BitBlt;
 import de.hpi.swa.trufflesqueak.nodes.plugins.JPEGReader;
 import de.hpi.swa.trufflesqueak.nodes.plugins.Zip;
+import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.nodes.process.SignalSemaphoreNodeGen;
 import de.hpi.swa.trufflesqueak.shared.SqueakImageLocator;
 import de.hpi.swa.trufflesqueak.tools.SqueakMessageInterceptor;
@@ -175,7 +175,7 @@ public final class SqueakImageContext {
     private int methodCacheRandomish;
     @CompilationFinal(dimensions = 1) private final MethodCacheEntry[] methodCache = new MethodCacheEntry[METHOD_CACHE_SIZE];
     /* Methods with a named primitive, which is looked up again after primitive 89. */
-    private final Set<CompiledCodeObject> namedPrimitiveMethods = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
 
     /* Interpreter state */
     private int primFailCode = 0;
@@ -1089,16 +1089,27 @@ public final class SqueakImageContext {
 
     @TruffleBoundary
     public void registerNamedPrimitiveMethod(final CompiledCodeObject method) {
-        namedPrimitiveMethods.add(method);
+        namedPrimitiveMethods.put(method, PrimitiveNodeFactory.isNamedPrimitiveDisabled(method));
     }
 
-    /* Look up all named primitives again (prim 89). */
+    /*
+     * Look up named primitives again (prim 89), but only those whose call was disabled or enabled
+     * since they were resolved (see PCCByLiterals). Flushing a method drops its call target and
+     * invalidates all compiled code that calls it. The image flushes its caches often (e.g., after
+     * every class definition), so flushing all named primitives each time makes compiled code of
+     * core methods (String>>hash, file streams, ...) short-lived.
+     */
     @TruffleBoundary
     public void flushNamedPrimitives() {
-        for (final CompiledCodeObject method : namedPrimitiveMethods) {
-            method.flushPrimitive();
+        final Iterator<Map.Entry<CompiledCodeObject, Boolean>> iterator = namedPrimitiveMethods.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<CompiledCodeObject, Boolean> entry = iterator.next();
+            final CompiledCodeObject method = entry.getKey();
+            if (method != null && PrimitiveNodeFactory.isNamedPrimitiveDisabled(method) != entry.getValue()) {
+                method.flushPrimitive();
+                iterator.remove();
+            }
         }
-        namedPrimitiveMethods.clear();
     }
 
     /* Clear all cache entries (prim 89). */
