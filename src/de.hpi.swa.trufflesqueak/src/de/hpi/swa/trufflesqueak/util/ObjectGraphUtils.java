@@ -321,16 +321,19 @@ public final class ObjectGraphUtils {
             if (result != null) {
                 result = becomeMap.get(result, result);
             }
-            if (useForwardingPointers) {
-                final MapCursor<Object, Object> cursor = becomeMap.getEntries();
-                while (cursor.advance()) {
-                    final AbstractSqueakObjectWithClassAndHash from = (AbstractSqueakObjectWithClassAndHash) cursor.getKey();
-                    final AbstractSqueakObjectWithClassAndHash to = (AbstractSqueakObjectWithClassAndHash) cursor.getValue();
-                    /* Entries from earlier lazy calls may already forward to `to`; avoid redundant invalidations. */
-                    if (from.isNotForwarded() || from.getForwardingPointer() != to) {
-                        from.forwardTo(to);
-                    }
+            /*
+             * Also needed on the eager path: forwardTo invalidates assumptions that caches (e.g., of
+             * a replaced method) depend on, and the heap traversal does not reach those caches.
+             */
+            final MapCursor<Object, Object> cursor = becomeMap.getEntries();
+            while (cursor.advance()) {
+                /* Entries from earlier lazy calls may already forward to `to`; avoid redundant invalidations. */
+                if (cursor.getKey() instanceof final AbstractSqueakObjectWithClassAndHash from && cursor.getValue() instanceof final AbstractSqueakObjectWithClassAndHash to &&
+                                (from.isNotForwarded() || from.getForwardingPointer() != to)) {
+                    from.forwardTo(to);
                 }
+            }
+            if (useForwardingPointers) {
                 pointersBecomeOneWayFrames(_ -> {
                 }, becomeMap);
             } else {

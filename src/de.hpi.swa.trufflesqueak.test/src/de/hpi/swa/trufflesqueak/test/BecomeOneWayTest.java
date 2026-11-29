@@ -104,6 +104,19 @@ public final class BecomeOneWayTest extends AbstractSqueakTestCaseWithImage {
     }
 
     @Test
+    public void testEagerBecomeForwardsHeapObjects() {
+        final AbstractSqueakObjectWithClassAndHash a = newDummyObject();
+        final AbstractSqueakObjectWithClassAndHash b = newDummyObject();
+        final AbstractSqueakObjectWithClassAndHash c = newDummyObject();
+
+        // C -> nil makes the whole batch eager, but A must still be forwarded (and its assumptions invalidated).
+        image.objectGraphUtils.pointersBecomeOneWay(new Object[]{a, c}, new Object[]{b, NilObject.SINGLETON}, false);
+        assertFalse(image.objectGraphUtils.isUnfollowNeeded());
+        assertSame(b, a.resolveForwardingPointer());
+        assertTrue(b.isNotForwarded());
+    }
+
+    @Test
     public void testForwardedObjectsInArrays() {
         final AbstractSqueakObjectWithClassAndHash a = newDummyObject();
         final AbstractSqueakObjectWithClassAndHash b = newDummyObject();
