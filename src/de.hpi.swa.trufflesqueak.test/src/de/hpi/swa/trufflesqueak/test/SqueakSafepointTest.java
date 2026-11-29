@@ -25,6 +25,7 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
  * as {@link org.graalvm.polyglot.Context#interrupt(Duration)} reach them. Unit tests run on the
  * fallback runtime, so only the interpreter can poll here.
  */
+@SuppressWarnings("static-method")
 public final class SqueakSafepointTest extends AbstractSqueakTestCaseWithDummyImage {
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static boolean loopStillRunning;
