@@ -1774,10 +1774,11 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     }
 
     @EarlyInline
+    @SuppressWarnings("static-method")
     @BytecodeInterpreterHandler(value = BC.EXT_PUSH_PSEUDO_VARIABLE, safepoint = false)
     private int handlePushPseudoVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         if (vstate.getExtB() == 0) {
-            push(frame, vstate.sp++, getOrCreateContext(frame, pc));
+            push(frame, vstate.sp++, FrameAccess.getOrCreateContextWithFrame(frame));
         } else {
             throw unknownBytecode(pc, getByte(state.bytecode, pc));
         }
@@ -1873,7 +1874,9 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         vstate.sp -= numCopied;
         final boolean ignoreContext = (byteB & 0x40) != 0;
         final boolean receiverOnStack = (byteB & 0x80) != 0;
-        final ContextObject outerContext = ignoreContext ? null : getOrCreateContext(frame, pc);
+        CompilerAsserts.partialEvaluationConstant(ignoreContext);
+        CompilerAsserts.partialEvaluationConstant(receiverOnStack);
+        final ContextObject outerContext = ignoreContext ? null : FrameAccess.getOrCreateContextWithFrame(frame);
         final Object receiver = receiverOnStack ? pop(frame, --vstate.sp) : FrameAccess.getReceiver(frame);
         push(frame, vstate.sp++, new BlockClosureObject(false, block, block.getNumArgs(), copiedValues, receiver, outerContext));
         return pc + 3;
@@ -1887,7 +1890,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         CompilerAsserts.partialEvaluationConstant(numCopied);
         final Object[] copiedValues = popN(frame, vstate.sp, numCopied);
         vstate.sp -= numCopied;
-        push(frame, vstate.sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(pc), CompiledCodeObject.class), copiedValues, getOrCreateContext(frame, pc)));
+        push(frame, vstate.sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(pc), CompiledCodeObject.class), copiedValues, FrameAccess.getOrCreateContextWithFrame(frame)));
         final int blockSize = getByteExtended(state.bytecode, pc + 2, vstate.getExtB());
         CompilerAsserts.partialEvaluationConstant(blockSize);
         vstate.resetExtAB();
