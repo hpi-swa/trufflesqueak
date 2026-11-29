@@ -273,8 +273,7 @@ public final class ObjectGraphUtils {
         if (!becomeMap.isEmpty()) {
             flattenForwardPointers();
             if (allAbstractSqueakObjectWithHash) {
-                pointersBecomeOneWayFrames(_ -> {
-                }, becomeMap);
+                pointersBecomeOneWayFrames(null, becomeMap);
             } else {
                 final ObjectTracer roots = ObjectTracer.fromRoots(image, false, FrameHandling.SCAN);
                 pointersBecomeOneWayFrames(roots::addIfUnmarked, becomeMap);
@@ -339,13 +338,55 @@ public final class ObjectGraphUtils {
         }
     }
 
-    @TruffleBoundary
-    private static void pointersBecomeOneWayFrames(final Consumer<Object> tracer, final UnmodifiableEconomicMap<Object, Object> fromToMap) {
-        Truffle.getRuntime().iterateFrames((frameInstance) -> {
-            final Frame current = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
-            if (!FrameAccess.isTruffleSqueakFrame(current)) {
-                return null; // skip
+    private static boolean referencesAnyOf(final Object object, final UnmodifiableEconomicMap<Object, Object> fromToMap) {
+        return object != null && (fromToMap.containsKey(object) || object instanceof final BlockClosureObject closure && closure.referencesAnyOf(fromToMap));
+    }
+
+    private static boolean referencesAnyOf(final Frame frame, final UnmodifiableEconomicMap<Object, Object> fromToMap) {
+        for (final Object argument : frame.getArguments()) {
+            if (referencesAnyOf(argument, fromToMap)) {
+                return true;
             }
+        }
+        final ContextObject context = FrameAccess.getContext(frame);
+        if (context != null && fromToMap.containsKey(context)) {
+            return true;
+        }
+        final boolean[] found = {false};
+        FrameAccess.iterateStackObjects(frame, FrameHandling.SCAN, stackObject -> {
+            if (!found[0] && referencesAnyOf(stackObject, fromToMap)) {
+                found[0] = true;
+            }
+        });
+        return found[0];
+    }
+
+    @TruffleBoundary
+    private static void pointersBecomeOneWayFrames(final Consumer<Object> tracerOrNull, final UnmodifiableEconomicMap<Object, Object> fromToMap) {
+        Truffle.getRuntime().iterateFrames((frameInstance) -> {
+            final Frame current;
+            if (tracerOrNull == null) {
+                /*
+                 * Requesting a frame for writing deoptimizes it. Most frames do not reference any
+                 * of the objects that are being forwarded, so look at them read-only first and
+                 * leave their compiled code alone.
+                 */
+                final Frame readOnly = frameInstance.getFrame(FrameInstance.FrameAccess.READ_ONLY);
+                if (!FrameAccess.isTruffleSqueakFrame(readOnly)) {
+                    return null; // skip
+                }
+                if (!referencesAnyOf(readOnly, fromToMap)) {
+                    return null; // nothing to patch, continue
+                }
+                current = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
+            } else {
+                current = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
+                if (!FrameAccess.isTruffleSqueakFrame(current)) {
+                    return null; // skip
+                }
+            }
+            final Consumer<Object> tracer = tracerOrNull == null ? _ -> {
+            } : tracerOrNull;
             final Object[] arguments = current.getArguments();
             for (int i = 0; i < arguments.length; i++) {
                 final Object argument = arguments[i];

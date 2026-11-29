@@ -248,6 +248,19 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         }
     }
 
+    /** Whether {@link #pointersBecomeOneWay} would change this closure. */
+    public boolean referencesAnyOf(final UnmodifiableEconomicMap<Object, Object> fromToMap) {
+        if (receiver != null && fromToMap.containsKey(receiver) || block != null && fromToMap.containsKey(block) || outerContext != null && fromToMap.containsKey(outerContext)) {
+            return true;
+        }
+        for (final Object value : copiedValues) {
+            if (value != null && fromToMap.containsKey(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public void pointersBecomeOneWay(final UnmodifiableEconomicMap<Object, Object> fromToMap) {
         if (receiver != null) {
