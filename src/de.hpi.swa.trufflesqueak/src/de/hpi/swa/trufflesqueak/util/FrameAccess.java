@@ -193,12 +193,16 @@ public final class FrameAccess {
 
     public static ContextObject getOrCreateContextWithoutFrame(final VirtualFrame frame) {
         final ContextObject context = getContext(frame);
-        return context != null ? context : ContextObject.createVirtual(frame);
+        if (CompilerDirectives.inInterpreter() && context == null) {
+            return ContextObject.createVirtual(frame);
+        } else {
+            return context;
+        }
     }
 
     public static ContextObject getOrCreateContextWithFrame(final VirtualFrame frame) {
         final ContextObject context = FrameAccess.getContext(frame);
-        if (context == null) {
+        if (CompilerDirectives.inInterpreter() && context == null) {
             return ContextObject.createMaterialized(frame.materialize());
         } else {
             if (!context.hasTruffleFrame()) {

@@ -261,33 +261,6 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     }
 
     /*
-     * Contexts
-     */
-
-    /**
-     * Inlined version of {@link FrameAccess#getOrCreateContextWithFrame(VirtualFrame)}.
-     */
-    protected final ContextObject getOrCreateContext(final VirtualFrame frame, final int currentPC) {
-        final byte profile = getProfile(currentPC);
-        final ContextObject context = FrameAccess.getContext(frame);
-        if (context == null) {
-            enter(currentPC, profile, BRANCH1);
-            return ContextObject.createMaterialized(frame.materialize());
-        } else {
-            /*
-             * Not profiled: the interpreter creates contexts lazily and always takes the branch
-             * above, whereas compiled code starts with a frameless context and always ends up here.
-             * Profiling these branches would deoptimize and invalidate every method that creates a
-             * closure the first time its compiled code runs.
-             */
-            if (!context.hasTruffleFrame()) {
-                context.setTruffleFrame(frame.materialize());
-            }
-            return context;
-        }
-    }
-
-    /*
      * Literals
      */
 
@@ -419,7 +392,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
                     CompilerDirectives.transferToInterpreterAndInvalidate();
                     setData(currentPC, insert(Dispatch2NodeGen.create(getContext().aboutToReturnSelector)));
                 }
-                ((Dispatch2NodeGen) getData(currentPC)).execute(frame, getOrCreateContext(frame, currentPC), result, firstMarkedContext);
+                ((Dispatch2NodeGen) getData(currentPC)).execute(frame, FrameAccess.getOrCreateContextWithFrame(frame), result, firstMarkedContext);
             }
         }
         throw cannotReturn(frame, pc, sp, result);

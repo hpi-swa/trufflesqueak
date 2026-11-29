@@ -621,7 +621,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         break;
                     }
                     case BC.PUSH_ACTIVE_CONTEXT: {
-                        push(frame, sp++, getOrCreateContext(frame, currentPC));
+                        push(frame, sp++, FrameAccess.getOrCreateContextWithFrame(frame));
                         break;
                     }
                     case BC.PUSH_NEW_ARRAY: {
@@ -670,7 +670,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         final int numCopied = numArgsNumCopied >> 4 & 0xF;
                         final Object[] copiedValues = popN(frame, sp, numCopied);
                         sp -= numCopied;
-                        push(frame, sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(currentPC), CompiledCodeObject.class), copiedValues, getOrCreateContext(frame, currentPC)));
+                        push(frame, sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(currentPC), CompiledCodeObject.class), copiedValues, FrameAccess.getOrCreateContextWithFrame(frame)));
                         pc += blockSize;
                         break;
                     }
