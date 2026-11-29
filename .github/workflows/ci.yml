@@ -361,7 +361,7 @@ jobs:
             os: ubuntu-22.04-arm
             type: native
             iterations: 300
-            vm-args: '--compiler.TreatPerformanceWarningsAsErrors=call,instanceof,store,trivial --engine.Mode=default --engine.TraceCompilation --engine.CompilationFailureAction=Diagnose --engine.DynamicCompilationThresholds=false --engine.CompilationStatistics'
+            vm-args: '--compiler.TreatPerformanceWarningsAsErrors=call,instanceof,store,trivial --engine.Mode=default --engine.TraceCompilation --engine.CompilationFailureAction=Diagnose --engine.CompilationStatistics'
           - kind: interpreter
             os: ubuntu-22.04-arm
             type: native
