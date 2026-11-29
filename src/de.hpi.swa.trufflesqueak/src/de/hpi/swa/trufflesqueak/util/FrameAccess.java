@@ -408,28 +408,21 @@ public final class FrameAccess {
     }
 
     /**
-     * Resolves any forwarding pointers stored in a resumed frame's arguments and active operand
-     * stack slots up to {@code sp}.
+     * Resolves any forwarding pointers stored in a resumed frame's receiver, arguments, copied
+     * values, and live stack slots. The sender and the closure are skipped because contexts and
+     * closures are never forwarded.
      *
      * @param frame the materialized frame to update (must be writable)
-     * @param sp the current stack pointer defining the upper boundary
      */
     @TruffleBoundary
-    public static void resolveForwardingPointers(final MaterializedFrame frame, final int sp) {
+    public static void resolveForwardingPointers(final MaterializedFrame frame) {
         assert getContext(frame) == null || getContext(frame).isNotForwarded();
         final Object[] arguments = frame.getArguments();
-        for (int i = 0; i < arguments.length; i++) {
-            if (arguments[i] instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
-                arguments[i] = obj.resolveForwardingPointer();
-            }
+        for (int i = getReceiverStartIndex(); i < arguments.length; i++) {
+            arguments[i] = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(arguments[i]);
         }
-        final int slotLimit = Integer.min(SlotIndices.STACK_START + sp, frame.getFrameDescriptor().getNumberOfSlots());
-        for (int slotIndex = SlotIndices.STACK_START; slotIndex < slotLimit; slotIndex++) {
-            final Object stackValue = frame.getObjectStatic(slotIndex);
-            if (stackValue instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
-                frame.setObjectStatic(slotIndex, obj.resolveForwardingPointer());
-            }
-        }
+        iterateStackObjectsWithReplacement(frame, false,
+                        value -> value instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded() ? obj.resolveForwardingPointer() : null);
     }
 
     public static Object getStackValue(final Frame frame, final int sp) {

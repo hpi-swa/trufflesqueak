@@ -19,8 +19,6 @@ import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
-import static de.hpi.swa.trufflesqueak.nodes.AbstractNode.getContext;
-
 /**
  * Resumes a {@link ContextObject} at its current instruction pointer. The context to resume is
  * passed as a call argument (see {@link FrameAccess#newResumeArguments(ContextObject)}), so that
@@ -60,8 +58,8 @@ public final class ResumeContextRootNode extends AbstractRootNode {
         final int sp = stackPointerProfile.profile(context.getStackPointer());
         final MaterializedFrame truffleFrame = context.getTruffleFrame();
         /* Resolve any forwarding pointers installed while this Context was suspended off the stack. */
-        if (getContext(this).objectGraphUtils.isUnfollowNeeded()) {
-            FrameAccess.resolveForwardingPointers(truffleFrame, sp);
+        if (SqueakImageContext.get(this).objectGraphUtils.isUnfollowNeeded()) {
+            FrameAccess.resolveForwardingPointers(truffleFrame);
         }
         if (CompilerDirectives.isPartialEvaluationConstant(pc) && CompilerDirectives.isPartialEvaluationConstant(sp)) {
             return interpreterNode.execute(truffleFrame, pc, sp);
