@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.nodes;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.dsl.Idempotent;
+import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -195,6 +196,18 @@ public final class SqueakGuards {
 
     public static long minus2(final long value) {
         return value - 2;
+    }
+
+    @NonIdempotent
+    public static boolean numericPrimsMixArithmetic(final Node node) {
+        CompilerAsserts.partialEvaluationConstant(node);
+        return SqueakImageContext.get(node).flags.numericPrimsMixArithmetic();
+    }
+
+    @NonIdempotent
+    public static boolean numericPrimsMixComparison(final Node node) {
+        CompilerAsserts.partialEvaluationConstant(node);
+        return SqueakImageContext.get(node).flags.numericPrimsMixComparison();
     }
 
     public static long to0(final long value) {
