@@ -7,6 +7,7 @@
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
 import com.oracle.truffle.api.dsl.NeverDefault;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.UnadoptableNode;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
@@ -16,14 +17,14 @@ import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 abstract class HandlePrimitiveFailedNode extends AbstractNode implements UnadoptableNode {
     private static final HandlePrimitiveFailedNode STORE_INSTANCE = new HandlePrimitiveFailedNode() {
         @Override
-        protected void execute(final PrimitiveFailed pf) {
-            getContext().setPrimFailCode(pf);
+        protected void execute(final Node node, final PrimitiveFailed pf) {
+            getContext(node).setPrimFailCode(pf);
         }
     };
 
     private static final HandlePrimitiveFailedNode NOP_INSTANCE = new HandlePrimitiveFailedNode() {
         @Override
-        protected void execute(final PrimitiveFailed pf) {
+        protected void execute(final Node node, final PrimitiveFailed pf) {
             // Nothing to do
         }
     };
@@ -33,5 +34,5 @@ abstract class HandlePrimitiveFailedNode extends AbstractNode implements Unadopt
         return method.hasStoreIntoTemp1AfterCallPrimitive() ? STORE_INSTANCE : NOP_INSTANCE;
     }
 
-    protected abstract void execute(PrimitiveFailed pf);
+    protected abstract void execute(Node node, PrimitiveFailed pf);
 }
