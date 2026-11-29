@@ -6,12 +6,10 @@
  */
 package de.hpi.swa.trufflesqueak.nodes;
 
-import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.TypeSystemReference;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
-
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
@@ -44,16 +42,6 @@ public abstract class AbstractNode extends Node {
 
     protected final boolean isPoint(final PointersObject object) {
         return getContext().isPoint(object);
-    }
-
-    @Idempotent
-    protected final boolean numericPrimsMixArithmetic() {
-        return getContext().flags.numericPrimsMixArithmetic();
-    }
-
-    @Idempotent
-    protected final boolean numericPrimsMixComparison() {
-        return getContext().flags.numericPrimsMixComparison();
     }
 
     protected final boolean isSemaphore(final PointersObject object) {

@@ -24,7 +24,6 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
-
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -64,7 +63,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return LargeIntegers.add(image, lhs, rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)")
         public static final double doLongDouble(final long lhs, final double rhs) {
             return lhs + rhs;
         }
@@ -97,7 +96,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return LargeIntegers.subtract(image, lhs, rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)")
         public static final double doLongDouble(final long lhs, final double rhs) {
             return lhs - rhs;
         }
@@ -124,7 +123,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs < rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -150,7 +149,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs > rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -176,7 +175,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs <= rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -202,7 +201,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs >= rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -229,7 +228,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs == rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -262,7 +261,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs != rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -301,12 +300,12 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return LargeIntegers.multiply(image, lhs, rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()", rewriteOn = RespecializeException.class)
+        @Specialization(guards = "numericPrimsMixArithmetic($node)", rewriteOn = RespecializeException.class)
         public static final double doLongDoubleFinite(final long lhs, final double rhs) throws RespecializeException {
             return ensureFinite(lhs * rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()", replaces = "doLongDoubleFinite")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)", replaces = "doLongDoubleFinite")
         public static final Object doLongDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
@@ -347,7 +346,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization(guards = {"numericPrimsMixArithmetic()"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"numericPrimsMixArithmetic($node)"}, rewriteOn = RespecializeException.class)
         public static final double doLongDoubleFinite(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) throws RespecializeException {
@@ -358,7 +357,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization(guards = {"numericPrimsMixArithmetic()"}, replaces = "doLongDoubleFinite")
+        @Specialization(guards = {"numericPrimsMixArithmetic($node)"}, replaces = "doLongDoubleFinite")
         public static final Object doLongDouble(final long lhs, final double rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile,
@@ -984,7 +983,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs.getValue());
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final FloatObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1010,7 +1009,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs.getValue());
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1036,7 +1035,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs.getValue());
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1062,7 +1061,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs.getValue());
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1088,7 +1087,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs.getValue());
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1114,7 +1113,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs.getValue());
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1360,7 +1359,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return normalizeNode.execute(node, lhs + rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)")
         public static final double doLong(final double lhs, final long rhs) {
             return lhs + rhs;
         }
@@ -1388,7 +1387,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return normalizeNode.execute(node, lhs - rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)")
         public static final double doLong(final double lhs, final long rhs) {
             return lhs - rhs;
         }
@@ -1417,7 +1416,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs < rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1442,7 +1441,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs > rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1467,7 +1466,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs <= rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1492,7 +1491,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs >= rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1517,7 +1516,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs == rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1542,7 +1541,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return BooleanObject.wrap(lhs != rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixComparison()")
+        @Specialization(guards = "numericPrimsMixComparison($node)")
         public static final boolean doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
@@ -1574,12 +1573,12 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return normalizeNode.execute(node, lhs * rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()", rewriteOn = RespecializeException.class)
+        @Specialization(guards = "numericPrimsMixArithmetic($node)", rewriteOn = RespecializeException.class)
         public static final double doLongFinite(final double lhs, final long rhs) throws RespecializeException {
             return doDoubleFinite(lhs, rhs);
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()", replaces = "doLongFinite")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)", replaces = "doLongFinite")
         public static final Object doLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final FloatObjectNormalizeNode normalizeNode) {
@@ -1620,14 +1619,14 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization(guards = {"numericPrimsMixArithmetic()"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"numericPrimsMixArithmetic($node)"}, rewriteOn = RespecializeException.class)
         public static final double doDoubleLongFinite(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) throws RespecializeException {
             return doDoubleFinite(lhs, rhs, node, isZeroProfile);
         }
 
-        @Specialization(guards = {"numericPrimsMixArithmetic()"}, replaces = "doDoubleLongFinite")
+        @Specialization(guards = {"numericPrimsMixArithmetic($node)"}, replaces = "doDoubleLongFinite")
         public static final Object doDoubleLong(final double lhs, final long rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile,
@@ -1861,7 +1860,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return value;
         }
 
-        @Specialization(guards = "numericPrimsMixArithmetic()")
+        @Specialization(guards = "numericPrimsMixArithmetic($node)")
         protected static final double doLong(final long value) {
             return value;
         }
