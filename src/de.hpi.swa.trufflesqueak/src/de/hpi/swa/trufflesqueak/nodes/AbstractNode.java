@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes;
 
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.TypeSystemReference;
 import com.oracle.truffle.api.nodes.Node;
@@ -29,7 +30,16 @@ public abstract class AbstractNode extends Node {
     }
 
     public final SqueakImageContext getContext() {
-        return getContext(this);
+        final SqueakImageContext image = getContext(this);
+        /*
+         * Fails if this node is not a constant adopted by a root node, in which case the context
+         * is read from a thread local (extra null checks, possible deopts). Usual causes: inlined
+         * or uncached nodes (`this` is a shared singleton), or nodes that are not adopted. Use
+         * `@Bind SqueakImageContext image` or `getContext(node)` with `@Bind Node node` instead.
+         * A temporary `assert getRootNode() != null` here may help to find the offending node.
+         */
+        CompilerAsserts.partialEvaluationConstant(image);
+        return image;
     }
 
     protected final CompiledCodeObject getCode() {
