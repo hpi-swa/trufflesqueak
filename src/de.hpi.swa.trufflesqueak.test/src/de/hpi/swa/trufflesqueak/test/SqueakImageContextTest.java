@@ -53,6 +53,24 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "positions size = 1 and: [out asArray = #(-3 9 9)]")));
     }
 
+    /**
+     * A context that was suspended off the Truffle stack must see objects forwarded by a lazy
+     * one-way become on its operand stack when it is resumed. Here, the receiver of {@code ==} is
+     * pushed before the context is suspended and popped after it is resumed.
+     */
+    @Test
+    public void testResumeAfterBecomeForward() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| sem obj out |",
+                        "sem := Semaphore new.",
+                        "obj := Array new: 3.",
+                        "[| x | x := obj. out := x == (sem wait ifNotNil: [x])] fork.",
+                        "Processor yield.",
+                        "obj becomeForward: (Array new: 5).",
+                        "sem signal. Processor yield.",
+                        "out")));
+    }
+
     @Test
     public void testParseEmptyFirstLine() {
         assertTrue(context.eval("smalltalk", "").isNull());
