@@ -11,14 +11,11 @@ import java.util.List;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.nodes.DenyReplace;
 
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
-import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractSingletonPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
@@ -42,11 +39,11 @@ public final class DSAPrims extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveHasSecureHashPrimitive")
-    public static final class PrimHasSecureHashPrimitiveNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimHasSecureHashPrimitiveNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final boolean doGet(@SuppressWarnings("unused") final Object receiver) {
             return BooleanObject.TRUE;
         }
     }
@@ -120,10 +117,5 @@ public final class DSAPrims extends AbstractPrimitiveFactoryHolder {
     @Override
     public List<? extends NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return DSAPrimsFactory.getFactories();
-    }
-
-    @Override
-    public List<? extends AbstractSingletonPrimitiveNode> getSingletonPrimitives() {
-        return List.of(new PrimHasSecureHashPrimitiveNode());
     }
 }

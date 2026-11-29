@@ -15,8 +15,6 @@ import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.nodes.DenyReplace;
 import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
@@ -29,18 +27,17 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSize
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
-import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractSingletonPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveScreenScaleFactor")
-    public static final class PrimScreenScaleFactorNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimScreenScaleFactorNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final double doGet(@SuppressWarnings("unused") final Object receiver) {
             final SqueakDisplay display = getContext().getDisplay();
             if (display != null) {
                 return display.getDisplayScale();
@@ -50,20 +47,20 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveHighResClock")
-    public static final class PrimHighResClockNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimHighResClockNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
             return System.nanoTime();
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveMultipleBytecodeSetsActive")
-    public static final class PrimMultipleBytecodeSetsActive0Node extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimMultipleBytecodeSetsActive0Node extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final boolean doGet(@SuppressWarnings("unused") final Object receiver) {
             return BooleanObject.wrap((getContext().imageFormat & SqueakImageConstants.MULTIPLE_BYTECODE_SETS_BITMASK) != 0);
         }
     }
@@ -79,11 +76,11 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveUtcWithOffset")
-    public static final class PrimUtcWithOffset1Node extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimUtcWithOffset1Node extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final ArrayObject doUTC(@SuppressWarnings("unused") final Object receiver) {
             return getContext().asArrayOfLongs(getUTCMicroseconds(), getOffsetFromGTMInSeconds());
         }
     }
@@ -122,10 +119,5 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
     @Override
     public List<? extends NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return NullPluginFactory.getFactories();
-    }
-
-    @Override
-    public List<? extends AbstractSingletonPrimitiveNode> getSingletonPrimitives() {
-        return List.of(new PrimScreenScaleFactorNode(), new PrimHighResClockNode(), new PrimMultipleBytecodeSetsActive0Node(), new PrimUtcWithOffset1Node());
     }
 }

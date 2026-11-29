@@ -269,6 +269,14 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
             };
         }
 
+        /** Creates a placeholder that marks a primitive node as not yet looked up. */
+        public static DispatchPrimitiveNode createUninitializedMarker() {
+            return new DispatchPrimitive0Node(new UninitializedPrimitiveNode());
+        }
+
+        private static final class UninitializedPrimitiveNode extends AbstractPrimitiveNode {
+        }
+
         public static final class DispatchPrimitive0Node extends DispatchPrimitiveNode {
             private DispatchPrimitive0Node(final AbstractPrimitiveNode primitiveNode) {
                 super(primitiveNode);

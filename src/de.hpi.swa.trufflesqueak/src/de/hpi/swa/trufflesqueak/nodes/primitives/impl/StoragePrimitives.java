@@ -19,8 +19,6 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.nodes.DenyReplace;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -47,7 +45,6 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
-import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractSingletonPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
@@ -355,20 +352,20 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 129)
-    public static final class PrimSpecialObjectsArrayNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimSpecialObjectsArrayNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final ArrayObject doGet(@SuppressWarnings("unused") final Object receiver) {
             return getContext().specialObjectsArray;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 138)
-    public static final class PrimSomeObjectNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimSomeObjectNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final NilObject doGet(@SuppressWarnings("unused") final Object receiver) {
             return NilObject.SINGLETON;
         }
     }
@@ -611,10 +608,5 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @Override
     public List<NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return StoragePrimitivesFactory.getFactories();
-    }
-
-    @Override
-    public List<? extends AbstractSingletonPrimitiveNode> getSingletonPrimitives() {
-        return List.of(new PrimSpecialObjectsArrayNode(), new PrimSomeObjectNode());
     }
 }

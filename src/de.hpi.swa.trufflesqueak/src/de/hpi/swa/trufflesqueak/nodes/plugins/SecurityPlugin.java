@@ -11,24 +11,22 @@ import java.util.List;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.nodes.DenyReplace;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
-import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractSingletonPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 
 public final class SecurityPlugin extends AbstractPrimitiveFactoryHolder {
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveCanWriteImage")
-    public static final class PrimCanWriteImageNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimCanWriteImageNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final boolean doCanWrite(@SuppressWarnings("unused") final Object receiver) {
             return BooleanObject.wrap(getContext().env.getCurrentWorkingDirectory().isWritable());
         }
     }
@@ -51,11 +49,11 @@ public final class SecurityPlugin extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveGetUntrustedUserDirectory")
-    public static final class PrimGetUntrustedUserDirectoryNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimGetUntrustedUserDirectoryNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final NativeObject doGet(@SuppressWarnings("unused") final Object receiver) {
             return getContext().getResourcesDirectory();
         }
     }
@@ -63,10 +61,5 @@ public final class SecurityPlugin extends AbstractPrimitiveFactoryHolder {
     @Override
     public List<? extends NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return SecurityPluginFactory.getFactories();
-    }
-
-    @Override
-    public List<? extends AbstractSingletonPrimitiveNode> getSingletonPrimitives() {
-        return List.of(new PrimCanWriteImageNode(), new PrimGetUntrustedUserDirectoryNode());
     }
 }
