@@ -34,7 +34,6 @@ import com.oracle.truffle.api.dsl.ReportPolymorphism.Megamorphic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.nodes.DenyReplace;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
@@ -100,7 +99,6 @@ import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsNode.CheckFor
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode.AbstractPrimitiveWithFrameNode;
-import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractSingletonPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
@@ -636,11 +634,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 112)
-    public static final class PrimBytesLeftNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimBytesLeftNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
             return MiscUtils.runtimeFreeMemory();
         }
     }
@@ -1405,72 +1403,72 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 256)
-    protected static class PrimQuickReturnSelfNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnSelfNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final Object doReturn(final Object receiver) {
             return receiver;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 257)
-    public static final class PrimQuickReturnTrueNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnTrueNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final boolean doReturn(@SuppressWarnings("unused") final Object receiver) {
             return BooleanObject.TRUE;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 258)
-    public static final class PrimQuickReturnFalseNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnFalseNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final boolean doReturn(@SuppressWarnings("unused") final Object receiver) {
             return BooleanObject.FALSE;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 259)
-    public static final class PrimQuickReturnNilNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnNilNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final NilObject doReturn(@SuppressWarnings("unused") final Object receiver) {
             return NilObject.SINGLETON;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 260)
-    public static final class PrimQuickReturnMinusOneNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnMinusOneNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doReturn(@SuppressWarnings("unused") final Object receiver) {
             return -1L;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 261)
-    public static final class PrimQuickReturnZeroNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnZeroNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doReturn(@SuppressWarnings("unused") final Object receiver) {
             return 0L;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 262)
-    public static final class PrimQuickReturnOneNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnOneNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doReturn(@SuppressWarnings("unused") final Object receiver) {
             return 1L;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 263)
-    public static final class PrimQuickReturnTwoNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimQuickReturnTwoNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doReturn(@SuppressWarnings("unused") final Object receiver) {
             return 2L;
         }
     }
@@ -1497,19 +1495,5 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @Override
     public List<NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return ControlPrimitivesFactory.getFactories();
-    }
-
-    @Override
-    public List<? extends AbstractSingletonPrimitiveNode> getSingletonPrimitives() {
-        return List.of(
-                        new PrimQuickReturnSelfNode(),
-                        new PrimQuickReturnTrueNode(),
-                        new PrimQuickReturnFalseNode(),
-                        new PrimQuickReturnNilNode(),
-                        new PrimQuickReturnMinusOneNode(),
-                        new PrimQuickReturnZeroNode(),
-                        new PrimQuickReturnOneNode(),
-                        new PrimQuickReturnTwoNode(),
-                        new PrimBytesLeftNode());
     }
 }

@@ -20,8 +20,6 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.nodes.DenyReplace;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
@@ -54,7 +52,6 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePlugin.AbstractPrimCompareStringNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
-import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractSingletonPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
@@ -125,20 +122,20 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 122)
-    public static final class PrimNoopNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimNoopNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final Object doReturn(final Object receiver) {
             return receiver;
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 124)
-    private static final class PrimLowSpaceSemaphoreNode extends AbstractSingletonPrimitiveNode implements Primitive1 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1) {
+    protected abstract static class PrimLowSpaceSemaphoreNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Specialization
+        protected final Object doSet(final Object receiver, final Object arg1) {
             final AbstractSqueakObject semaphoreOrNil;
             if (arg1 instanceof PointersObject pointersObject && isSemaphore(pointersObject)) {
                 semaphoreOrNil = pointersObject;
@@ -308,11 +305,11 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 135)
-    protected static final class PrimMillisecondClockNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimMillisecondClockNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final long doClock(@SuppressWarnings("unused") final Object receiver) {
             return MiscUtils.currentTimeMillis() - getContext().startUpMillis;
         }
     }
@@ -335,11 +332,11 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 137)
-    public static final class PrimSecondClockNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimSecondClockNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
             return MiscUtils.toSqueakSecondsLocal(MiscUtils.currentTimeMillis() / 1000);
         }
     }
@@ -375,11 +372,11 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 142)
-    public static final class PrimVMPathNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimVMPathNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final NativeObject doGet(@SuppressWarnings("unused") final Object receiver) {
             return getContext().getResourcesPath(); // Must end with file separator
         }
     }
@@ -596,21 +593,21 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 172)
-    protected static final class PrimFetchMournerNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimFetchMournerNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final Object doFetch(@SuppressWarnings("unused") final Object receiver) {
             return NilObject.nullToNil(getContext().ephemeronsQueue.pollFirst());
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 176)
-    public static final class PrimMaxIdentityHashNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
-            return (long) SqueakImageConstants.IDENTITY_HASH_HALF_WORD_MASK;
+    protected abstract static class PrimMaxIdentityHashNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
+            return SqueakImageConstants.IDENTITY_HASH_HALF_WORD_MASK;
         }
     }
 
@@ -641,20 +638,20 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 240)
-    public static final class PrimUTCClockNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimUTCClockNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
             return MiscUtils.toSqueakMicrosecondsUTC(MiscUtils.currentTimeMicros());
         }
     }
 
-    @DenyReplace
+    @GenerateNodeFactory
     @SqueakPrimitive(indices = 241)
-    public static final class PrimLocalMicrosecondsClockNode extends AbstractSingletonPrimitiveNode implements Primitive0 {
-        @Override
-        public Object execute(final VirtualFrame frame, final Object receiver) {
+    protected abstract static class PrimLocalMicrosecondsClockNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
             return MiscUtils.toSqueakMicrosecondsLocal(MiscUtils.currentTimeMicros());
         }
     }
@@ -936,19 +933,5 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @Override
     public List<NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return MiscellaneousPrimitivesFactory.getFactories();
-    }
-
-    @Override
-    public List<? extends AbstractSingletonPrimitiveNode> getSingletonPrimitives() {
-        return List.of(
-                        new PrimNoopNode(),
-                        new PrimLowSpaceSemaphoreNode(),
-                        new PrimMillisecondClockNode(),
-                        new PrimSecondClockNode(),
-                        new PrimVMPathNode(),
-                        new PrimFetchMournerNode(),
-                        new PrimMaxIdentityHashNode(),
-                        new PrimUTCClockNode(),
-                        new PrimLocalMicrosecondsClockNode());
     }
 }
