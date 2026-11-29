@@ -46,6 +46,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
+import de.hpi.swa.trufflesqueak.util.MathUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
@@ -1257,7 +1258,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isFiniteProfile) {
             if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return FloatObject.boxIfNecessary(Math.sin(receiver.getValue()));
+                return FloatObject.boxIfNecessary(MathUtils.sin(receiver.getValue()));
             } else {
                 return FloatObject.valueOf(Double.NaN);
             }
@@ -1274,7 +1275,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             if (isNaNProfile.profile(node, receiver.isNaN())) {
                 return new FloatObject(receiver);
             } else {
-                return FloatObject.boxIfNecessary(Math.atan(receiver.getValue()));
+                return FloatObject.boxIfNecessary(MathUtils.atan(receiver.getValue()));
             }
         }
     }
@@ -1293,7 +1294,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             if (isZeroProfile.profile(node, receiver.isZero())) {
                 return FloatObject.valueOf(Double.NEGATIVE_INFINITY);
             } else if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return Math.log(receiver.getValue());
+                return MathUtils.log(receiver.getValue());
             } else if (isPositiveInfinityProfile.profile(node, receiver.isPositiveInfinity())) {
                 return new FloatObject(receiver);
             } else if (isNegativeInfinityOrNaNProfile.profile(node, receiver.isNegativeInfinity() || receiver.isNaN())) {
@@ -1315,7 +1316,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isPositiveInfinityOrNaNProfile,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
             if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return normalizeNode.execute(node, Math.exp(receiver.getValue()));
+                return normalizeNode.execute(node, MathUtils.exp(receiver.getValue()));
             } else if (isNegativeInfinityProfile.profile(node, receiver.isNegativeInfinity())) {
                 return 0.0D;
             } else if (isPositiveInfinityOrNaNProfile.profile(node, receiver.isPositiveInfinity() || receiver.isNaN())) {
@@ -1728,7 +1729,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final double doDouble(final double receiver) {
             assert Double.isFinite(receiver);
-            return Math.sin(receiver);
+            return MathUtils.sin(receiver);
         }
     }
 
@@ -1738,7 +1739,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final double doDouble(final double receiver) {
             assert Double.isFinite(receiver);
-            return Math.atan(receiver);
+            return MathUtils.atan(receiver);
         }
     }
 
@@ -1749,7 +1750,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "isGreaterThanZero(receiver)")
         protected static final double doDouble(final double receiver) {
             assert Double.isFinite(receiver);
-            return Math.log(receiver);
+            return MathUtils.log(receiver);
         }
 
         @Specialization(guards = "isZero(receiver)")
@@ -1769,7 +1770,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization(rewriteOn = RespecializeException.class)
         protected static final double doDoubleFinite(final double receiver) throws RespecializeException {
             assert Double.isFinite(receiver);
-            return ensureFinite(Math.exp(receiver));
+            return ensureFinite(MathUtils.exp(receiver));
         }
 
         @Specialization(replaces = "doDoubleFinite")
@@ -1777,7 +1778,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
             assert Double.isFinite(receiver);
-            return normalizeNode.execute(node, Math.exp(receiver));
+            return normalizeNode.execute(node, MathUtils.exp(receiver));
         }
     }
 
