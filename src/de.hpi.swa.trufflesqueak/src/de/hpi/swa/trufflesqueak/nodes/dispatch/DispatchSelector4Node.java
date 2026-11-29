@@ -154,9 +154,10 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
         @Specialization
         protected static final Object doFallback(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
                         final PrimitiveFailed pf,
+                        @Bind final Node node,
                         @Cached("create(method)") final HandlePrimitiveFailedNode handlePrimitiveFailedNode,
                         @Cached("create(method.getCallTarget())") final DirectCallNode callNode) {
-            handlePrimitiveFailedNode.execute(pf);
+            handlePrimitiveFailedNode.execute(node, pf);
             return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3, arg4));
         }
     }
