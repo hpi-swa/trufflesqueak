@@ -10,6 +10,10 @@ on:
       - gu-catalog.properties
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   # JVMCI_VERSION_CHECK: 'warn' # version of EA build does not always match
   GRAALVM_VERSION: '25.6.5.1'
@@ -463,7 +467,7 @@ jobs:
   test-summary:
     name: Generate Test Summary
     needs: [ build-jvm-standalone, build-native-standalone ]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write # for posting the summary as a commit comment
