@@ -274,9 +274,13 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
             enter(currentPC, profile, BRANCH1);
             return ContextObject.createMaterialized(frame.materialize());
         } else {
-            enter(currentPC, profile, BRANCH2);
+            /*
+             * Not profiled: the interpreter creates contexts lazily and always takes the branch
+             * above, whereas compiled code starts with a frameless context and always ends up here.
+             * Profiling these branches would deoptimize and invalidate every method that creates a
+             * closure the first time its compiled code runs.
+             */
             if (!context.hasTruffleFrame()) {
-                enter(currentPC, profile, BRANCH3);
                 context.setTruffleFrame(frame.materialize());
             }
             return context;
