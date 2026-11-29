@@ -1654,7 +1654,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             if (inLongRangeProfile.profile(node, -0x1p63 <= receiver && receiver < 0x1p63)) {
                 return (long) receiver;
             } else {
-                throw PrimitiveFailed.andTransferToInterpreter();
+                throw PrimitiveFailed.GENERIC_ERROR;
             }
         }
     }
