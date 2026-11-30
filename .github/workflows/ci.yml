@@ -83,6 +83,8 @@ jobs:
     name: build ${{ matrix.type }} ${{ matrix.os }}
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
+    # TODO: remove once macOS arm64 runner capacity recovers
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     steps:
     - &checkout_repo_submodules
       name: Clone TruffleSqueak repository
@@ -287,6 +289,8 @@ jobs:
     name: build ${{ matrix.type }} ${{ matrix.os }}
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
+    # TODO: remove once macOS arm64 runner capacity recovers
+    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
     steps:
     - *checkout_repo_submodules
     - *setup_graalvm
