@@ -28,6 +28,21 @@ public final class UnsafeUtils {
         return inBounds(fromObjectsOffset(offset), array.length);
     }
 
+    /**
+     * Makes the base of an {@link Unsafe} access provably non-null. Where {@code null} is not
+     * address zero (Native Image), Graal compiles an access with a possibly-null base to
+     * {@code base == null ? <absolute address> : <heap access>}. The absolute read of the null
+     * branch has a constant address, so the compiler may hoist it out of the branch (e.g., as a
+     * loop invariant), where it is executed unconditionally and segfaults. With a non-null base,
+     * only the heap access is emitted.
+     */
+    private static <T> T nonNull(final T array) {
+        if (array == null) {
+            throw CompilerDirectives.shouldNotReachHere("Unsafe access with null base");
+        }
+        return array;
+    }
+
     public static void copyBytes(final byte[] src, final long srcPos, final byte[] dest, final long destPos, final long length) {
         assert inBounds(srcPos, length, src.length) && inBounds(destPos, length, dest.length);
         UNSAFE.copyMemory(src, Unsafe.ARRAY_BYTE_BASE_OFFSET + srcPos * Unsafe.ARRAY_BYTE_INDEX_SCALE,
@@ -137,7 +152,7 @@ public final class UnsafeUtils {
 
     public static boolean getBoolFromLongsOffset(final long[] array, final long offset) {
         assert checkLongsOffset(array, offset);
-        return UNSAFE.getBoolean(array, offset);
+        return UNSAFE.getBoolean(nonNull(array), offset);
     }
 
     public static byte getByte(final byte[] storage, final long index) {
@@ -171,7 +186,7 @@ public final class UnsafeUtils {
 
     public static char getCharFromLongsOffset(final long[] array, final long offset) {
         assert checkLongsOffset(array, offset);
-        return UNSAFE.getChar(array, offset);
+        return UNSAFE.getChar(nonNull(array), offset);
     }
 
     public static double getDouble(final double[] storage, final long index) {
@@ -185,7 +200,7 @@ public final class UnsafeUtils {
 
     public static double getDoubleFromLongsOffset(final long[] array, final long offset) {
         assert checkLongsOffset(array, offset);
-        return UNSAFE.getDouble(array, offset);
+        return UNSAFE.getDouble(nonNull(array), offset);
     }
 
     public static int getInt(final int[] storage, final long index) {
@@ -208,7 +223,7 @@ public final class UnsafeUtils {
 
     public static long getLongOffset(final long[] storage, final long offset) {
         assert checkLongsOffset(storage, offset);
-        return UNSAFE.getLong(storage, offset);
+        return UNSAFE.getLong(nonNull(storage), offset);
     }
 
     public static Object getObject(final Object[] storage, final long index) {
@@ -222,7 +237,7 @@ public final class UnsafeUtils {
 
     public static Object getObjectOffset(final Object[] storage, final long offset) {
         assert checkObjectsOffset(storage, offset);
-        return UNSAFE.getObject(storage, offset);
+        return UNSAFE.getObject(nonNull(storage), offset);
     }
 
     public static int getPageSize() {
@@ -271,7 +286,7 @@ public final class UnsafeUtils {
 
     public static void putBoolIntoLongsOffset(final long[] array, final long offset, final boolean value) {
         assert checkLongsOffset(array, offset);
-        UNSAFE.putBoolean(array, offset, value);
+        UNSAFE.putBoolean(nonNull(array), offset, value);
     }
 
     public static void putByte(final byte[] storage, final long index, final byte value) {
@@ -290,7 +305,7 @@ public final class UnsafeUtils {
 
     public static void putCharIntoLongsOffset(final long[] array, final long offset, final char value) {
         assert checkLongsOffset(array, offset);
-        UNSAFE.putChar(array, offset, value);
+        UNSAFE.putChar(nonNull(array), offset, value);
     }
 
     public static void putDouble(final double[] storage, final long index, final double value) {
@@ -304,7 +319,7 @@ public final class UnsafeUtils {
 
     public static void putDoubleIntoLongsOffset(final long[] array, final long offset, final double value) {
         assert checkLongsOffset(array, offset);
-        UNSAFE.putDouble(array, offset, value);
+        UNSAFE.putDouble(nonNull(array), offset, value);
     }
 
     public static void putInt(final int[] storage, final long index, final int value) {
@@ -327,7 +342,7 @@ public final class UnsafeUtils {
 
     public static void putLongOffset(final long[] storage, final long offset, final long value) {
         assert checkLongsOffset(storage, offset);
-        UNSAFE.putLong(storage, offset, value);
+        UNSAFE.putLong(nonNull(storage), offset, value);
     }
 
     public static void putObject(final Object[] storage, final long index, final Object value) {
@@ -341,7 +356,7 @@ public final class UnsafeUtils {
 
     public static void putObjectOffset(final Object[] storage, final long offset, final Object value) {
         assert checkObjectsOffset(storage, offset);
-        UNSAFE.putObject(storage, offset, value);
+        UNSAFE.putObject(nonNull(storage), offset, value);
     }
 
     public static void putShort(final int[] ints, final long index, final short value) {
