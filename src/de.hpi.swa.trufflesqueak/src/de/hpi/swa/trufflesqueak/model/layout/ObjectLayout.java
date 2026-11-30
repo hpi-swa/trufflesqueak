@@ -36,6 +36,12 @@ public final class ObjectLayout {
      */
     private int obsoleteDeopts;
 
+    /*
+     * Mirrors the validity assumption. Reading the assumption is a volatile read, which kills all
+     * memory in compiled code; this field is for checks on paths that merge back into a fast path.
+     */
+    private boolean obsolete;
+
     public ObjectLayout(final int instSize) {
         locations = new SlotLocation[instSize];
         Arrays.fill(locations, SlotLocation.UNINITIALIZED_LOCATION);
@@ -175,6 +181,7 @@ public final class ObjectLayout {
     }
 
     public void invalidate() {
+        obsolete = true;
         isValidAssumption.invalidate("Layout no longer valid");
     }
 
@@ -190,6 +197,11 @@ public final class ObjectLayout {
     public void consumeObsoleteDeoptBudget() {
         CompilerAsserts.neverPartOfCompilation();
         obsoleteDeopts++;
+    }
+
+    @NonIdempotent
+    public boolean isObsolete() {
+        return obsolete;
     }
 
     /** Layouts never become valid again and the budget is never refilled: true can be cached. */
