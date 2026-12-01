@@ -91,6 +91,11 @@ public abstract class SlotLocation {
         }
     }
 
+    private static IllegalWriteException transferToInterpreterAndThrowIllegalWriteException0() throws IllegalWriteException {
+        CompilerDirectives.transferToInterpreter();
+        throw IllegalWriteException.SINGLETON;
+    }
+
     private static void transferToInterpreterAndThrowIllegalWriteException() throws IllegalWriteException {
         CompilerDirectives.transferToInterpreter();
         throw IllegalWriteException.SINGLETON;
@@ -145,6 +150,20 @@ public abstract class SlotLocation {
 
     public boolean isExtension() {
         return false;
+    }
+
+    /**
+     * Layouts can evolve in place when a slot gets its first location in the primitive extension.
+     * Objects created before that have a shorter (or no) extension array.
+     *
+     * @return false if this is such a location and the object has not grown its extension yet
+     */
+    public boolean isAllocated(@SuppressWarnings("unused") final AbstractPointersObject object) {
+        return true;
+    }
+
+    public void allocate(@SuppressWarnings("unused") final AbstractPointersObject object) {
+        throw CompilerDirectives.shouldNotReachHere();
     }
 
     protected int getFieldIndex() {
@@ -219,6 +238,11 @@ public abstract class SlotLocation {
         private final PrimitiveLocation location;
         private final BranchProfile nilProfile;
         private final IntValueProfile primitiveUsedMapProfile = IntValueProfile.createIdentityProfile();
+        /*
+         * Entered for objects that have not grown their extension yet (see isAllocated). The slow
+         * path merges back into the fast path, so it is only compiled if needed.
+         */
+        private final BranchProfile unallocatedProfile = BranchProfile.create();
 
         private PrimitiveSlotLocationAccessorNode(final PrimitiveLocation location, final boolean isReading) {
             this.location = location;
@@ -232,6 +256,13 @@ public abstract class SlotLocation {
 
         @Override
         public void executeWrite(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
+            if (!location.isAllocated(object)) {
+                unallocatedProfile.enter();
+                if (!location.canStore(value)) {
+                    throw transferToInterpreterAndThrowIllegalWriteException0();
+                }
+                location.allocate(object);
+            }
             location.writeProfiled(object, value, primitiveUsedMapProfile);
         }
 
@@ -285,6 +316,7 @@ public abstract class SlotLocation {
 
         public abstract Object readProfiled(AbstractPointersObject object, IntValueProfile primitiveUsedMapProfile, BranchProfile nilProfile);
 
+        /** The caller must make sure that the location {@link #isAllocated} for the object. */
         public abstract void writeProfiled(AbstractPointersObject object, Object value, IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException;
 
         @Override
@@ -397,6 +429,20 @@ public abstract class SlotLocation {
         public final void unset(final AbstractPointersObject object) {
             CompilerAsserts.neverPartOfCompilation();
             writeMustSucceed(object, NilObject.SINGLETON);
+        }
+    }
+
+    /*
+     * Layouts can evolve in place when a slot gets its first location in the primitive extension.
+     * Objects created before that have a shorter (or no) extension array and grow it when such a
+     * slot is written for the first time. Reads of primitive slots check the used map first.
+     */
+    private static long[] primitiveExtensionForWrite(final AbstractPointersObject object, final long offset) {
+        final long[] extension = object.primitiveExtension;
+        if (extension != null && UnsafeUtils.fromLongsOffset(offset) < extension.length) {
+            return extension;
+        } else {
+            return object.growPrimitiveExtension((int) UnsafeUtils.fromLongsOffset(offset) + 1);
         }
     }
 
@@ -518,7 +564,7 @@ public abstract class SlotLocation {
             CompilerAsserts.neverPartOfCompilation();
             if (canStore(value)) {
                 setMask(object);
-                UnsafeUtils.putBoolIntoLongsOffset(object.primitiveExtension, offset, (boolean) value);
+                UnsafeUtils.putBoolIntoLongsOffset(primitiveExtensionForWrite(object, offset), offset, (boolean) value);
             } else {
                 transferToInterpreterAndThrowIllegalWriteException();
             }
@@ -528,9 +574,20 @@ public abstract class SlotLocation {
         public void unset(final AbstractPointersObject object) {
             CompilerAsserts.neverPartOfCompilation();
             unsetMask(object);
-            if (object.primitiveExtension != null) {
+            if (object.primitiveExtension != null && UnsafeUtils.fromLongsOffset(offset) < object.primitiveExtension.length) {
                 object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
             }
+        }
+
+        @Override
+        public boolean isAllocated(final AbstractPointersObject object) {
+            final long[] extension = object.primitiveExtension;
+            return extension != null && UnsafeUtils.fromLongsOffset(offset) < extension.length;
+        }
+
+        @Override
+        public void allocate(final AbstractPointersObject object) {
+            object.growPrimitiveExtension((int) UnsafeUtils.fromLongsOffset(offset) + 1);
         }
 
         @Override
@@ -649,7 +706,7 @@ public abstract class SlotLocation {
             CompilerAsserts.neverPartOfCompilation();
             if (canStore(value)) {
                 setMask(object);
-                UnsafeUtils.putCharIntoLongsOffset(object.primitiveExtension, offset, (char) value);
+                UnsafeUtils.putCharIntoLongsOffset(primitiveExtensionForWrite(object, offset), offset, (char) value);
             } else {
                 transferToInterpreterAndThrowIllegalWriteException();
             }
@@ -659,9 +716,20 @@ public abstract class SlotLocation {
         public void unset(final AbstractPointersObject object) {
             CompilerAsserts.neverPartOfCompilation();
             unsetMask(object);
-            if (object.primitiveExtension != null) {
+            if (object.primitiveExtension != null && UnsafeUtils.fromLongsOffset(offset) < object.primitiveExtension.length) {
                 object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
             }
+        }
+
+        @Override
+        public boolean isAllocated(final AbstractPointersObject object) {
+            final long[] extension = object.primitiveExtension;
+            return extension != null && UnsafeUtils.fromLongsOffset(offset) < extension.length;
+        }
+
+        @Override
+        public void allocate(final AbstractPointersObject object) {
+            object.growPrimitiveExtension((int) UnsafeUtils.fromLongsOffset(offset) + 1);
         }
 
         @Override
@@ -780,7 +848,7 @@ public abstract class SlotLocation {
             CompilerAsserts.neverPartOfCompilation();
             if (canStore(value)) {
                 setMask(object);
-                UnsafeUtils.putLongOffset(object.primitiveExtension, offset, (long) value);
+                UnsafeUtils.putLongOffset(primitiveExtensionForWrite(object, offset), offset, (long) value);
             } else {
                 transferToInterpreterAndThrowIllegalWriteException();
             }
@@ -790,9 +858,20 @@ public abstract class SlotLocation {
         public void unset(final AbstractPointersObject object) {
             CompilerAsserts.neverPartOfCompilation();
             unsetMask(object);
-            if (object.primitiveExtension != null) {
+            if (object.primitiveExtension != null && UnsafeUtils.fromLongsOffset(offset) < object.primitiveExtension.length) {
                 object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
             }
+        }
+
+        @Override
+        public boolean isAllocated(final AbstractPointersObject object) {
+            final long[] extension = object.primitiveExtension;
+            return extension != null && UnsafeUtils.fromLongsOffset(offset) < extension.length;
+        }
+
+        @Override
+        public void allocate(final AbstractPointersObject object) {
+            object.growPrimitiveExtension((int) UnsafeUtils.fromLongsOffset(offset) + 1);
         }
 
         @Override
@@ -911,7 +990,7 @@ public abstract class SlotLocation {
             CompilerAsserts.neverPartOfCompilation();
             if (canStore(value)) {
                 setMask(object);
-                UnsafeUtils.putDoubleIntoLongsOffset(object.primitiveExtension, offset, (double) value);
+                UnsafeUtils.putDoubleIntoLongsOffset(primitiveExtensionForWrite(object, offset), offset, (double) value);
             } else {
                 transferToInterpreterAndThrowIllegalWriteException();
             }
@@ -921,9 +1000,20 @@ public abstract class SlotLocation {
         public void unset(final AbstractPointersObject object) {
             CompilerAsserts.neverPartOfCompilation();
             unsetMask(object);
-            if (object.primitiveExtension != null) {
+            if (object.primitiveExtension != null && UnsafeUtils.fromLongsOffset(offset) < object.primitiveExtension.length) {
                 object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
             }
+        }
+
+        @Override
+        public boolean isAllocated(final AbstractPointersObject object) {
+            final long[] extension = object.primitiveExtension;
+            return extension != null && UnsafeUtils.fromLongsOffset(offset) < extension.length;
+        }
+
+        @Override
+        public void allocate(final AbstractPointersObject object) {
+            object.growPrimitiveExtension((int) UnsafeUtils.fromLongsOffset(offset) + 1);
         }
 
         @Override
