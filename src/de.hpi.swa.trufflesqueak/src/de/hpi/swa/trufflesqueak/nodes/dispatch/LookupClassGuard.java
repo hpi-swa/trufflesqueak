@@ -32,28 +32,33 @@ public abstract class LookupClassGuard {
 
     protected abstract ClassObject getSqueakClassInternal(Node node);
 
+    /**
+     * Creates a specialized guard for the given receiver. The checks are ordered by frequency / cost
+     * to speed up the interpreter, so cheap reference checks (e.g., for {@link NilObject}) may come
+     * before more frequent but costlier instanceof checks. See commit message for the measurements.
+     */
     @NeverDefault
     public static LookupClassGuard create(final Object receiver) {
-        if (receiver == NilObject.SINGLETON) {
-            return NilGuard.SINGLETON;
-        } else if (receiver == Boolean.TRUE) {
-            return TrueGuard.SINGLETON;
-        } else if (receiver == Boolean.FALSE) {
-            return FalseGuard.SINGLETON;
+        if (receiver instanceof final AbstractSqueakObjectWithClassAndHash o) {
+            return o.resolveForwardingPointer().getSqueakClass().getLookupClassGuard();
         } else if (receiver instanceof Long) {
             return SmallIntegerGuard.SINGLETON;
-        } else if (receiver instanceof Character || receiver instanceof CharacterObject) {
-            return CharacterGuard.SINGLETON;
+        } else if (receiver == NilObject.SINGLETON) {
+            return NilGuard.SINGLETON;
         } else if (receiver instanceof Double) {
             return DoubleGuard.SINGLETON;
-        } else if (receiver instanceof ContextObject) {
-            return ContextObjectGuard.SINGLETON;
+        } else if (receiver == Boolean.FALSE) {
+            return FalseGuard.SINGLETON;
+        } else if (receiver == Boolean.TRUE) {
+            return TrueGuard.SINGLETON;
         } else if (receiver instanceof final BlockClosureObject closure) {
             return closure.isABlockClosure() ? BlockClosureGuard.SINGLETON : FullBlockClosureGuard.SINGLETON;
+        } else if (receiver instanceof Character || receiver instanceof CharacterObject) {
+            return CharacterGuard.SINGLETON;
+        } else if (receiver instanceof ContextObject) {
+            return ContextObjectGuard.SINGLETON;
         } else if (receiver instanceof FloatObject) {
             return FloatObjectGuard.SINGLETON;
-        } else if (receiver instanceof final AbstractSqueakObjectWithClassAndHash o) {
-            return ((AbstractSqueakObjectWithClassAndHash) o.resolveForwardingPointer()).getSqueakClass().getLookupClassGuard();
         } else {
             assert !(receiver instanceof AbstractSqueakObject);
             return ForeignObjectGuard.SINGLETON;
