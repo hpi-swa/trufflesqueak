@@ -28,6 +28,13 @@ public final class ObjectLayout {
 
     @CompilationFinal private Assumption isValidAssumption = createValidAssumption();
 
+    /*
+     * Valid as long as the locations of this layout do not change. Unlike the validity assumption,
+     * it stays valid when this layout becomes obsolete: an obsolete layout still describes its
+     * objects and is never evolved in place again.
+     */
+    @CompilationFinal private Assumption locationsStableAssumption = Truffle.getRuntime().createAssumption("Layout locations stable");
+
     public ObjectLayout(final int instSize) {
         locations = new SlotLocation[instSize];
         Arrays.fill(locations, SlotLocation.UNINITIALIZED_LOCATION);
@@ -82,6 +89,9 @@ public final class ObjectLayout {
              */
             locations = newLocations;
             isValidAssumption = createValidAssumption();
+            final Assumption oldLocationsStableAssumption = locationsStableAssumption;
+            locationsStableAssumption = Truffle.getRuntime().createAssumption("Layout locations stable");
+            oldLocationsStableAssumption.invalidate("Layout evolved in place");
             return this;
         }
         final ObjectLayout newLayout = new ObjectLayout(newLocations);
@@ -177,6 +187,10 @@ public final class ObjectLayout {
             }
         }
         return false;
+    }
+
+    public Assumption getLocationsStableAssumption() {
+        return locationsStableAssumption;
     }
 
     public Assumption getValidAssumption() {

@@ -64,8 +64,14 @@ public class AbstractPointersObjectNodes {
             return MiscUtils.toIntExact(executeLong(obj, index));
         }
 
+        /*
+         * Like Truffle's DynamicObject.GetNode: layouts are cached whether they are valid or not.
+         * An obsolete layout still describes where the values of its objects are stored, so reads
+         * never migrate objects. Unlike shapes, layouts can evolve in place; the assumption drops
+         * an entry when the locations of its layout change.
+         */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_CACHE_LIMIT")
+        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout"}, assumptions = "cachedLayout.getLocationsStableAssumption()", limit = "POINTERS_LAYOUT_CACHE_LIMIT")
         protected static final Object doReadCached(final AbstractPointersObject object, final long index,
                         @Cached("index") final long cachedIndex,
                         @Cached("object.getLayout()") final ObjectLayout cachedLayout,
@@ -73,21 +79,9 @@ public class AbstractPointersObjectNodes {
             return accessorNode.executeRead(object);
         }
 
-        @Specialization(guards = "!object.getLayout().isValid()", excludeForUncached = true)
-        protected static final Object doReadInvalid(final AbstractPointersObject object, final long index) {
-            /*
-             * Migrating an object with an obsolete layout is rare (once per object after a layout
-             * change). Deoptimize instead of calling a boundary: a boundary call kills all memory
-             * and its merge back into the fast path prevents read elimination in compiled code.
-             */
-            CompilerDirectives.transferToInterpreter();
-            object.updateLayout(); // ensure layout is updated
-            return doReadGeneric(object, index);
-        }
-
         @TruffleBoundary
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doReadCached", "doReadInvalid"})
+        @Specialization(replaces = "doReadCached")
         protected static final Object doReadGeneric(final AbstractPointersObject object, final long index) {
             return object.getLayout().getLocation(index).read(object);
         }
@@ -112,8 +106,12 @@ public class AbstractPointersObjectNodes {
             execute(obj, index, NilObject.SINGLETON);
         }
 
+        /*
+         * Layouts are cached whether they are valid or not (see doReadCached). Objects are written
+         * in place if the location of their layout can store the value.
+         */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_CACHE_LIMIT")
+        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout"}, assumptions = "cachedLayout.getLocationsStableAssumption()", limit = "POINTERS_LAYOUT_CACHE_LIMIT")
         protected static final void doWriteCached(final AbstractPointersObject object, final long index,
                         final Object value,
                         @Cached("index") final long cachedIndex,
@@ -125,27 +123,24 @@ public class AbstractPointersObjectNodes {
                 } catch (final IllegalWriteException e) {
                     throw CompilerDirectives.shouldNotReachHere("write must succeed", e);
                 }
-            } else {
+            } else if (cachedLayout.isValid()) {
                 /*
-                 * Update layout in interpreter if it is not stable yet. This will also invalidate
-                 * the assumption and therefore this particular instance of the specialization will
-                 * be removed from the cache and replaced by an updated version.
+                 * Evolve the layout in the interpreter. This invalidates the layout, and with it
+                 * this code (the check above is constant in compiled code).
                  */
                 transferToInterpreterUpdateLocationAndWrite(object, index, value);
+            } else {
+                /*
+                 * The cached layout is obsolete: migrate the object behind a boundary, like
+                 * DynamicObject.PutNode. A deoptimization would not change any state here.
+                 */
+                doWriteGeneric(object, index, value);
             }
-        }
-
-        @Specialization(guards = "!object.getLayout().isValid()")
-        protected static final void doWriteInvalid(final AbstractPointersObject object, final long index, final Object value) {
-            /* Rare; deoptimize to keep the boundary out of compiled code (see doReadInvalid). */
-            CompilerDirectives.transferToInterpreter();
-            object.updateLayout();
-            doWriteGeneric(object, index, value);
         }
 
         @TruffleBoundary
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doWriteCached", "doWriteInvalid"})
+        @Specialization(replaces = "doWriteCached")
         protected static final void doWriteGeneric(final AbstractPointersObject object, final long index, final Object value) {
             try {
                 object.getLayout().getLocation(index).write(object, value);
