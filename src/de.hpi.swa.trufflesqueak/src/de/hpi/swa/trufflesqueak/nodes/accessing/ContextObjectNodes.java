@@ -41,7 +41,7 @@ public final class ContextObjectNodes {
         protected abstract Object executeSpecialized(Node node, ContextObject context, long index);
 
         // --- Sender ---
-        @Specialization(guards = {"index == SENDER_OR_NIL", "!context.hasNonExecutableState()"})
+        @Specialization(guards = {"index == SENDER_OR_NIL", "context.hasTruffleFrame()"})
         protected static final Object doSender(final ContextObject context, @SuppressWarnings("unused") final long index) {
             return context.getSender();
         }
@@ -86,6 +86,11 @@ public final class ContextObjectNodes {
 
         @Specialization(guards = {"index >= TEMP_FRAME_START", "context.hasTruffleFrame()", "!isValidTempIndex(context, index)"})
         protected static final Object doTempOutOfBounds(@SuppressWarnings("unused") final ContextObject context, @SuppressWarnings("unused") final long index) {
+            /*
+             * Slots at or above the stack pointer read as nil. Context>>#at: fails for them, but
+             * #instVarAt: and the mirror primitives check the index against the Squeak size of the
+             * context and end up here. OSVM answers nil for them as well.
+             */
             return NilObject.SINGLETON;
         }
 
@@ -209,9 +214,10 @@ public final class ContextObjectNodes {
         protected static final void doTempOutOfBounds(@SuppressWarnings("unused") final ContextObject context, @SuppressWarnings("unused") final long index,
                         @SuppressWarnings("unused") final Object value) {
             /*
-             * Ignore out-of-bounds writes. For materialized frame contexts, valid temp indices are
-             * bounded by getNumStackSlots(frame) rather than size(), so writes to [numStackSlots,
-             * size) are silently discarded and subsequent reads return nil.
+             * Writes to slots at or above the stack pointer are ignored. Context>>#at:put: fails for
+             * them, but #instVarAt:put: and the mirror primitives check the index against the Squeak
+             * size of the context and end up here. On OSVM such a write has no visible effect
+             * either, the slot still reads as nil.
              */
         }
 
