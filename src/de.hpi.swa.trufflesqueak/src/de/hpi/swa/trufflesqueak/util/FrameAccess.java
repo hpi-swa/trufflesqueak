@@ -453,7 +453,11 @@ public final class FrameAccess {
         return frame.getFrameDescriptor().getInfo() instanceof CompiledCodeObject;
     }
 
-    public static Object[] newWith(final Object sender, final BlockClosureObject closure, final Object[] receiverAndArguments) {
+    /**
+     * Unlike the {@code newWith} variants, this takes the receiver and the arguments in one array
+     * and accepts any object as sender (see {@code ContextObject#tryBindToFrame}).
+     */
+    public static Object[] newWithReceiverAndArguments(final Object sender, final BlockClosureObject closure, final Object[] receiverAndArguments) {
         final int receiverAndArgumentsLength = receiverAndArguments.length;
         final Object[] frameArguments = new Object[ArgumentIndices.RECEIVER + receiverAndArgumentsLength];
         assert sender != null : "Sender should never be null";

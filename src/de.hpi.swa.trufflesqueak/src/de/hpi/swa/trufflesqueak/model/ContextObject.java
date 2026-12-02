@@ -907,7 +907,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
         // Allocate and apply state
         final Object[] receiverAndArgs = gatherReceiverAndArgs(state, numArgs);
-        final Object[] frameArguments = FrameAccess.newWith(senderObj, closure, receiverAndArgs);
+        final Object[] frameArguments = FrameAccess.newWithReceiverAndArguments(senderObj, closure, receiverAndArgs);
         installTruffleFrame(frameArguments, methodOrBlock.getFrameDescriptor(), relativePC, sp);
         restoreStack(state, sp);
 
