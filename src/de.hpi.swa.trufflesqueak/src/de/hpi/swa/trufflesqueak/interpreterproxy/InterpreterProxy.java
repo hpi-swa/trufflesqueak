@@ -820,20 +820,38 @@ public final class InterpreterProxy implements AutoCloseable {
         return returnVoid();
     }
 
-    private long positive32BitIntegerFor(final long integerValue) {
-        return integerObjectOf(integerValue & Integer.MAX_VALUE);
+    /* The C argument is an unsigned int, so values with bit 31 set arrive negative. */
+    private long positive32BitIntegerFor(final int integerValue) {
+        return integerObjectOf(Integer.toUnsignedLong(integerValue));
     }
 
     private long positive32BitValueOf(final long oop) {
-        return integerValueOf(oop) & Integer.MAX_VALUE;
+        final long value = integerValueOf(oop);
+        if (value < 0 || value > 0xFFFFFFFFL) {
+            return primitiveFail();
+        }
+        return value;
     }
 
+    /* The C argument is an unsigned 64-bit integer, so values of 2^63 and above arrive negative. */
     private long positive64BitIntegerFor(final long integerValue) {
-        return integerObjectOf(Math.abs(integerValue));
+        if (integerValue >= 0) {
+            return integerObjectOf(integerValue);
+        } else {
+            return oopFor(LargeIntegers.toUnsigned(context, integerValue));
+        }
     }
 
+    /* Answers the value as unsigned 64-bit integer, so values of 2^63 and above are negative. */
     private long positive64BitValueOf(final long oop) {
-        return Math.abs(integerValueOf(oop));
+        final Object object = objectRegistryGet(oop);
+        if (object instanceof final Long value && value >= 0) {
+            return value;
+        } else if (object instanceof final NativeObject value && context.isLargePositiveInteger(value) && value.getByteLength() <= Long.BYTES) {
+            return LargeIntegers.toBigInteger(context, value).longValue();
+        } else {
+            return primitiveFail();
+        }
     }
 
     private long primitiveFail() {
