@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
+import java.util.Arrays;
 import java.util.List;
 
 import com.oracle.truffle.api.ArrayUtils;
@@ -362,6 +363,96 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFindSubstring")
     public abstract static class PrimFindSubstringNode extends AbstractPrimitiveNode implements Primitive4WithFallback {
+        /*
+         * Searches with an intrinsic if the match table only relates bytes that differ in at most
+         * one bit, such as AsciiOrder, CaseSensitiveOrder (a permutation), and CaseInsensitiveOrder
+         * (A-Z and a-z differ in 16r20 only). Then a body byte b matches a key byte k iff (b |
+         * mask) == (k | mask), where mask is the bit in which k differs from its match, or zero.
+         */
+        @Specialization(guards = {"key.isByteType()", "body.isByteType()", "cachedTable != null", "hasContents(matchTable, cachedTable)"}, limit = "1")
+        protected static final long doFindWithOrMask(@SuppressWarnings("unused") final Object receiver, final NativeObject key, final NativeObject body, final long start,
+                        @SuppressWarnings("unused") final NativeObject matchTable,
+                        @SuppressWarnings("unused") @Cached(value = "searchableTableOrNull(matchTable)", dimensions = 1) final byte[] cachedTable,
+                        @Cached(value = "orMasksOrNull(cachedTable)", dimensions = 1) final byte[] orMasks) {
+            final byte[] keyBytes = key.getByteStorage();
+            final byte[] bodyBytes = body.getByteStorage();
+            final int keyLength = keyBytes.length;
+            final long fromIndex = Math.max(start - 1, 0);
+            if (keyLength == 0 || fromIndex > bodyBytes.length - keyLength) {
+                return 0L;
+            }
+            final byte[] mask = orMasks == null ? null : orMasksFor(keyBytes, orMasks);
+            final byte[] needle = mask == null ? keyBytes : orWith(keyBytes, mask);
+            final int index = ArrayUtils.indexOfWithOrMask(bodyBytes, (int) fromIndex, bodyBytes.length - (int) fromIndex, needle, mask);
+            return index + 1;
+        }
+
+        /* Answers a copy of the table, so that changes to its contents are noticed. */
+        protected static final byte[] searchableTableOrNull(final NativeObject matchTable) {
+            return matchTable.isByteType() && matchTable.getByteLength() == 256 && computeOrMasks(matchTable.getByteStorage()) != null ? matchTable.getByteStorage().clone() : null;
+        }
+
+        protected static final boolean hasContents(final NativeObject matchTable, final byte[] cachedTable) {
+            return matchTable.isByteType() && Arrays.equals(matchTable.getByteStorage(), cachedTable);
+        }
+
+        /* Answers null if no masks are needed (the table is injective). */
+        protected static final byte[] orMasksOrNull(final byte[] table) {
+            final byte[] orMasks = computeOrMasks(table);
+            for (final byte orMask : orMasks) {
+                if (orMask != 0) {
+                    return orMasks;
+                }
+            }
+            return null;
+        }
+
+        /*
+         * Answers for each byte the bit in which it differs from the only other byte with the same
+         * table value, or zero if there is none, or null if the table relates bytes otherwise.
+         */
+        private static byte[] computeOrMasks(final byte[] table) {
+            final int[] firstByteForValue = new int[256];
+            Arrays.fill(firstByteForValue, -1);
+            final byte[] orMasks = new byte[256];
+            for (int b = 0; b < 256; b++) {
+                final int value = Byte.toUnsignedInt(table[b]);
+                final int other = firstByteForValue[value];
+                if (other < 0) {
+                    firstByteForValue[value] = b;
+                } else {
+                    final int difference = b ^ other;
+                    if (orMasks[other] != 0 || Integer.bitCount(difference) != 1) {
+                        return null; /* More than two bytes or more than one bit. */
+                    }
+                    orMasks[b] = orMasks[other] = (byte) difference;
+                }
+            }
+            return orMasks;
+        }
+
+        private static byte[] orMasksFor(final byte[] keyBytes, final byte[] orMasks) {
+            byte[] mask = null;
+            for (int i = 0; i < keyBytes.length; i++) {
+                final byte orMask = orMasks[Byte.toUnsignedInt(keyBytes[i])];
+                if (orMask != 0) {
+                    if (mask == null) {
+                        mask = new byte[keyBytes.length];
+                    }
+                    mask[i] = orMask;
+                }
+            }
+            return mask;
+        }
+
+        private static byte[] orWith(final byte[] keyBytes, final byte[] mask) {
+            final byte[] needle = new byte[keyBytes.length];
+            for (int i = 0; i < keyBytes.length; i++) {
+                needle[i] = (byte) (keyBytes[i] | mask[i]);
+            }
+            return needle;
+        }
+
         @Specialization
         protected static final long doFind(@SuppressWarnings("unused") final Object receiver, final NativeObject key, final NativeObject body, final long start,
                         final NativeObject matchTable,

@@ -31,6 +31,7 @@ import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePluginFactory;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4;
 
 @SuppressWarnings("static-method")
 public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyImage {
@@ -87,6 +88,55 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         for (int i = 7; i < 8; i++) {
             assertNotSame(NilObject.SINGLETON, rcvr.getObject(i));
         }
+    }
+
+    @Test
+    public void testPrimFindSubstring() {
+        final byte[] asciiOrder = new byte[256];
+        final byte[] caseInsensitiveOrder = new byte[256];
+        final byte[] caseSensitiveOrder = new byte[256];
+        final byte[] collapsingOrder = new byte[256]; /* Relates 'a', 'b', and 'c': not searchable with OR masks. */
+        for (int i = 0; i < 256; i++) {
+            asciiOrder[i] = (byte) i;
+            caseInsensitiveOrder[i] = (byte) ('a' <= i && i <= 'z' ? i - 32 : i);
+            caseSensitiveOrder[i] = (byte) (255 - i);
+            collapsingOrder[i] = (byte) ('a' <= i && i <= 'c' ? 'a' : i);
+        }
+        final byte[] body = "Hello World, hello again! ABC abc aBc \u00c9t\u00e9".getBytes(StandardCharsets.ISO_8859_1);
+        final String[] keys = {"hello", "HELLO", "o W", "abc", "ABC", "bbb", "\u00e9", "\u00c9", "", "!", "Hello World, hello again! ABC abc aBc \u00c9t\u00e9!", "again"};
+        for (final byte[] table : new byte[][]{asciiOrder, caseInsensitiveOrder, caseSensitiveOrder, collapsingOrder}) {
+            final NativeObject matchTable = image.asByteArray(table);
+            for (final String key : keys) {
+                final byte[] keyBytes = key.getBytes(StandardCharsets.ISO_8859_1);
+                for (long start = -1; start <= body.length + 1; start++) {
+                    final Primitive4 node = (Primitive4) MiscPrimitivePluginFactory.PrimFindSubstringNodeFactory.getInstance().createNode();
+                    assertEquals(key + " from " + start, findSubstring(keyBytes, body, start, table),
+                                    node.execute(null, NilObject.SINGLETON, image.asByteArray(keyBytes), image.asByteArray(body), start, matchTable));
+                }
+            }
+        }
+        /* Changing the table in place must not leave a stale specialization behind. */
+        final Primitive4 node = (Primitive4) MiscPrimitivePluginFactory.PrimFindSubstringNodeFactory.getInstance().createNode();
+        final NativeObject matchTable = image.asByteArray(asciiOrder.clone());
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, image.asByteArray(new byte[]{'H'}), image.asByteArray(new byte[]{'a', 'h'}), 1L, matchTable));
+        matchTable.setByte('h', (byte) 'H');
+        assertEquals(2L, node.execute(null, NilObject.SINGLETON, image.asByteArray(new byte[]{'H'}), image.asByteArray(new byte[]{'a', 'h'}), 1L, matchTable));
+    }
+
+    private static long findSubstring(final byte[] key, final byte[] body, final long start, final byte[] table) {
+        if (key.length == 0) {
+            return 0L;
+        }
+        for (long i = Math.max(start - 1, 0); i <= body.length - key.length; i++) {
+            boolean matches = true;
+            for (int k = 0; k < key.length && matches; k++) {
+                matches = table[body[(int) i + k] & 0xFF] == table[key[k] & 0xFF];
+            }
+            if (matches) {
+                return i + 1;
+            }
+        }
+        return 0L;
     }
 
     @Test
