@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
+import java.util.Arrays;
 import java.util.function.LongBinaryOperator;
 
 import com.oracle.truffle.api.CompilerDirectives;
@@ -1155,10 +1156,16 @@ public final class BitBlt {
             destMask = ALL_ONES;
             if (combinationRule == 3) {
                 /* Special inner loop for STORE */
-                destWord = halftoneWord;
-                for (int word = 2; word < nWords; word++) {
-                    dstLongAtput(destIndex, destWord);
-                    destIndex += 4;
+                if (nWords > 2 && destBits instanceof final int[] destWords) {
+                    final int fromWord = (int) (destIndex >>> 2);
+                    Arrays.fill(destWords, fromWord, fromWord + nWords - 2, (int) halftoneWord);
+                    destIndex += (nWords - 2) * 4;
+                } else {
+                    destWord = halftoneWord;
+                    for (int word = 2; word < nWords; word++) {
+                        dstLongAtput(destIndex, destWord);
+                        destIndex += 4;
+                    }
                 }
             } else {
                 /* Normal inner loop does merge */
