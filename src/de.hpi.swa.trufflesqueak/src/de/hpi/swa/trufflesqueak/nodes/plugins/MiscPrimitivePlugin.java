@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.nodes.plugins;
 
 import java.util.List;
 
+import com.oracle.truffle.api.ArrayUtils;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -402,15 +403,15 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedBranchProfile foundProfile,
                         @Cached final InlinedBranchProfile notFoundProfile) {
-            final byte valueByte = (byte) value;
-            for (long i = start - 1; i < string.getByteLength(); i++) {
-                if (string.getByte(i) == valueByte) {
-                    foundProfile.enter(node);
-                    return i + 1;
-                }
+            final byte[] bytes = string.getByteStorage();
+            final int index = start > bytes.length ? -1 : ArrayUtils.indexOf(bytes, (int) start - 1, bytes.length, (byte) value);
+            if (index >= 0) {
+                foundProfile.enter(node);
+                return index + 1;
+            } else {
+                notFoundProfile.enter(node);
+                return 0L;
             }
-            notFoundProfile.enter(node);
-            return 0L;
         }
     }
 

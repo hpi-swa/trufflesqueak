@@ -15,6 +15,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.Test;
 
@@ -28,6 +29,8 @@ import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
+import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePluginFactory;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
 
 @SuppressWarnings("static-method")
 public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyImage {
@@ -84,6 +87,20 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         for (int i = 7; i < 8; i++) {
             assertNotSame(NilObject.SINGLETON, rcvr.getObject(i));
         }
+    }
+
+    @Test
+    public void testPrimIndexOfAsciiInString() {
+        final byte[] bytes = "abcabc\u00ff".getBytes(StandardCharsets.ISO_8859_1);
+        final NativeObject string = image.asByteArray(bytes);
+        final Primitive3 node = (Primitive3) MiscPrimitivePluginFactory.PrimIndexOfAsciiInStringNodeFactory.getInstance().createNode();
+        assertEquals(2L, node.execute(null, NilObject.SINGLETON, (long) 'b', string, 1L));
+        assertEquals(5L, node.execute(null, NilObject.SINGLETON, (long) 'b', string, 3L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'b', string, 6L));
+        assertEquals(7L, node.execute(null, NilObject.SINGLETON, 255L, string, 1L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'a', string, 8L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'a', string, 1L << 40));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'z', string, 1L));
     }
 
     @Test
