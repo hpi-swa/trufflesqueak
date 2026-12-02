@@ -66,65 +66,34 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primAnyBitFromTo")
     protected abstract static class PrimAnyBitFromToNode extends AbstractArithmeticPrimitiveNode implements Primitive2WithFallback {
+        /* Tests bits of the magnitude, like for LargeIntegers, even for negative receivers. */
         @Specialization(guards = {"start >= 1", "stopArg >= 1"})
-        protected static final boolean doLong(final long receiver, final long start, final long stopArg,
-                        @Bind final Node node,
-                        @Shared("startLargerThanStopProfile") @Cached final InlinedBranchProfile startLargerThanStopProfile,
-                        @Shared("firstAndLastDigitIndexIdenticalProfile") @Cached final InlinedConditionProfile firstAndLastDigitIndexIdenticalProfile,
-                        @Shared("firstDigitNonZeroProfile") @Cached final InlinedBranchProfile firstDigitNonZeroProfile,
-                        @Shared("middleDigitsNonZeroProfile") @Cached final InlinedBranchProfile middleDigitsNonZeroProfile,
-                        @Shared("lastDigitProfile") @Cached final InlinedBranchProfile lastDigitProfile) {
-            final long stop = Math.min(stopArg, Long.SIZE - Long.numberOfLeadingZeros(receiver));
+        protected static final boolean doLong(final long receiver, final long start, final long stopArg) {
+            /* Math.abs(Long.MIN_VALUE) stays negative, but its unsigned value is the magnitude. */
+            final long magnitude = Math.abs(receiver);
+            final long stop = Math.min(stopArg, Long.SIZE);
             if (start > stop) {
-                startLargerThanStopProfile.enter(node);
                 return BooleanObject.FALSE;
             }
-            final int firstDigitIndex = ((int) start - 1) / 8 + 1;
-            final int lastDigitIndex = ((int) stop - 1) / 8 + 1;
-            final int firstMask = 0xFF << ((int) start - 1) % 8 & 0xFF;
-            final int lastMask = 0xFF >>> (7 - ((int) stop - 1) % 8);
-            if (firstAndLastDigitIndexIdenticalProfile.profile(node, firstDigitIndex == lastDigitIndex)) {
-                final int mask = firstMask & lastMask;
-                final byte digit = digitOf(receiver, firstDigitIndex - 1);
-                return BooleanObject.wrap((digit & mask) != 0);
-            } else {
-                if ((digitOf(receiver, firstDigitIndex - 1) & firstMask) != 0) {
-                    firstDigitNonZeroProfile.enter(node);
-                    return BooleanObject.TRUE;
-                }
-                for (long i = firstDigitIndex + 1; i < lastDigitIndex; i++) {
-                    if (digitOf(receiver, i - 1) != 0) {
-                        middleDigitsNonZeroProfile.enter(node);
-                        return BooleanObject.TRUE;
-                    }
-                }
-                lastDigitProfile.enter(node);
-                return BooleanObject.wrap((digitOf(receiver, lastDigitIndex - 1) & lastMask) != 0);
-            }
+            final long mask = (-1L >>> (Long.SIZE - (stop - start + 1))) << (start - 1);
+            return BooleanObject.wrap((magnitude & mask) != 0);
         }
 
         @Specialization(guards = {"image.isLargeInteger(receiver)", "start >= 1", "stopArg >= 1"}, rewriteOn = {ArithmeticException.class})
         protected static final boolean doLargeIntegerAsLong(final NativeObject receiver, final long start, final long stopArg,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image,
-                        @Bind final Node node,
-                        @Shared("startLargerThanStopProfile") @Cached final InlinedBranchProfile startLargerThanStopProfile,
-                        @Shared("firstAndLastDigitIndexIdenticalProfile") @Cached final InlinedConditionProfile firstAndLastDigitIndexIdenticalProfile,
-                        @Shared("firstDigitNonZeroProfile") @Cached final InlinedBranchProfile firstDigitNonZeroProfile,
-                        @Shared("middleDigitsNonZeroProfile") @Cached final InlinedBranchProfile middleDigitsNonZeroProfile,
-                        @Shared("lastDigitProfile") @Cached final InlinedBranchProfile lastDigitProfile) {
-            return doLong(longValueExact(receiver), start, stopArg, node, startLargerThanStopProfile, firstAndLastDigitIndexIdenticalProfile, firstDigitNonZeroProfile, middleDigitsNonZeroProfile,
-                            lastDigitProfile);
+                        @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
+            return doLong(longValueExact(receiver), start, stopArg);
         }
 
         @Specialization(guards = {"image.isLargeInteger(receiver)", "start >= 1", "stopArg >= 1"})
         protected static final boolean doLargeInteger(final NativeObject receiver, final long start, final long stopArg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image,
                         @Bind final Node node,
-                        @Shared("startLargerThanStopProfile") @Cached final InlinedBranchProfile startLargerThanStopProfile,
-                        @Shared("firstAndLastDigitIndexIdenticalProfile") @Cached final InlinedConditionProfile firstAndLastDigitIndexIdenticalProfile,
-                        @Shared("firstDigitNonZeroProfile") @Cached final InlinedBranchProfile firstDigitNonZeroProfile,
-                        @Shared("middleDigitsNonZeroProfile") @Cached final InlinedBranchProfile middleDigitsNonZeroProfile,
-                        @Shared("lastDigitProfile") @Cached final InlinedBranchProfile lastDigitProfile) {
+                        @Cached final InlinedBranchProfile startLargerThanStopProfile,
+                        @Cached final InlinedConditionProfile firstAndLastDigitIndexIdenticalProfile,
+                        @Cached final InlinedBranchProfile firstDigitNonZeroProfile,
+                        @Cached final InlinedBranchProfile middleDigitsNonZeroProfile,
+                        @Cached final InlinedBranchProfile lastDigitProfile) {
             final long stop = Math.min(stopArg, highBitOfLargeInt(receiver));
             if (start > stop) {
                 startLargerThanStopProfile.enter(node);
@@ -153,10 +122,6 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
                 lastDigitProfile.enter(node);
                 return BooleanObject.wrap((bytes[lastDigitIndex - 1] & lastMask) != 0);
             }
-        }
-
-        private static byte digitOf(final long value, final long index) {
-            return (byte) (value >> Byte.SIZE * index);
         }
     }
 
