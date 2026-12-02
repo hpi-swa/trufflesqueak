@@ -229,7 +229,7 @@ public final class SqueakImageContext {
     @CompilationFinal private PointersObject scheduler;
     @CompilationFinal private Object smalltalkScope;
 
-    /* Plugins */
+    /* Plugins (fields sorted alphabetically) */
     public final B2D b2d = new B2D(this);
     public final BitBlt bitblt = new BitBlt(this);
     public String[] dropPluginFileList = ArrayUtils.EMPTY_STRINGS_ARRAY;
