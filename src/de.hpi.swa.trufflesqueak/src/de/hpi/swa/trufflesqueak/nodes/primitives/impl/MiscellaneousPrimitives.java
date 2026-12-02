@@ -471,7 +471,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     public abstract static class PrimCompareString2Node extends AbstractPrimCompareStringNode implements Primitive1WithFallback {
         @Specialization(guards = {"receiver.isByteType()", "other.isByteType()"})
         protected static final long doCompareAsciiOrder(final NativeObject receiver, final NativeObject other) {
-            return compareAsciiOrder(receiver, other) - 2L;
+            return compareAsciiOrder(receiver, other);
         }
     }
 

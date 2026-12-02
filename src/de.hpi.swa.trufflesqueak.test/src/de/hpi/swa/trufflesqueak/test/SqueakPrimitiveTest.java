@@ -87,6 +87,33 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
     }
 
     @Test
+    public void testPrimCompareString() {
+        final byte[] asciiOrder = new byte[256];
+        for (int i = 0; i < asciiOrder.length; i++) {
+            asciiOrder[i] = (byte) i;
+        }
+        final NativeObject order = image.asByteArray(asciiOrder);
+        /* {receiver, argument, expected sign}; bytes above 127 must compare unsigned. */
+        final Object[][] cases = {
+                        {new byte[]{'a', 'b', 'c'}, new byte[]{'a', 'b', 'c'}, 0L},
+                        {new byte[]{'a', 'b', 'c'}, new byte[]{'a', 'b', 'd'}, -1L},
+                        {new byte[]{'a', 'b', 'd'}, new byte[]{'a', 'b', 'c'}, 1L},
+                        {new byte[]{'a', 'b'}, new byte[]{'a', 'b', 'c'}, -1L},
+                        {new byte[]{'a', 'b', 'c'}, new byte[]{'a', 'b'}, 1L},
+                        {new byte[0], new byte[0], 0L},
+                        {new byte[0], new byte[]{0}, -1L},
+                        {new byte[]{'a', (byte) 0xE9}, new byte[]{'a', 'z'}, 1L},
+                        {new byte[]{(byte) 0x7F}, new byte[]{(byte) 0x80}, -1L},
+        };
+        for (final Object[] c : cases) {
+            final NativeObject receiver = image.asByteArray((byte[]) c[0]);
+            final NativeObject argument = image.asByteArray((byte[]) c[1]);
+            assertEquals(c[2], runPrimitive(158, receiver, argument));
+            assertEquals(c[2], runPrimitive(158, receiver, argument, order));
+        }
+    }
+
+    @Test
     public void testAdd() {
         final Object[][] testValues = new Object[][]{
                         {(long) Integer.MAX_VALUE, (long) Integer.MAX_VALUE, 2 * (long) Integer.MAX_VALUE},
