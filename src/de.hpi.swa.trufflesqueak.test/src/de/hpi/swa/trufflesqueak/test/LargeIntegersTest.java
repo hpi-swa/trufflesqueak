@@ -62,6 +62,24 @@ public final class LargeIntegersTest extends AbstractSqueakTestCaseWithDummyImag
     }
 
     @Test
+    public void testAnyBitFromToTestsMagnitudeOfNegativeReceivers() {
+        final Random random = new Random(45);
+        final Primitive2 longs = newAnyBitFromToNode();
+        final Primitive2 natives = newAnyBitFromToNode();
+        final long[] values = {-1L, -2L, -4L, -0x180L, -(1L << 62), Long.MIN_VALUE, Long.MIN_VALUE + 1, random.nextLong(Long.MIN_VALUE, 0), random.nextLong(Integer.MIN_VALUE, 0)};
+        for (final long value : values) {
+            final BigInteger magnitude = BigInteger.valueOf(value).abs();
+            final Object nativeReceiver = operand(BigInteger.valueOf(value), true);
+            for (long start = 1; start <= Long.SIZE + 2; start++) {
+                for (long stop = start; stop <= Long.SIZE + 2; stop++) {
+                    assertAnyBitFromTo(longs, magnitude, value, start, stop);
+                    assertAnyBitFromTo(natives, magnitude, nativeReceiver, start, stop);
+                }
+            }
+        }
+    }
+
+    @Test
     public void testAnyBitFromToRandomRanges() {
         final Random random = new Random(44);
         final Primitive2 longs = newAnyBitFromToNode();
