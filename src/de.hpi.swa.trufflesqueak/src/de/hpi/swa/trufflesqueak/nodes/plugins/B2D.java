@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
+import java.util.Arrays;
+
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
@@ -1114,9 +1116,8 @@ public final class B2D {
         if (x1 > spanSizeGet()) {
             x1 = spanSizeGet();
         }
-        while (x0 < x1) {
-            spanBuffer[x0] = 0;
-            x0++;
+        if (x0 < x1) {
+            Arrays.fill(spanBuffer, x0, x1, 0);
         }
         spanStartPut(spanSizeGet());
         spanEndPut(0);
@@ -1694,10 +1695,8 @@ public final class B2D {
         bitX = -1;
         if (aaLevelGet() == 1) {
             /* Speedy version for no anti-aliasing */
-            while (x0 < x1) {
-                fillValue = bits[++bitX];
-                spanBuffer[x0] = fillValue;
-                x0++;
+            if (x0 < x1) {
+                System.arraycopy(bits, 0, spanBuffer, x0, x1 - x0);
             }
         } else {
             /* Generic version with anti-aliasing */
@@ -1824,19 +1823,8 @@ public final class B2D {
             fillColorSpanAAx0x1(pixelValue32, leftX, rightX);
             return;
         }
-        int x0 = leftX;
-        /* Unroll the inner loop four times, since we're only storing data. */
-        final int x1 = rightX;
-        while (x0 + 4 < x1) {
-            spanBuffer[x0] = pixelValue32;
-            spanBuffer[x0 + 1] = pixelValue32;
-            spanBuffer[x0 + 2] = pixelValue32;
-            spanBuffer[x0 + 3] = pixelValue32;
-            x0 += 4;
-        }
-        while (x0 < x1) {
-            spanBuffer[x0] = pixelValue32;
-            x0++;
+        if (leftX < rightX) {
+            Arrays.fill(spanBuffer, leftX, rightX, pixelValue32);
         }
     }
 
