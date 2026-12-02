@@ -32,8 +32,7 @@ public final class DSAPrims extends AbstractPrimitiveFactoryHolder {
                 expanded.setInt(i, VarHandleUtils.getIntReversed(bytes, i));
             }
             for (int i = 16; i <= 79; i += 1) {
-                final long value = Integer.toUnsignedLong(expanded.getInt(i - 3) ^ expanded.getInt(i - 8) ^ expanded.getInt(i - 14) ^ expanded.getInt(i - 16));
-                expanded.setInt(i, (int) (value << 1 | value >> 31)); // leftRotate:by:.
+                expanded.setInt(i, Integer.rotateLeft(expanded.getInt(i - 3) ^ expanded.getInt(i - 8) ^ expanded.getInt(i - 14) ^ expanded.getInt(i - 16), 1));
             }
             return receiver;
         }
@@ -62,34 +61,34 @@ public final class DSAPrims extends AbstractPrimitiveFactoryHolder {
             int d = statePtr[3];
             int e = statePtr[4];
             for (int i = 0; i <= 19; i += 1) {
-                final int tmp = 1518500249 + (b & c | ~b & d) + leftRotateBy5(a) + e + bufPtr[i];
+                final int tmp = 1518500249 + (b & c | ~b & d) + Integer.rotateLeft(a, 5) + e + bufPtr[i];
                 e = d;
                 d = c;
-                c = leftRotateBy30(b);
+                c = Integer.rotateLeft(b, 30);
                 b = a;
                 a = tmp;
             }
             for (int i = 20; i <= 39; i += 1) {
-                final int tmp = 1859775393 + (b ^ c ^ d) + leftRotateBy5(a) + e + bufPtr[i];
+                final int tmp = 1859775393 + (b ^ c ^ d) + Integer.rotateLeft(a, 5) + e + bufPtr[i];
                 e = d;
                 d = c;
-                c = leftRotateBy30(b);
+                c = Integer.rotateLeft(b, 30);
                 b = a;
                 a = tmp;
             }
             for (int i = 40; i <= 59; i += 1) {
-                final int tmp = (int) 2400959708L + (b & c | b & d | c & d) + leftRotateBy5(a) + e + bufPtr[i];
+                final int tmp = (int) 2400959708L + (b & c | b & d | c & d) + Integer.rotateLeft(a, 5) + e + bufPtr[i];
                 e = d;
                 d = c;
-                c = leftRotateBy30(b);
+                c = Integer.rotateLeft(b, 30);
                 b = a;
                 a = tmp;
             }
             for (int i = 60; i <= 79; i += 1) {
-                final int tmp = (int) 3395469782L + (b ^ c ^ d) + leftRotateBy5(a) + e + bufPtr[i];
+                final int tmp = (int) 3395469782L + (b ^ c ^ d) + Integer.rotateLeft(a, 5) + e + bufPtr[i];
                 e = d;
                 d = c;
-                c = leftRotateBy30(b);
+                c = Integer.rotateLeft(b, 30);
                 b = a;
                 a = tmp;
             }
@@ -99,16 +98,6 @@ public final class DSAPrims extends AbstractPrimitiveFactoryHolder {
             statePtr[3] = statePtr[3] + d;
             statePtr[4] = statePtr[4] + e;
             return receiver;
-        }
-
-        private static int leftRotateBy30(final int value) {
-            final long unsignedLong = Integer.toUnsignedLong(value);
-            return (int) (unsignedLong << 30 | unsignedLong >> 2);
-        }
-
-        private static int leftRotateBy5(final int value) {
-            final long unsignedLong = Integer.toUnsignedLong(value);
-            return (int) (unsignedLong << 5 | unsignedLong >> 27);
         }
     }
 
