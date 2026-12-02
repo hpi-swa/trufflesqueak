@@ -53,9 +53,11 @@ public final class ArrayUtils {
         return false;
     }
 
+    /** Compares raw bits, like identity of Floats, so that NaN tags and -0.0 are found correctly. */
     public static boolean contains(final double[] objects, final double element) {
+        final long elementBits = Double.doubleToRawLongBits(element);
         for (final double object : objects) {
-            if (object == element) {
+            if (Double.doubleToRawLongBits(object) == elementBits) {
                 return true;
             }
         }
