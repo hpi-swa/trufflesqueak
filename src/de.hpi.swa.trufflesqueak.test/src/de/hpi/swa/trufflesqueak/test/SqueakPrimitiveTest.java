@@ -50,6 +50,16 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
     }
 
     @Test
+    public void testPrimPointsToInDoubleArray() {
+        final ArrayObject array = ArrayObject.createWithStorage(image.arrayClass, new double[]{1.5, -0.0, ArrayObject.DOUBLE_NIL_TAG});
+        assertTrue((boolean) runPrimitive(132, array, NilObject.SINGLETON));
+        assertTrue((boolean) runPrimitive(132, array, 1.5));
+        assertTrue((boolean) runPrimitive(132, array, -0.0));
+        assertFalse((boolean) runPrimitive(132, array, 0.0));
+        assertFalse((boolean) runPrimitive(132, ArrayObject.createWithStorage(image.arrayClass, new double[]{1.5}), NilObject.SINGLETON));
+    }
+
+    @Test
     public void testPrimGetNextEventDoesNotShareEmptyBuffers() {
         final ArrayObject first = ArrayObject.createEmptyStrategy(image.arrayClass, SqueakIOConstants.EVENT_SIZE);
         final ArrayObject second = ArrayObject.createEmptyStrategy(image.arrayClass, SqueakIOConstants.EVENT_SIZE);
