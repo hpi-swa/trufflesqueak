@@ -500,7 +500,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         protected final NativeObject doAsString(@SuppressWarnings("unused") final Object receiver, final Object object,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                return getContext().asByteString(lib.asString(object));
+                return getContext().asString(lib.asString(object));
             } catch (final UnsupportedMessageException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
             }
@@ -2291,7 +2291,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimToJavaStringNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "target.isByteType()")
         protected static final String bytesToString(@SuppressWarnings("unused") final Object receiver, final NativeObject target) {
-            return target.asStringUnsafe();
+            return target.asStringFromByteString();
         }
 
         @Specialization(guards = "target.isIntType()")
