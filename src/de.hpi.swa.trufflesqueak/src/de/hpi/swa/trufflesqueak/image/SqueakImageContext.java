@@ -8,7 +8,6 @@ package de.hpi.swa.trufflesqueak.image;
 
 import java.lang.foreign.SymbolLookup;
 import java.lang.ref.ReferenceQueue;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -429,7 +428,7 @@ public final class SqueakImageContext {
         }
 
         // Parser input uses character codes, not UTF-8 bytes.
-        final NativeObject smalltalkSource = NativeObject.needsWideString(source) ? asWideString(source) : asByteString(source.getBytes(StandardCharsets.ISO_8859_1));
+        final NativeObject smalltalkSource = asString(source);
         if (requestorSharedInstanceOrNil != NilObject.SINGLETON) {
             ((AbstractSqueakObjectWithClassAndHash) requestorSharedInstanceOrNil).send(this, "currentSource:", smalltalkSource);
         }
@@ -1316,8 +1315,16 @@ public final class SqueakImageContext {
         return NativeObject.newNativeInts(getWideStringClass(), MiscUtils.stringToCodePointsArray(value));
     }
 
+    /**
+     * Converts a host string into a ByteString, whose characters are Latin-1, or into a WideString
+     * if it contains other characters.
+     */
+    public NativeObject asString(final String value) {
+        return NativeObject.needsWideString(value) ? asWideString(value) : asByteString(MiscUtils.stringToLatin1Bytes(value));
+    }
+
     public NativeObject asString(final String value, final InlinedConditionProfile wideStringProfile, final Node node) {
-        return wideStringProfile.profile(node, NativeObject.needsWideString(value)) ? asWideString(value) : asByteString(value);
+        return wideStringProfile.profile(node, NativeObject.needsWideString(value)) ? asWideString(value) : asByteString(MiscUtils.stringToLatin1Bytes(value));
     }
 
     public PointersObject asPoint(final AbstractPointersObjectWriteNode writeNode, final Object xPos, final Object yPos) {

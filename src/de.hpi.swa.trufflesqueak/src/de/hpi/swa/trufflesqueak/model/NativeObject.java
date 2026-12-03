@@ -290,6 +290,12 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
         return new String(getByteStorage(), StandardCharsets.UTF_8);
     }
 
+    /** Decodes a ByteString, whose characters are Latin-1 (unlike {@link #asStringUnsafe()}). */
+    @TruffleBoundary
+    public String asStringFromByteString() {
+        return new String(getByteStorage(), StandardCharsets.ISO_8859_1);
+    }
+
     @TruffleBoundary
     public String asStringFromWideString() {
         final int[] ints = getIntStorage();

@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.test;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -21,8 +22,10 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageConstants.ObjectHeader;
 import de.hpi.swa.trufflesqueak.image.SqueakImageReader;
 import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
 import de.hpi.swa.trufflesqueak.interop.SqueakLanguageView;
+import de.hpi.swa.trufflesqueak.interop.WrapToSqueakNode;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.ShadowBlockParams;
@@ -268,5 +271,14 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
         assertEquals(2L, lib.readArrayElement(array, 1));
         assertThrows(InvalidArrayIndexException.class, () -> lib.readArrayElement(array, 1L << 32));
         assertThrows(InvalidArrayIndexException.class, () -> lib.writeArrayElement(array, (1L << 32) + 1, 4L));
+    }
+
+    @Test
+    public void testHostStringsUseLatin1ForByteStrings() {
+        final NativeObject eAcute = (NativeObject) WrapToSqueakNode.executeUncached("\u00e9");
+        assertTrue(eAcute.isByteType());
+        assertArrayEquals(new byte[]{(byte) 0xE9}, eAcute.getByteStorage());
+        assertEquals("\u00e9", eAcute.asStringFromByteString());
+        assertArrayEquals(new byte[]{(byte) 0xE9}, ((NativeObject) WrapToSqueakNode.executeUncached('\u00e9')).getByteStorage());
     }
 }
