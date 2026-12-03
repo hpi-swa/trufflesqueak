@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.invoke.MethodHandle;
 import java.nio.ByteBuffer;
 import java.nio.channels.Pipe;
 import java.nio.channels.SeekableByteChannel;
@@ -280,8 +281,9 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
         @TruffleBoundary
         @SuppressWarnings("restricted")
         private String getErrorMessage(final int errnum) {
+            final MethodHandle h = getHandle();
             try {
-                final MemorySegment cStringPtr = (MemorySegment) getHandle().invokeExact(errnum);
+                final MemorySegment cStringPtr = (MemorySegment) h.invokeExact(errnum);
                 /* The returned pointer has a size of zero and must be resized to read the string. */
                 return cStringPtr.reinterpret(Long.MAX_VALUE).getString(0);
             } catch (final Throwable e) {
