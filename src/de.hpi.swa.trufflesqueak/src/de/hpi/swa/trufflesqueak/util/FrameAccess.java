@@ -582,7 +582,11 @@ public final class FrameAccess {
         arguments[ArgumentIndices.CLOSURE_OR_NULL] = closure;
         arguments[ArgumentIndices.RECEIVER] = closure.getReceiver();
         assert arguments[ArgumentIndices.RECEIVER] != null;
-        ArrayUtils.arraycopy(copied, 0, arguments, ArgumentIndices.ARGUMENTS_START + numArgs, numCopied);
+        /* Usually only a few values: a plain loop is cheaper than an arraycopy call. */
+        final int copiedStart = ArgumentIndices.ARGUMENTS_START + numArgs;
+        for (int i = 0; i < numCopied; i++) {
+            arguments[copiedStart + i] = copied[i];
+        }
         return arguments;
     }
 
