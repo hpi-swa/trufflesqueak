@@ -1342,7 +1342,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     private int handlePushReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final int index) {
-        pushFollowed(frame, pc, vstate.sp++, ACCESS.uncheckedCast(getData(pc), SqueakObjectAt0NodeGen.class).execute(this, FrameAccess.getReceiver(frame), index));
+        pushFollowedReceiverVariable(frame, pc, vstate.sp++, index);
         return pc + 1;
     }
 
@@ -1720,7 +1720,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     private int handlePushTemporaryVariable(final VirtualFrame frame, final int pc, @SuppressWarnings("unused") final VirtualState vstate, final int index) {
-        pushFollowed(frame, pc, vstate.sp++, FrameAccess.getStackValue(frame, index));
+        pushFollowedTemporaryVariable(frame, pc, vstate.sp++, index);
         return pc + 1;
     }
 
@@ -1798,7 +1798,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_PUSH_RECEIVER_VARIABLE, safepoint = false)
     private int handleExtendedPushReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        pushFollowed(frame, pc, vstate.sp++, ACCESS.uncheckedCast(getData(pc), SqueakObjectAt0NodeGen.class).execute(this, FrameAccess.getReceiver(frame), index));
+        pushFollowedReceiverVariable(frame, pc, vstate.sp++, index);
         return pc + 2;
     }
 
@@ -1821,7 +1821,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.LONG_PUSH_TEMPORARY_VARIABLE, safepoint = false)
     private int handleLongPushTemporaryVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
-        pushFollowed(frame, pc, vstate.sp++, FrameAccess.getStackValue(frame, getUnsignedInt(state.bytecode, pc + 1)));
+        pushFollowedTemporaryVariable(frame, pc, vstate.sp++, getUnsignedInt(state.bytecode, pc + 1));
         return pc + 2;
     }
 

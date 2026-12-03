@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 
 import java.util.List;
 
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -21,6 +22,8 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -57,11 +60,30 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
                         final SqueakObjectAt0Node at0Node, final InlinedBranchProfile outOfBounceProfile, final Node node) {
             final int instSize = instSizeNode.execute(node, receiver);
             if (inBoundsOfSqueakObject(receiver, instSize, index, sizeNode, node)) {
-                return at0Node.execute(node, receiver, index - 1 + instSize);
+                final long index0 = index - 1 + instSize;
+                final Object value = at0Node.execute(node, receiver, index0);
+                if (value instanceof final AbstractSqueakObjectWithClassAndHash object && !object.isNotForwarded()) {
+                    return resolveAndUpdate(receiver, index0, object);
+                }
+                return value;
             } else {
                 outOfBounceProfile.enter(node);
                 throw PrimitiveFailed.BAD_INDEX;
             }
+        }
+
+        /*
+         * Heap slots are only updated lazily after a become. Replace the forwarded element (like the
+         * OpenSmalltalk VM does when it follows a forwarder), so that later reads of the same element
+         * (e.g., when iterating a collection) do not deoptimize compiled code again.
+         */
+        private static Object resolveAndUpdate(final AbstractSqueakObject receiver, final long index0, final AbstractSqueakObjectWithClassAndHash object) {
+            CompilerDirectives.transferToInterpreter();
+            final Object resolved = object.resolveForwardingPointer();
+            if (receiver instanceof final ArrayObject array && array.isObjectType()) {
+                array.setObject(index0, resolved);
+            }
+            return resolved;
         }
 
         protected static final Object basicAtPut(final AbstractSqueakObject receiver, final long index, final Object value, final SqueakObjectSizeNode sizeNode,

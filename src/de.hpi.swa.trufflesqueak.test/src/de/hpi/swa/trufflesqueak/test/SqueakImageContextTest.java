@@ -71,6 +71,23 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "out")));
     }
 
+    /**
+     * Reads of instance variables, temps, and array elements that still refer to an object
+     * forwarded by a lazy one-way become must answer the new object, also when repeated.
+     */
+    @Test
+    public void testReadForwardedSlots() {
+        patchMethod("Association", "tsValueSizeTwice", "tsValueSizeTwice ^ value size + value size");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| old new assoc array temp sizes |",
+                        "old := Array new: 2. new := Array new: 3.",
+                        "assoc := 1 -> old. array := Array with: old with: old. temp := old.",
+                        "old becomeForward: new.",
+                        "sizes := OrderedCollection new.",
+                        "2 timesRepeat: [sizes add: assoc tsValueSizeTwice; add: (array at: 1) size + (array at: 2) size; add: temp size].",
+                        "sizes asArray = #(6 6 3 6 6 3) and: [(array at: 1) == new and: [assoc value == new]]")));
+    }
+
     @Test
     public void testParseEmptyFirstLine() {
         assertTrue(context.eval("smalltalk", "").isNull());
