@@ -235,6 +235,16 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         return getShadowBlockMetadata().params.numArgs();
     }
 
+    /**
+     * Returns the number of arguments of a block. Unlike {@link #getNumArgs()}, this is also correct
+     * for shadow blocks, which share the header (and therefore the number of arguments) of their
+     * outer method.
+     */
+    @Idempotent
+    public int getBlockNumArgs() {
+        return isShadowBlock() ? getShadowBlockNumArgs() : getNumArgs();
+    }
+
     private void setLiteralsAndBytes(final long internalHeader, final Object[] literals, final byte[] bytes) {
         this.internalHeader = internalHeader;
         this.literals = literals;
