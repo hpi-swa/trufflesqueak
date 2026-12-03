@@ -123,6 +123,18 @@
         testCase := assoc key.
         assoc value do: [:sel | ignoredTests add: (testCase selector: sel) ]].
 
+    Java isAOT ifTrue: [
+        "slow on native standalones, decompiling and recompiling the classes of all base packages takes more than two minutes: only check the Kernel and Compiler packages there"
+        FileStream stdout nextPutAll: 'Patching DecompilerTests ...'; cr; flush.
+        DecompilerTests compile: 'testDecompilerInKernelClasses
+            self decompileClassesSelect: [:cn | (Smalltalk classNamed: cn) category beginsWith: ''Kernel'']'
+                classified: 'patched'.
+        DecompilerTests compile: 'testDecompilerInCompilerClasses
+            self decompileClassesSelect: [:cn | (Smalltalk classNamed: cn) category beginsWith: ''Compiler'']'
+                classified: 'patched'.
+        (DecompilerTests allTestSelectors select: [:sel | sel beginsWith: 'testDecompilerInClasses']) do: [:sel |
+            ignoredTests add: (DecompilerTests selector: sel) ] ].
+
     failingTests := OrderedCollection new.
     {
         CoInterpreterTests. "VMMaker simulator cannot be initialized, PrintfFormatDescriptor is missing in the image"
