@@ -183,10 +183,13 @@
         ObjectTest -> #(#testIfNotNilDoDeprecation). "scans all methods three times, may exceed the default timeout on slower CI runners"
         SHParserST80Test -> #(#testNumbers). "fails rarely, cause unknown"
         StringSocketTestCase -> #(#testBogusInput1 #testBogusInput2). "delays too short, see https://github.com/squeak-smalltalk/squeak-object-memory/issues/179"
-        WeakSetInspectorTest -> #(#testSymbolTableM6812). "symbol table can shrink between garbage collections, fails on Windows native and often in the instrumented build"
     } collect: [:assoc | | testCase |
         testCase := assoc key.
         assoc value do: [:sel | flakyTests add: (testCase selector: sel) ]].
+
+    Java isAOT
+        ifTrue: [ ignoredTests add: (WeakSetInspectorTest selector: #testSymbolTableM6812) "slow on native standalones, calls Smalltalk garbageCollect about 85 times (18s)" ]
+        ifFalse: [ flakyTests add: (WeakSetInspectorTest selector: #testSymbolTableM6812) "symbol table can shrink between garbage collections" ].
 
     (isLinux and: [ Smalltalk platformSubtype = 'arm64' ]) ifTrue: [
         {
