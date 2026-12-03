@@ -14,6 +14,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -549,7 +550,14 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         protected static final Object doRename(final Object receiver, final NativeObject oldName, final NativeObject newName,
                         @Bind final SqueakImageContext image) {
             try {
-                asPublicTruffleFile(image, oldName).move(asPublicTruffleFile(image, newName));
+                final TruffleFile oldFile = asPublicTruffleFile(image, oldName);
+                final TruffleFile newFile = asPublicTruffleFile(image, newName);
+                if (OS.isWindows()) {
+                    oldFile.move(newFile); // Like MoveFileW(), which fails if newFile exists.
+                } else {
+                    /* Like rename(2), which replaces newFile (as in the OpenSmalltalk VM). */
+                    oldFile.move(newFile, StandardCopyOption.REPLACE_EXISTING);
+                }
             } catch (final IOException e) {
                 log("Failed to move file", e);
                 throw PrimitiveFailed.andTransferToInterpreter();

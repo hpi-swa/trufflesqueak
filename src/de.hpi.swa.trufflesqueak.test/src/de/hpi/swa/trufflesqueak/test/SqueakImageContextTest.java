@@ -7,9 +7,17 @@
 package de.hpi.swa.trufflesqueak.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import org.junit.Test;
+
+import de.hpi.swa.trufflesqueak.util.OS;
 
 @SuppressWarnings("static-method")
 public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImage {
@@ -69,6 +77,28 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "obj becomeForward: (Array new: 5).",
                         "sem signal. Processor yield.",
                         "out")));
+    }
+
+    /**
+     * Like the OpenSmalltalk VM, which uses rename(2) on Unix, primitiveFileRename replaces an
+     * existing file. Otherwise, Cuis opens a dialog asking whether to delete the existing file, for
+     * example, when two images rotate their user changes files at the same time.
+     */
+    @Test
+    public void testFileRenameReplacesExistingFile() throws IOException {
+        assumeFalse("MoveFileW() does not replace existing files on Windows", OS.isWindows());
+        final Path directory = Files.createTempDirectory("trufflesqueak-rename");
+        final Path oldFile = Files.writeString(directory.resolve("old.txt"), "old");
+        final Path newFile = Files.writeString(directory.resolve("new.txt"), "new");
+        try {
+            assertTrue((boolean) evaluate("(FileDirectory default primRename: '" + oldFile + "' to: '" + newFile + "') notNil"));
+            assertFalse(Files.exists(oldFile));
+            assertEquals("old", Files.readString(newFile));
+        } finally {
+            Files.deleteIfExists(oldFile);
+            Files.deleteIfExists(newFile);
+            Files.delete(directory);
+        }
     }
 
     @Test
