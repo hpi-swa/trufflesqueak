@@ -16,7 +16,6 @@ import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
-import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 
 @GenerateInline
 @GenerateUncached
@@ -43,10 +42,6 @@ public abstract class LookupMethodNode extends AbstractNode {
     @ReportPolymorphism.Megamorphic
     @Specialization(replaces = "doCached")
     protected static final Object doUncached(final Node node, final ClassObject classObject, final NativeObject selector) {
-        final MethodCacheEntry cachedEntry = getContext(node).findMethodCacheEntry(classObject, selector);
-        if (cachedEntry.getResult() == null) {
-            cachedEntry.setResult(classObject.lookupInMethodDictSlow(selector));
-        }
-        return cachedEntry.getResult(); /* `null` return signals DNU or CI. */
+        return getContext(node).lookup(classObject, selector); /* `null` return signals DNU or CI. */
     }
 }
