@@ -98,6 +98,37 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         return new ContextObject(original);
     }
 
+    /*
+     * Frameless contexts captured by closures.
+     *
+     * In compiled code, materializing the Truffle frame forces every slot access of the rest of the
+     * activation to the heap (with GC barriers). Closures therefore capture the frameless context of
+     * their outer activation and only keep a reference to the frame arguments (sender, closure,
+     * receiver, arguments). A captured frameless context is always active on the Truffle stack: the
+     * frame is materialized into the context when the activation is left (see
+     * StartContextRootNode#execute) or found on the stack when the context is accessed otherwise
+     * (see #materializeFromFrames).
+     */
+    public void markCapturedByClosure(final Object[] frameArguments) {
+        if (!(senderOrFrameOrSize instanceof MaterializedFrame)) {
+            senderOrFrameOrSize = frameArguments;
+        }
+    }
+
+    public boolean isCapturedWithoutFrame() {
+        return senderOrFrameOrSize instanceof Object[];
+    }
+
+    private Object[] getCapturedFrameArguments() {
+        return (Object[]) senderOrFrameOrSize;
+    }
+
+    private void ensureFrameIfCaptured() {
+        if (isCapturedWithoutFrame()) {
+            materializeFromFrames();
+        }
+    }
+
     @Override
     public void fillin(final SqueakImageChunk chunk) {
         assert chunk.getWordSize() > CONTEXT.TEMP_FRAME_START;
@@ -183,6 +214,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     private MaterializedFrame getOrCreateTruffleFrame() {
+        ensureFrameIfCaptured();
         if (!hasTruffleFrame()) {
             senderOrFrameOrSize = createTruffleFrame(this);
             setMarkedCodeFlags();
@@ -205,6 +237,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     public Object getFrameSender() {
         if (hasTruffleFrame()) {
             return FrameAccess.getSender(getTruffleFrame());
+        } else if (isCapturedWithoutFrame()) {
+            return FrameAccess.ensureValidSender(getCapturedFrameArguments()[FrameAccess.getSenderIndex()]);
         } else {
             return FrameAccess.ensureValidSender(senderOrFrameOrSize);
         }
@@ -420,6 +454,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public boolean isActuallyActiveOnTruffleStack() {
+        if (isCapturedWithoutFrame()) {
+            return true; // Captured frameless contexts are always active.
+        }
         if (!hasTruffleFrame()) {
             return false; // No Truffle frame means the receiver is not yet executing.
         }
@@ -434,10 +471,16 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public BlockClosureObject getClosure() {
+        if (isCapturedWithoutFrame()) {
+            return (BlockClosureObject) getCapturedFrameArguments()[FrameAccess.getClosureIndex()];
+        }
         return FrameAccess.getClosure(getTruffleFrame());
     }
 
     public boolean hasClosure() {
+        if (isCapturedWithoutFrame()) {
+            return getCapturedFrameArguments()[FrameAccess.getClosureIndex()] != null;
+        }
         return FrameAccess.hasClosure(getTruffleFrame());
     }
 
@@ -480,6 +523,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public Object getReceiver() {
+        if (isCapturedWithoutFrame()) {
+            return getCapturedFrameArguments()[FrameAccess.getReceiverStartIndex()];
+        }
         return FrameAccess.getReceiver(getTruffleFrame());
     }
 
@@ -537,6 +583,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
     /* Context>>#isDead */
     public boolean isDead() {
+        if (isCapturedWithoutFrame()) {
+            return false; // Captured frameless contexts are always active.
+        }
         return FrameAccess.isDead(getTruffleFrame());
     }
 
@@ -608,6 +657,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public void become(final ContextObject other) {
+        ensureFrameIfCaptured();
+        other.ensureFrameIfCaptured();
         final Object otherSenderOrFrame = other.senderOrFrameOrSize;
         final int otherBooleans = other.getAllBooleanBits();
         other.setFields(senderOrFrameOrSize, getAllBooleanBits());
@@ -642,6 +693,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * {@link CompilerDirectives#castExact(Object, Class)}.
      */
     public MaterializedFrame getTruffleFrame() {
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, isCapturedWithoutFrame())) {
+            materializeFromFrames();
+        }
         return (MaterializedFrame) CompilerDirectives.castExact(senderOrFrameOrSize, CONCRETE_MATERIALIZED_FRAME_CLASS);
     }
 
@@ -657,6 +711,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     @TruffleBoundary
     public boolean pointsTo(final Object thang) {
         // TODO: make sure this works correctly
+        ensureFrameIfCaptured();
         if (hasTruffleFrame()) {
             final int stackPointer = getStackPointer();
             if (getSender() == thang || thang.equals(getInstructionPointer(InlinedConditionProfile.getUncached(), null)) || thang.equals(stackPointer) || getCodeObject() == thang ||
@@ -717,6 +772,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
             tracer.addIfUnmarked(FrameAccess.getCodeObject(frame));
             tracer.addAllIfUnmarked(frame.getArguments());
             FrameAccess.iterateStackObjects(frame, tracer.frameHandling, tracer::addIfUnmarked);
+        } else if (isCapturedWithoutFrame()) {
+            tracer.addAllIfUnmarked(getCapturedFrameArguments());
         } else {
             tracer.addIfUnmarked(senderOrFrameOrSize);
         }
@@ -725,6 +782,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     @Override
     public void trace(final SqueakImageWriter writer) {
         super.trace(writer);
+        ensureFrameIfCaptured();
         if (hasTruffleFrame()) {
             final MaterializedFrame frame = getTruffleFrame();
             getSender(); /* May materialize sender. */

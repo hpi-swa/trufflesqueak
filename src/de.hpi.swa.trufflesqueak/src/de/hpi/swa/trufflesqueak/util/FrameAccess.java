@@ -169,6 +169,14 @@ public final class FrameAccess {
         return frame.getArguments()[ArgumentIndices.RECEIVER + index];
     }
 
+    public static int getSenderIndex() {
+        return ArgumentIndices.SENDER;
+    }
+
+    public static int getClosureIndex() {
+        return ArgumentIndices.CLOSURE_OR_NULL;
+    }
+
     public static int getReceiverStartIndex() {
         return ArgumentIndices.RECEIVER;
     }
@@ -198,6 +206,34 @@ public final class FrameAccess {
             return ContextObject.createVirtual(frame);
         } else {
             return context;
+        }
+    }
+
+    /**
+     * Returns the outer context for a new closure. In compiled code, the context is captured without
+     * materializing the frame (see ContextObject#markCapturedByClosure), so that the rest of the
+     * activation keeps accessing a virtual frame. The interpreter frame is a heap object anyway.
+     */
+    public static ContextObject getOrCreateContextForClosure(final VirtualFrame frame) {
+        if (CompilerDirectives.inInterpreter()) {
+            return getOrCreateContextWithFrame(frame);
+        }
+        ContextObject context = getContext(frame);
+        if (context == null) {
+            context = ContextObject.createVirtual(frame);
+        }
+        context.markCapturedByClosure(frame.getArguments());
+        return context;
+    }
+
+    /**
+     * Gives a context captured by a closure its frame when its activation is left (see
+     * ContextObject#markCapturedByClosure).
+     */
+    public static void materializeCapturedContext(final VirtualFrame frame) {
+        final ContextObject context = getContext(frame);
+        if (context != null && context.isCapturedWithoutFrame()) {
+            context.setTruffleFrame(frame.materialize());
         }
     }
 
