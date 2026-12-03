@@ -19,9 +19,13 @@ import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
+import de.hpi.swa.trufflesqueak.nodes.CacheLimits;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectReadNodeGen;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectWriteNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 
@@ -160,6 +164,91 @@ public final class ObjectLayoutTest extends AbstractSqueakTestCaseWithDummyImage
             assertSame(object, image.specialObjectsArray);
         }
         assertUnsetPrimitiveFields(obj);
+    }
+
+    @Test
+    public void testObsoleteLayouts() {
+        final ClassObject dummyClass = createFreshTestClass();
+        /* Used to evolve the layout of the class, which makes all other instances obsolete. */
+        final PointersObject evolver = instantiate(dummyClass);
+        int nextSlot = 0;
+        writeAndValidate(evolver, nextSlot++, 1L);
+
+        /* Cached nodes migrate obsolete objects as long as their layout has a deopt budget. */
+        final PointersObject obj1 = instantiateWithLongInSlot0(dummyClass, 11L);
+        final PointersObject obj2 = instantiateWithLongInSlot0(dummyClass, 12L);
+        writeAndValidate(evolver, nextSlot++, 1L);
+        assertFalse(obj1.getLayout().isValid());
+        assertTrue(obj1.getLayout().hasObsoleteDeoptBudget());
+        assertEquals(11L, AbstractPointersObjectReadNodeGen.create().execute(obj1, 0));
+        assertSame("Read should migrate object", dummyClass.getLayout(), obj1.getLayout());
+        AbstractPointersObjectWriteNodeGen.create().execute(obj2, 0, 13L);
+        assertSame("Write should migrate object", dummyClass.getLayout(), obj2.getLayout());
+        assertEquals(13L, AbstractPointersObjectReadNode.executeUncached(obj2, 0));
+
+        /* Without a budget, objects are accessed in place. */
+        final PointersObject obj3 = instantiateWithLongInSlot0(dummyClass, 31L);
+        final int uninitializedSlot = nextSlot++;
+        writeAndValidate(evolver, uninitializedSlot, 1L);
+        final ObjectLayout obsoleteLayout = obj3.getLayout();
+        assertFalse(obsoleteLayout.isObsoleteWithoutDeoptBudget());
+        exhaustDeoptBudget(obsoleteLayout);
+        assertTrue(obsoleteLayout.isObsoleteWithoutDeoptBudget());
+
+        final AbstractPointersObjectReadNode readNode = AbstractPointersObjectReadNodeGen.create();
+        assertEquals(31L, readNode.execute(obj3, 0));
+        assertSame(NilObject.SINGLETON, AbstractPointersObjectReadNodeGen.create().execute(obj3, uninitializedSlot));
+        assertSame("Read should not migrate object", obsoleteLayout, obj3.getLayout());
+
+        final AbstractPointersObjectWriteNode writeNode = AbstractPointersObjectWriteNodeGen.create();
+        writeNode.execute(obj3, 0, 32L);
+        assertSame("Write should not migrate object if the value fits", obsoleteLayout, obj3.getLayout());
+        assertEquals(32L, readNode.execute(obj3, 0));
+        assertEquals(32L, obj3.primitive0);
+
+        /* The slot is uninitialized in the obsolete layout, so the value does not fit. */
+        final AbstractPointersObjectWriteNode otherWriteNode = AbstractPointersObjectWriteNodeGen.create();
+        otherWriteNode.executeNil(obj3, uninitializedSlot);
+        assertSame("Nil fits into an uninitialized slot", obsoleteLayout, obj3.getLayout());
+        otherWriteNode.execute(obj3, uninitializedSlot, 33L);
+        assertSame("Write should migrate object if the value does not fit", dummyClass.getLayout(), obj3.getLayout());
+        assertEquals(33L, AbstractPointersObjectReadNode.executeUncached(obj3, uninitializedSlot));
+        assertEquals(32L, AbstractPointersObjectReadNode.executeUncached(obj3, 0));
+        /* The node keeps working for objects with the latest layout. */
+        assertEquals(32L, readNode.execute(obj3, 0));
+
+        /* A node that sees too many obsolete layouts migrates the objects again. */
+        final int numObjects = CacheLimits.POINTERS_LAYOUT_CACHE_LIMIT + 1;
+        final PointersObject[] objects = new PointersObject[numObjects];
+        for (int i = 0; i < numObjects; i++) {
+            objects[i] = instantiateWithLongInSlot0(dummyClass, 100L + i);
+            writeAndValidate(evolver, nextSlot++, 1L);
+            exhaustDeoptBudget(objects[i].getLayout());
+        }
+        final AbstractPointersObjectReadNode polymorphicReadNode = AbstractPointersObjectReadNodeGen.create();
+        for (int i = 0; i < numObjects - 1; i++) {
+            assertEquals(100L + i, polymorphicReadNode.execute(objects[i], 0));
+            assertFalse("Read should not migrate object", objects[i].getLayout().isValid());
+        }
+        for (int i = numObjects - 1; i >= 0; i--) {
+            assertEquals(100L + i, polymorphicReadNode.execute(objects[i], 0));
+            assertSame("Read should migrate object", dummyClass.getLayout(), objects[i].getLayout());
+        }
+        assertEquals(1L, polymorphicReadNode.execute(evolver, 0));
+    }
+
+    private static PointersObject instantiateWithLongInSlot0(final ClassObject dummyClass, final long value) {
+        final PointersObject object = instantiate(dummyClass);
+        writeAndValidate(object, 0, value);
+        assertSame(dummyClass.getLayout(), object.getLayout());
+        return object;
+    }
+
+    private static void exhaustDeoptBudget(final ObjectLayout layout) {
+        assertFalse(layout.isValid());
+        while (layout.hasObsoleteDeoptBudget()) {
+            layout.consumeObsoleteDeoptBudget();
+        }
     }
 
     private static void assertUnsetPrimitiveFields(final AbstractPointersObject obj) {
