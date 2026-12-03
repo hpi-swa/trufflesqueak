@@ -40,6 +40,7 @@ import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject.FrameHandling;
 import de.hpi.swa.trufflesqueak.model.EphemeronObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
 
 public final class ObjectGraphUtils {
     private static final int ADDITIONAL_SPACE = 10_000;
@@ -66,20 +67,67 @@ public final class ObjectGraphUtils {
         return lastSeenObjects;
     }
 
+    private record CollectGarbageTask(ObjectTracer roots, ArrayDeque<WeakVariablePointersObject> weakObjects,
+                    UnmodifiableEconomicMap<Object, Object> fromToMap) implements Runnable {
+        public void run() {
+            final ObjectTracer tracer = roots.copyEmpty();
+            final boolean needsBecome = !fromToMap.isEmpty();
+            AbstractSqueakObjectWithHash root;
+            while ((root = roots.getNextWithLock()) != null) {
+                AbstractSqueakObjectWithHash currentObject = root;
+                do {
+                    if (needsBecome) {
+                        currentObject.pointersBecomeOneWay(fromToMap);
+                    }
+                    if (currentObject instanceof final WeakVariablePointersObject weakObject) {
+                        weakObjects.add(weakObject);
+                    }
+                    tracer.tracePointers(currentObject);
+                } while ((currentObject = tracer.getNext()) != null);
+            }
+        }
+    }
+
     /**
-     * Triggered by a Smalltalk garbage collection request. We need to do two things: remove
-     * forwarding pointers, and remove spurious references from the stacks of dead frames. Any
-     * tracing of the object graph with FrameHandling.SCRUB will remove the spurious references, so
-     * if an unfollow is needed to remove the forwarding pointers, we're done. Otherwise, we ask for
-     * all instances of a null class to force a full trace.
+     * Triggered by a Smalltalk garbage collection request. Traces all objects reachable from the
+     * roots, which removes forwarding pointers (if an unfollow is needed) and spurious references
+     * from the stacks of dead frames (FrameHandling.SCRUB). The trace does not follow weak
+     * references, so afterward, a weak slot whose referent is unmarked refers to an object that is
+     * not strongly reachable from the Smalltalk roots. Like the OpenSmalltalk VM, such slots are
+     * cleared (set to nil) right away, without waiting for the Java GC.
+     *
+     * @return the number of weak slots that were cleared
      */
     @TruffleBoundary
-    public void flushDeadReferences() {
-        if (isUnfollowNeeded()) {
-            unfollow();
-        } else {
-            allInstancesOf(null);
+    public int collectGarbage(final Iterable<? extends AbstractSqueakObjectWithHash> additionalRoots) {
+        final long startTime = System.nanoTime();
+
+        final ObjectTracer roots = ObjectTracer.fromRoots(image, true, FrameHandling.SCRUB);
+        for (final AbstractSqueakObjectWithHash additionalRoot : additionalRoots) {
+            roots.addIfUnmarked(additionalRoot);
         }
+
+        final Runnable[] tasks = new Runnable[USABLE_THREAD_COUNT];
+        final List<ArrayDeque<WeakVariablePointersObject>> weakObjectsList = new ArrayList<>(USABLE_THREAD_COUNT);
+        for (int i = 0; i < USABLE_THREAD_COUNT; i++) {
+            final ArrayDeque<WeakVariablePointersObject> weakObjects = new ArrayDeque<>();
+            weakObjectsList.add(weakObjects);
+            tasks[i] = new CollectGarbageTask(roots, weakObjects, becomeMap);
+        }
+        runTasks(tasks);
+        postProcessBecomeMap(null);
+
+        int numCleared = 0;
+        for (final ArrayDeque<WeakVariablePointersObject> weakObjects : weakObjectsList) {
+            for (final WeakVariablePointersObject weakObject : weakObjects) {
+                numCleared += weakObject.clearUnmarkedReferents(roots);
+            }
+        }
+
+        if (trackOperations) {
+            ObjectGraphOperations.COLLECT_GARBAGE.addNanos(System.nanoTime() - startTime);
+        }
+        return numCleared;
     }
 
     private record AllInstancesTask(ObjectTracer roots, ArrayDeque<AbstractSqueakObjectWithHash> objects,
@@ -708,7 +756,8 @@ public final class ObjectGraphUtils {
         NEXT_OBJECT("nextObject"),
         POINTERS_BECOME_ONE_WAY("pointersBecomeOneWay"),
         UNFOLLOW("unfollow"),
-        CHECK_EPHEMERONS("checkEphemerons");
+        CHECK_EPHEMERONS("checkEphemerons"),
+        COLLECT_GARBAGE("collectGarbage");
 
         private static final int[] COUNTS = new int[ObjectGraphOperations.values().length];
         private static final long[] MILLIS = new long[ObjectGraphOperations.values().length];

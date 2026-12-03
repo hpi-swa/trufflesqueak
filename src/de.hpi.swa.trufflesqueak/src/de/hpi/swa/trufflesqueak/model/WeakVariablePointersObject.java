@@ -108,6 +108,26 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
         }
     }
 
+    /**
+     * Clears all weak slots whose referents were not marked by the given (completed) trace, and
+     * slots whose referents were already cleared by the Java GC.
+     *
+     * @return the number of cleared slots
+     */
+    public int clearUnmarkedReferents(final ObjectTracer tracer) {
+        int numCleared = 0;
+        for (int i = 0; i < variablePart.length; i++) {
+            if (variablePart[i] instanceof final WeakRef weakRef) {
+                final AbstractSqueakObject referent = weakRef.get();
+                if (!(referent instanceof final AbstractSqueakObjectWithHash o && tracer.isMarked(o.resolveForwardingPointer()))) {
+                    variablePart[i] = NilObject.SINGLETON;
+                    numCleared++;
+                }
+            }
+        }
+        return numCleared;
+    }
+
     @Override
     protected void traceVariablePart(final ObjectTracer tracer) {
         /* Weak pointers excluded from tracing. */
