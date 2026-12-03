@@ -6,15 +6,18 @@
  */
 package de.hpi.swa.trufflesqueak.util;
 
+import java.lang.reflect.Method;
+
 import org.graalvm.nativeimage.dynamicaccess.AccessCondition;
 import org.graalvm.nativeimage.dynamicaccess.ReflectiveAccess;
 import org.graalvm.nativeimage.hosted.Feature;
-
+import org.graalvm.nativeimage.hosted.RuntimeReflection;
 import com.oracle.truffle.api.TruffleOptions;
+import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.nodes.LanguageInfo;
 import com.oracle.truffle.api.source.SourceSection;
-
 import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
@@ -32,11 +35,14 @@ import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
 
-/** Registers Java types for reflection which is required for host interop. */
-public class HostInteropFeature implements Feature {
+public final class TruffleSqueakFeature implements Feature {
     @Override
     public void afterRegistration(final AfterRegistrationAccess access) {
-        final ReflectiveAccess reflection = access.getReflectiveAccess();
+        registerHostInteropTypesForReflection(access.getReflectiveAccess());
+    }
+
+    /** Register Java types for reflection which is required for host interop. */
+    private static void registerHostInteropTypesForReflection(final ReflectiveAccess reflection) {
         for (final Class<?> cls : new Class<?>[]{
                         // General types
                         boolean.class, byte.class, char.class, short.class, int.class, long.class, float.class, double.class,
@@ -74,5 +80,25 @@ public class HostInteropFeature implements Feature {
          * that should never be in the image heap.
          */
         reflection.register(AccessCondition.unconditional(), System.class.getMethods());
+    }
+
+    @Override
+    public void beforeAnalysis(final BeforeAnalysisAccess access) {
+        registerGenericDispatchMethodForReflection(access);
+    }
+
+    /**
+     * {@link AbstractSqueakObject} falls back to the default implementation of a library message for
+     * which the image has no method (for example, toDisplayString when log messages format
+     * Squeak objects). It calls {@link LibraryFactory}'s genericDispatch() reflectively.
+     */
+    private static void registerGenericDispatchMethodForReflection(final BeforeAnalysisAccess access) {
+        access.registerSubtypeReachabilityHandler((_, factoryClass) -> {
+            for (final Method method : factoryClass.getDeclaredMethods()) {
+                if (AbstractSqueakObject.GENERIC_DISPATCH_METHOD_NAME.equals(method.getName())) {
+                    RuntimeReflection.register(method);
+                }
+            }
+        }, LibraryFactory.class);
     }
 }
