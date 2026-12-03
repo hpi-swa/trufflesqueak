@@ -6,11 +6,15 @@
  */
 package de.hpi.swa.trufflesqueak.util;
 
+import java.lang.reflect.Method;
+
 import org.graalvm.nativeimage.dynamicaccess.AccessCondition;
 import org.graalvm.nativeimage.dynamicaccess.ReflectiveAccess;
 import org.graalvm.nativeimage.hosted.Feature;
+import org.graalvm.nativeimage.hosted.RuntimeReflection;
 
 import com.oracle.truffle.api.TruffleOptions;
+import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.nodes.LanguageInfo;
 import com.oracle.truffle.api.source.SourceSection;
 
@@ -74,5 +78,21 @@ public class HostInteropFeature implements Feature {
          * that should never be in the image heap.
          */
         reflection.register(AccessCondition.unconditional(), System.class.getMethods());
+    }
+
+    @Override
+    public void beforeAnalysis(final BeforeAnalysisAccess access) {
+        /*
+         * PerformInteropSendNode falls back to the default implementation of a library message for
+         * which the image has no method (for example, toDisplayString when log messages format
+         * Squeak objects). It calls LibraryFactory#genericDispatch reflectively.
+         */
+        access.registerSubtypeReachabilityHandler((_, factoryClass) -> {
+            for (final Method method : factoryClass.getDeclaredMethods()) {
+                if ("genericDispatch".equals(method.getName())) {
+                    RuntimeReflection.register(method);
+                }
+            }
+        }, LibraryFactory.class);
     }
 }
