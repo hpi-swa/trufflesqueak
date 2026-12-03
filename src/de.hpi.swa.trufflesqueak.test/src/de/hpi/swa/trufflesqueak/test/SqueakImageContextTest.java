@@ -71,6 +71,25 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "out")));
     }
 
+    /**
+     * Stream primitives 65-67 must behave like the fallback code of ReadStream>>#next,
+     * WriteStream>>#nextPut:, and PositionableStream>>#atEnd, including the cases in which they
+     * fail (end of stream, other collections, wide characters).
+     */
+    @Test
+    public void testStreamPrimitives() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| out rs ws |",
+                        "out := OrderedCollection new.",
+                        "rs := ReadStream on: #(1 2 3). [rs atEnd] whileFalse: [out add: rs next]. out add: rs next.",
+                        "rs := ReadStream on: 'ab'. out add: rs next; add: rs next; add: rs atEnd.",
+                        "rs := ReadStream on: (OrderedCollection with: 4). out add: rs next.",
+                        "ws := WriteStream on: (String new: 1). ws nextPut: $a; nextPut: $b. out add: ws contents.",
+                        "ws := WriteStream on: (Array new: 0). ws nextPut: 3; nextPut: nil. out add: ws contents.",
+                        "ws := WriteStream on: (String new: 2). ws nextPut: (Character value: 300). out add: ws contents size; add: ws contents first asInteger.",
+                        "out asArray = {1. 2. 3. nil. $a. $b. true. 4. 'ab'. #(3 nil). 1. 300}")));
+    }
+
     @Test
     public void testParseEmptyFirstLine() {
         assertTrue(context.eval("smalltalk", "").isNull());
