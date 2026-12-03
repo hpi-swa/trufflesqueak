@@ -82,6 +82,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     @CompilationFinal(dimensions = 1) private final Object[] data;
     @CompilationFinal(dimensions = 1) private final byte[] profiles;
     @CompilationFinal private Object osrMetadata;
+    private boolean createsClosures;
 
     @SuppressWarnings("this-escape")
     public AbstractInterpreterNode(final SqueakImageContext image, final CompiledCodeObject code) {
@@ -111,6 +112,16 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     }
 
     protected abstract boolean processBytecode(SqueakImageContext image, int startPC, int endPC);
+
+    /** Called by {@link #processBytecode} for bytecodes that create closures. */
+    protected final void markCreatesClosures() {
+        createsClosures = true;
+    }
+
+    /** Whether the code contains bytecodes that create closures (with an outer context). */
+    public final boolean createsClosures() {
+        return createsClosures;
+    }
 
     @Override
     public abstract Object execute(VirtualFrame frame, int startPC, int startSP);

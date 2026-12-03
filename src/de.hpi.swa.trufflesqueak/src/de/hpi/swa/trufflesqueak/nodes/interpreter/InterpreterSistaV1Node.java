@@ -380,6 +380,9 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                     break;
                 }
                 case BC.EXT_PUSH_FULL_CLOSURE: {
+                    if ((getByte(bc, pc + 1) & 0x40) == 0) { // closure has an outer context
+                        markCreatesClosures();
+                    }
                     pc += 2;
                     vstate.resetExtAB();
                     break;
@@ -391,6 +394,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                     final int numCopied = (byteA >> 3 & 0x7) + (extA >> 4) * 8;
                     final int blockSize = getByteExtended(bc, pc++, vstate.getExtB());
                     setData(currentPC, createBlock(code, pc, numArgs, numCopied, blockSize));
+                    markCreatesClosures();
                     pc += blockSize;
                     vstate.resetExtAB();
                     break;
@@ -1876,7 +1880,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         final boolean receiverOnStack = (byteB & 0x80) != 0;
         CompilerAsserts.partialEvaluationConstant(ignoreContext);
         CompilerAsserts.partialEvaluationConstant(receiverOnStack);
-        final ContextObject outerContext = ignoreContext ? null : FrameAccess.getOrCreateContextWithFrame(frame);
+        final ContextObject outerContext = ignoreContext ? null : FrameAccess.getOrCreateContextForClosure(frame);
         final Object receiver = receiverOnStack ? pop(frame, --vstate.sp) : FrameAccess.getReceiver(frame);
         push(frame, vstate.sp++, new BlockClosureObject(false, block, block.getNumArgs(), copiedValues, receiver, outerContext));
         return pc + 3;
@@ -1890,7 +1894,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         CompilerAsserts.partialEvaluationConstant(numCopied);
         final Object[] copiedValues = popN(frame, vstate.sp, numCopied);
         vstate.sp -= numCopied;
-        push(frame, vstate.sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(pc), CompiledCodeObject.class), copiedValues, FrameAccess.getOrCreateContextWithFrame(frame)));
+        push(frame, vstate.sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(pc), CompiledCodeObject.class), copiedValues, FrameAccess.getOrCreateContextForClosure(frame)));
         final int blockSize = getByteExtended(state.bytecode, pc + 2, vstate.getExtB());
         CompilerAsserts.partialEvaluationConstant(blockSize);
         vstate.resetExtAB();
