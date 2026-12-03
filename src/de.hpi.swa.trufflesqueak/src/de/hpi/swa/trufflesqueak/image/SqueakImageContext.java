@@ -1083,7 +1083,35 @@ public final class SqueakImageContext {
         return AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[firstProbe], MethodCacheEntry.class).reuseFor(classObject, selector);
     }
 
+    /**
+     * Looks up a method in the method cache. Partial evaluation inlines this into every megamorphic
+     * send, so only the read-only probes stay on the fast path. Updating the cache on a miss (entry
+     * replacement, method dictionary lookup) happens behind a boundary.
+     *
+     * @return the lookup result, or {@code null} for a dispatch failure (DNU)
+     */
+    @ExplodeLoop
     public Object lookup(final ClassObject receiverClass, final NativeObject selector) {
+        final int selectorHash = System.identityHashCode(selector);
+        final int stride = (selectorHash << 1) | 1;
+        int probe = (System.identityHashCode(receiverClass) ^ selectorHash) & METHOD_CACHE_MASK;
+        for (int i = 0; i < METHOD_CACHE_REPROBES; i++) {
+            /* Entries are never null (see initializeMethodCache()), avoid null checks. */
+            final MethodCacheEntry entry = AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[probe], MethodCacheEntry.class);
+            if (entry.getClassObject() == receiverClass && entry.getSelector() == selector) {
+                final Object result = entry.getResult();
+                if (result != null) {
+                    return result;
+                }
+                break;
+            }
+            probe = probe + stride & METHOD_CACHE_MASK;
+        }
+        return lookupSlow(receiverClass, selector);
+    }
+
+    @TruffleBoundary
+    public Object lookupSlow(final ClassObject receiverClass, final NativeObject selector) {
         final MethodCacheEntry cachedEntry = findMethodCacheEntry(receiverClass, selector);
         if (cachedEntry.getResult() == null) {
             cachedEntry.setResult(receiverClass.lookupInMethodDictSlow(selector));
