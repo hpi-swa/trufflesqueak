@@ -22,10 +22,13 @@ import de.hpi.swa.trufflesqueak.nodes.interpreter.InterpreterV3PlusClosuresNode;
 
 public abstract class AbstractRootNode extends RootNode {
     @Child protected AbstractInterpreterInstrumentableNode interpreterNode;
+    /** See {@link AbstractInterpreterNode#createsClosures()}. */
+    protected final boolean createsClosures;
 
     protected AbstractRootNode(final SqueakImageContext image, final CompiledCodeObject code) {
         super(image.getLanguage(), code.getFrameDescriptor());
         interpreterNode = code.getHasV3PlusClosuresBytecodes() ? new InterpreterV3PlusClosuresNode(image, code) : new InterpreterSistaV1Node(image, code);
+        createsClosures = ((AbstractInterpreterNode) interpreterNode).createsClosures();
     }
 
     protected AbstractRootNode(final AbstractRootNode original) {
@@ -35,6 +38,7 @@ public abstract class AbstractRootNode extends RootNode {
             case InterpreterV3PlusClosuresNode n -> new InterpreterV3PlusClosuresNode(n);
             default -> throw CompilerDirectives.shouldNotReachHere("Unknown node " + original);
         };
+        createsClosures = original.createsClosures;
     }
 
     public final CompiledCodeObject getCode() {

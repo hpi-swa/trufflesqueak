@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.model;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
@@ -104,6 +105,10 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     }
 
     public AbstractSqueakObject getOuterContext() {
+        if (outerContext != null && CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, outerContext.isCapturedWithoutFrame())) {
+            /* The image only gets to see contexts with frames (see ContextObject#markCapturedByClosure). */
+            outerContext.materializeFromFrames();
+        }
         return NilObject.nullToNil(outerContext);
     }
 
