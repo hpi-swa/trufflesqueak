@@ -6,12 +6,18 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 
+import static de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.STREAM.COLLECTION;
+import static de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.STREAM.POSITION;
+import static de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.STREAM.READ_LIMIT;
+import static de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.STREAM.WRITE_LIMIT;
+
 import java.util.List;
 
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
+import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
@@ -20,11 +26,20 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.STREAM;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.FloatObjectNodes.FloatObjectNormalizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
@@ -198,6 +213,100 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
 
         protected static final boolean inByteRange(final char value) {
             return value <= NativeObject.BYTE_MAX;
+        }
+    }
+
+    /*
+     * Stream primitives (optional, see Object>>#whatIsAPrimitive). They only succeed for streams on
+     * Arrays and ByteStrings (exact classes, so #at: and #at:put: are not overridden) with
+     * SmallInteger positions within bounds. In this case, the fallback code of all methods with
+     * these primitives (e.g., ReadStream>>#next, WriteStream>>#nextPut:, PositionableStream>>#atEnd,
+     * StandardFileStream>>#basicNext) does the same. Otherwise, they fail before any side effect.
+     */
+    protected abstract static class AbstractStreamPrimitiveNode extends AbstractPrimitiveNode {
+        protected static final boolean isArray(final SqueakImageContext image, final Object collection) {
+            return collection instanceof final ArrayObject array && array.isNotForwarded() && array.hasSqueakClass(image.arrayClass);
+        }
+
+        protected static final boolean isByteString(final SqueakImageContext image, final Object collection) {
+            return collection instanceof final NativeObject string && string.isNotForwarded() && string.hasSqueakClass(image.byteStringClass) && string.isByteType();
+        }
+    }
+
+    @GenerateNodeFactory
+    @ImportStatic(STREAM.class)
+    @SqueakPrimitive(indices = 65)
+    protected abstract static class PrimStreamNextNode extends AbstractStreamPrimitiveNode implements Primitive0WithFallback {
+        @Specialization(guards = "receiver.instsize() > READ_LIMIT")
+        protected static final Object doNext(final PointersObject receiver,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final AbstractPointersObjectReadNode collectionReadNode,
+                        @Cached final AbstractPointersObjectReadNode positionReadNode,
+                        @Cached final AbstractPointersObjectReadNode limitReadNode,
+                        @Cached final AbstractPointersObjectWriteNode positionWriteNode,
+                        @Cached final ArrayObjectSizeNode arraySizeNode,
+                        @Cached final ArrayObjectReadNode arrayReadNode) {
+            if (positionReadNode.execute(receiver, POSITION) instanceof final Long position && limitReadNode.execute(receiver, READ_LIMIT) instanceof final Long limit &&
+                            0 <= position && position < limit) {
+                final Object collection = collectionReadNode.execute(receiver, COLLECTION);
+                if (isArray(image, collection) && position < arraySizeNode.execute(node, (ArrayObject) collection)) {
+                    final Object value = arrayReadNode.execute(node, (ArrayObject) collection, position);
+                    positionWriteNode.execute(receiver, POSITION, position + 1);
+                    return value;
+                } else if (isByteString(image, collection) && position < ((NativeObject) collection).getByteLength()) {
+                    final char value = (char) Byte.toUnsignedInt(((NativeObject) collection).getByte(position));
+                    positionWriteNode.execute(receiver, POSITION, position + 1);
+                    return value;
+                }
+            }
+            throw PrimitiveFailed.GENERIC_ERROR;
+        }
+    }
+
+    @GenerateNodeFactory
+    @ImportStatic(STREAM.class)
+    @SqueakPrimitive(indices = 66)
+    protected abstract static class PrimStreamNextPutNode extends AbstractStreamPrimitiveNode implements Primitive1WithFallback {
+        @Specialization(guards = "receiver.instsize() > WRITE_LIMIT")
+        protected static final Object doNextPut(final PointersObject receiver, final Object value,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final AbstractPointersObjectReadNode collectionReadNode,
+                        @Cached final AbstractPointersObjectReadNode positionReadNode,
+                        @Cached final AbstractPointersObjectReadNode limitReadNode,
+                        @Cached final AbstractPointersObjectWriteNode positionWriteNode,
+                        @Cached final ArrayObjectSizeNode arraySizeNode,
+                        @Cached final ArrayObjectWriteNode arrayWriteNode) {
+            if (positionReadNode.execute(receiver, POSITION) instanceof final Long position && limitReadNode.execute(receiver, WRITE_LIMIT) instanceof final Long limit &&
+                            0 <= position && position < limit) {
+                final Object collection = collectionReadNode.execute(receiver, COLLECTION);
+                if (isArray(image, collection) && position < arraySizeNode.execute(node, (ArrayObject) collection)) {
+                    positionWriteNode.execute(receiver, POSITION, position + 1);
+                    arrayWriteNode.execute(node, (ArrayObject) collection, position, value);
+                    return value;
+                } else if (value instanceof final Character c && c <= NativeObject.BYTE_MAX && isByteString(image, collection) && position < ((NativeObject) collection).getByteLength()) {
+                    positionWriteNode.execute(receiver, POSITION, position + 1);
+                    ((NativeObject) collection).setByte(position, (byte) (char) c);
+                    return value;
+                }
+            }
+            throw PrimitiveFailed.GENERIC_ERROR;
+        }
+    }
+
+    @GenerateNodeFactory
+    @ImportStatic(STREAM.class)
+    @SqueakPrimitive(indices = 67)
+    protected abstract static class PrimStreamAtEndNode extends AbstractStreamPrimitiveNode implements Primitive0WithFallback {
+        @Specialization(guards = "receiver.instsize() > READ_LIMIT")
+        protected static final boolean doAtEnd(final PointersObject receiver,
+                        @Cached final AbstractPointersObjectReadNode positionReadNode,
+                        @Cached final AbstractPointersObjectReadNode limitReadNode) {
+            if (positionReadNode.execute(receiver, POSITION) instanceof final Long position && limitReadNode.execute(receiver, READ_LIMIT) instanceof final Long limit) {
+                return position >= limit;
+            }
+            throw PrimitiveFailed.GENERIC_ERROR;
         }
     }
 
