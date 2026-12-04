@@ -88,6 +88,20 @@ mx checkstyle --primary
 mx eclipseformat --eclipse-exe builtin --no-backup --primary
 ```
 
+## Running Smalltalk Code Headlessly
+
+Mistakes here usually show up as a silent hang or a wrong result, not as an error.
+
+- Run anything that involves processes, forks, or timing as a startup script: `trufflesqueak --headless --download-image trufflesqueak-test -- /absolute/path/script.st [args]` (`Smalltalk arguments` answers the args). `--code` and `--evaluate` can answer misleading results after a process switch.
+- Let scripts write their results to a file and end with `Smalltalk snapshot: false andQuit: true`.
+- Relative file paths in a script resolve against the image's directory, not the shell's working directory.
+- Before a script compiles methods, run `Utilities authorName: 'X'; setAuthorInitials: 'X'`. Otherwise the image waits for a UI prompt.
+- An uncaught error opens a debugger and the run idles forever. Look for `SqueakDebug.log` in the image's directory, or pass `--watchdog-timeout=<minutes>` to get a dump of the Smalltalk processes.
+- Without an image argument, the launcher uses the alphabetically last `.image` in the standalone's `resources/` directory. After `--download-image trufflesqueak-test` that is the test image, which has no AWFY classes; pass `--download-image trufflesqueak` or an image path to select the standard image.
+- `mx --env jvm build` recreates the standalone's `resources/` directory, so downloaded images are lost. Keep copies outside `mxbuild/`, together with their `.changes` and `.sources` files.
+- `AWFYHarness run:` quits the VM when it is done.
+- The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`.
+
 ## Codebase Map
 
 - `mx.trufflesqueak/suite.py`: suite metadata, external dependencies, project list, and distributions.
