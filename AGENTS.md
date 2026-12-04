@@ -103,6 +103,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - `runSqueakTests.st` saves the image while it runs. Start every run of the Squeak suite from a freshly downloaded image: delete everything in the standalone's `resources/` directory except `README.md` first.
 - `AWFYHarness run:` quits the VM when it is done.
 - The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`. Where Xvfb is not available, `SDL_VIDEODRIVER=offscreen` has worked for the Squeak suite.
+- Cuis writes to `UserChanges/` in the working directory. Do not start several Cuis runs from the same directory: they interfere with each other and can loop forever.
 
 ## Before Opening a Pull Request
 
