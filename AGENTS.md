@@ -72,6 +72,8 @@ trufflesqueak --headless --quiet -- --evaluate "AWFYHarness run: #('Towers' 10 1
 
 # Run JUnit tests. Build the test distributions first: without them,
 # `mx unittest` runs zero tests and still succeeds.
+# Image-based tests use `images/test-64bit.image` from the working directory or one of
+# its parents; otherwise they download the `trufflesqueak-test` image on first use.
 mx build --dependencies TRUFFLESQUEAK_TEST,TRUFFLESQUEAK_TCK
 mx unittest --suite trufflesqueak
 mx unittest <TestClass>#<testMethod>  # accepts only one Class#method
