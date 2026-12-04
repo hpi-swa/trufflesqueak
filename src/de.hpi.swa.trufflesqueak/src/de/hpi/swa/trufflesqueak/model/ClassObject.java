@@ -83,7 +83,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         super(classObject);
         this.image = image;
         pointers = ArrayUtils.withAll(Math.max(size - CLASS_DESCRIPTION.INLINE_POINTERS, 0), NilObject.SINGLETON);
-        instancesAreClasses = image.isMetaClass(classObject);
+        /* Instances of Metaclass and of its subclasses (e.g., TraitedMetaclass in Pharo) are metaclasses. */
+        instancesAreClasses = classObject.includesBehavior(image.metaClass);
         // `size - CLASS_DESCRIPTION.SIZE` is negative when instantiating "Behavior".
     }
 
