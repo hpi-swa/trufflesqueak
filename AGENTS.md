@@ -100,6 +100,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - An uncaught error opens a debugger and the run idles forever. Look for `SqueakDebug.log` in the image's directory, or pass `--watchdog-timeout=<minutes>` to get a dump of the Smalltalk processes.
 - Without an image argument, the launcher uses the alphabetically last `.image` in the standalone's `resources/` directory. After `--download-image trufflesqueak-test` that is the test image, which has no AWFY classes; pass `--download-image trufflesqueak` or an image path to select the standard image.
 - `mx --env jvm build` recreates the standalone's `resources/` directory, so downloaded images are lost. Keep copies outside `mxbuild/`, together with their `.changes` and `.sources` files.
+- `runSqueakTests.st` saves the image while it runs. Start every run of the Squeak suite from a freshly downloaded image: delete everything in the standalone's `resources/` directory except `README.md` first.
 - `AWFYHarness run:` quits the VM when it is done.
 - The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`.
 
