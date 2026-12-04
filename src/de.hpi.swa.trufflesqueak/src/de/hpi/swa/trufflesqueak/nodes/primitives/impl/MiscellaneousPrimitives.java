@@ -387,19 +387,21 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 145)
     protected abstract static class PrimConstantFillNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isByteType()"})
+        /* The value must be a non-negative integer that fits into an element (see primitiveConstantFill). */
+
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isByteType()", "0 <= value", "value <= BYTE_MAX"})
         protected static final NativeObject doNativeBytes(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getByteStorage(), (byte) value);
             return receiver;
         }
 
-        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isShortType()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isShortType()", "0 <= value", "value <= SHORT_MAX"})
         protected static final NativeObject doNativeShorts(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getShortStorage(), (short) value);
             return receiver;
         }
 
-        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()", "0 <= value", "value <= INTEGER_MAX"})
         protected static final NativeObject doNativeInts(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getIntStorage(), (int) value);
             return receiver;
@@ -419,7 +421,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()", "0 <= value"})
         protected static final NativeObject doNativeLongs(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getLongStorage(), value);
             return receiver;
