@@ -704,6 +704,20 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             return fileWriteFromAt(fd, count, bytes, 1, 4);
         }
 
+        @Specialization(guards = {"isStdoutFileDescriptor(fd) || isStderrFileDescriptor(fd)", "content.isIntType()", "inBounds(startIndex, count, content.getIntLength())"})
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        protected static final long doWriteIntToStdio(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final NativeObject content, final long startIndex, final long count,
+                        @Bind final SqueakImageContext image) {
+            /* Write the words as they are (e.g., for WideStrings), like fwrite() does in other VMs. */
+            final int[] ints = content.getIntStorage();
+            final byte[] bytes = new byte[(int) count * Integer.BYTES];
+            for (int i = 0; i < count; i++) {
+                VarHandleUtils.putInt(bytes, i, ints[(int) (startIndex - 1 + i)]);
+            }
+            writeToOutputStream(isStdoutFileDescriptor(fd) ? image.env.out() : image.env.err(), bytes, 0, bytes.length);
+            return count;
+        }
+
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "inBounds(startIndex, count, WORD_LENGTH)"})
         protected static final long doWriteDouble(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final double content, final long startIndex, final long count) {
             return fileWriteFromAt(fd, count, FloatObject.getBytes(content), startIndex, 8);
