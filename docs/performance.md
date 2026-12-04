@@ -22,6 +22,7 @@ Notes for measuring and improving the performance of TruffleSqueak. See [AGENTS.
 - "Deopt taken too many times" comes from Graal's deopt cycle detection: once a call target has been compiled successfully 15 times, a compilation fails permanently when exactly the same compiled code deoptimizes at the same location again. This can also hit code that is legitimately invalidated and then recompiled unchanged. `--compiler.DeoptCycleDetectionThreshold=8` makes such failures reproducible; the CI test jobs disable the check with `-1`, the `peak` benchmark job does not. `--compiler.DeoptCycleDetectionAllowedRepeats=<n>` (default `0`) tolerates that many repeats. `--engine.CompilationFailureAction=Print` prints the failure; to get the stack trace of the deopt location on a native standalone, build the image with `-H:+IncludeNodeSourcePositions`. See "Automatic Detection of Deoptimization Cycles" in `truffle/docs/Optimizing.md` of the `graal` checkout.
 - Use `--engine.BackgroundCompilation=false` for deterministic reproducers: compilations then happen synchronously instead of racing with the interpreter.
 - To trace deoptimizations, pass `--vm.XX:+TraceDeoptimization` to a native standalone and `--vm.Dpolyglot.engine.TraceTransferToInterpreter=true` to a JVM standalone (the latter must be a system property).
+- `--compiler.TraceInlining` and `--engine.TraceSplitting` print inlining and splitting decisions.
 
 ## Design Constraints
 
