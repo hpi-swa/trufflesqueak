@@ -104,7 +104,6 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - `AWFYHarness run:` quits the VM when it is done.
 - The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`. Where Xvfb is not available, `SDL_VIDEODRIVER=offscreen` has worked for the Squeak suite.
 - Cuis writes to `UserChanges/` in the working directory. Do not start several Cuis runs from the same directory: they interfere with each other and can loop forever.
-- To distinguish native from JVM standalones in Smalltalk code or test scripts, use `Java isAOT`. Cuis images do not contain the TruffleSqueak packages and therefore have no `Java` class.
 
 ## Before Opening a Pull Request
 
