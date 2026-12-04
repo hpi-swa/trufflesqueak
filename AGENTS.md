@@ -109,3 +109,4 @@ mx eclipseformat --eclipse-exe builtin --no-backup --primary
 - Use `--vm.ea --vm.agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=8000` to start in debug mode.
 - Use `--experimental-options --engine.Compilation=false` to stay on the interpreter.
 - Prefer the JVM standalone while exploring or debugging; switch to native only when needed.
+- Native builds pass `--gc=G1` unless `JAVA_HOME` contains `-community`. With a GraalVM Community JDK under another name (e.g. SDKMAN's `<version>-graalce`), point `JAVA_HOME` at a symlink whose name contains `-community`.
