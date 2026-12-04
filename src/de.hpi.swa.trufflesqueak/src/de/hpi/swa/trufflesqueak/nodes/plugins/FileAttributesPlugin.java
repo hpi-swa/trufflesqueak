@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.TruffleFile;
 import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -33,9 +34,9 @@ import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
-import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
-import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2WithFallback;
-import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3WithFallback;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.OS;
@@ -49,6 +50,7 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
     private static final long PATH_MAX = 4096;
 
     /* Status codes (see faConstants.h). */
+    private static final long FA_STRING_TOO_LONG = -1;
     private static final long FA_CANT_STAT_PATH = -3;
     private static final long FA_INVALID_ARGUMENTS = -6;
     private static final long FA_CANT_OPEN_DIR = -9;
@@ -101,6 +103,9 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     private static TruffleFile asTruffleFile(final SqueakImageContext image, final NativeObject path) {
+        if (path.getByteLength() >= PATH_MAX) {
+            throw PrimitiveFailed.forOSError(FA_STRING_TOO_LONG);
+        }
         return image.env.getPublicTruffleFile(new String(path.getByteStorage(), StandardCharsets.UTF_8));
     }
 
@@ -261,7 +266,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFileExists")
-    protected abstract static class PrimFileExistsNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimFileExistsNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization(guards = "path.isByteType()")
         @TruffleBoundary
         protected static final boolean doExists(@SuppressWarnings("unused") final Object receiver, final NativeObject path,
@@ -276,7 +287,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFileAttribute")
-    protected abstract static class PrimFileAttributeNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimFileAttributeNode extends AbstractPrimitiveNode implements Primitive2 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1, final Object arg2) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization(guards = {"path.isByteType()", "1 <= attributeNumber", "attributeNumber <= 16"})
         @TruffleBoundary
         protected static final Object doAttribute(@SuppressWarnings("unused") final Object receiver, final NativeObject path, final long attributeNumber,
@@ -307,7 +324,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFileAttributes")
-    protected abstract static class PrimFileAttributesNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimFileAttributesNode extends AbstractPrimitiveNode implements Primitive2 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1, final Object arg2) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization(guards = "path.isByteType()")
         @TruffleBoundary
         protected static final Object doAttributes(@SuppressWarnings("unused") final Object receiver, final NativeObject path, final long attributeMask,
@@ -336,7 +359,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveOpendir")
-    protected abstract static class PrimOpendirNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimOpendirNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization(guards = "path.isByteType()")
         @TruffleBoundary
         protected static final Object doOpen(@SuppressWarnings("unused") final Object receiver, final NativeObject path,
@@ -368,7 +397,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveReaddir")
-    protected abstract static class PrimReaddirNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimReaddirNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization
         @TruffleBoundary
         protected static final Object doRead(@SuppressWarnings("unused") final Object receiver, final PointersObject handle,
@@ -379,7 +414,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveRewinddir")
-    protected abstract static class PrimRewinddirNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimRewinddirNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization
         @TruffleBoundary
         protected static final Object doRewind(@SuppressWarnings("unused") final Object receiver, final PointersObject handle,
@@ -397,7 +438,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveClosedir")
-    protected abstract static class PrimClosedirNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimClosedirNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization
         @TruffleBoundary
         protected static final Object doClose(@SuppressWarnings("unused") final Object receiver, final PointersObject handle) {
@@ -413,7 +460,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = {"primitivePlatToStPath", "primitiveStToPlatPath"})
-    protected abstract static class PrimConvertPathNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimConvertPathNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         /* Both encodings are UTF-8. */
         @Specialization(guards = "path.isByteType()")
         protected static final NativeObject doConvert(@SuppressWarnings("unused") final Object receiver, final NativeObject path,
@@ -424,7 +477,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveChangeMode")
-    protected abstract static class PrimChangeModeNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimChangeModeNode extends AbstractPrimitiveNode implements Primitive2 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1, final Object arg2) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @Specialization(guards = "path.isByteType()")
         @TruffleBoundary
         protected static final Object doChangeMode(@SuppressWarnings("unused") final Object receiver, final NativeObject path, final long mode,
@@ -451,7 +510,13 @@ public final class FileAttributesPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = {"primitiveChangeOwner", "primitiveSymlinkChangeOwner"})
-    protected abstract static class PrimChangeOwnerNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
+    protected abstract static class PrimChangeOwnerNode extends AbstractPrimitiveNode implements Primitive3 {
+        @Fallback
+        @SuppressWarnings("unused")
+        protected static final Object doBadArgument(final Object receiver, final Object arg1, final Object arg2, final Object arg3) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
         @SuppressWarnings("unused")
         @Specialization(guards = "path.isByteType()")
         protected static final Object doChangeOwner(final Object receiver, final NativeObject path, final long ownerId, final long groupId) {
