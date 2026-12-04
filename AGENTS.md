@@ -111,6 +111,16 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - For changes on hot paths, run a few AWFY benchmarks including Json with the vm-args of the `peak` benchmark job in `.github/workflows/ci.yml` and search the output for `opt failed`. Changes that are semantically equivalent have caused deopt loops that only occur in native builds.
 - Smalltalk-side tests live on the `image` branch (`src/image`). A new test method needs an entry in the class's `methodProperties.json`, and that branch's CI runs on the OpenSmalltalk VM, not on TruffleSqueak.
 
+## Performance Work
+
+- CI and release native standalones are PGO builds (see the instrument and build jobs in `.github/workflows/ci.yml`); a local `mx --env native build` is not. PGO already inlines hot virtual calls, so devirtualization-style gains measured locally can vanish. Compare PGO builds before reporting numbers.
+- The launcher sets `engine.Mode=latency` unless an argument mentions `engine.Mode`. Pass `--engine.Mode=default` for peak-performance runs, as CI does.
+- Several AWFY benchmarks have bimodal peak times (seen with DeltaBlue, Towers, List, Storage, and Json), also on unchanged builds. Repeat runs, interleave the builds under comparison, and prefer instruction counts over wall time on noisy machines.
+- mx does not track `NATIVE_IMAGE_OPTIONS`. Delete `mxbuild/<platform>/libsmalltalkvm*` to force a new image build after changing it.
+- `become` must not invalidate compiled code. Do not introduce global assumptions that are invalidated when objects are forwarded.
+- Do not replace casts with `instanceof` fallbacks in hot bytecodes: the failure path then gets compiled instead of deoptimizing, which grows code and has slowed down Json.
+- The interpreter loops are very large methods, and inlining more into them has made them slower. Use `@InliningCutoff` deliberately and measure the interpreter (`--engine.Compilation=false`) separately from peak.
+
 ## Codebase Map
 
 - `mx.trufflesqueak/suite.py`: suite metadata, external dependencies, project list, and distributions.
