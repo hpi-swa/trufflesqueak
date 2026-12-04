@@ -40,9 +40,11 @@ export TS_WORKSPACE="$(cd .. && pwd)"
 git clone https://github.com/graalvm/mx.git "$TS_WORKSPACE/mx"
 export PATH="$TS_WORKSPACE/mx:$PATH"
 
-# Clone graal next to trufflesqueak and apply the checked-in patch
+# Clone graal next to trufflesqueak at the version imported by the suite
 mx sforceimport
-(cd "$TS_WORKSPACE/graal" && git apply "$TS_WORKSPACE/trufflesqueak/mx.trufflesqueak/graalvm-<graalvm-version>.patch")
+
+# Fetch the Smalltalk-side sources (`image` branch); the Squeak tests need them
+git submodule update --init src/image
 ```
 
 ## Build and Run
@@ -58,18 +60,65 @@ mx --env jvm paths --output "TRUFFLESQUEAK_JVM_STANDALONE"
 mx --env native build --build-log important
 mx --env native paths --output "TRUFFLESQUEAK_NATIVE_STANDALONE"
 
-# Launch TruffleSqueak from the standalone's bin/ directory
+# Launch TruffleSqueak from the standalone's bin/ directory.
+# `--code` (or `-c`) is a launcher flag and implies `--headless`.
+trufflesqueak --code "<smalltalk code>"
+
+# Everything after `--` is passed to the image; `--evaluate` is an image argument.
 trufflesqueak --headless --quiet -- --evaluate "<smalltalk code>"
 
 # Run 10 iterations of the Towers benchmark from AWFY
 trufflesqueak --headless --quiet -- --evaluate "AWFYHarness run: #('Towers' 10 1500)"
 
-# Run TruffleSqueak tests
-trufflesqueak --vm.ea --download-image trufflesqueak-test -- src/image-tests/runSqueakTests.st
+# Run JUnit tests. Build the test distributions first: without them,
+# `mx unittest` runs zero tests and still succeeds.
+# Image-based tests use `images/test-64bit.image` from the working directory or one of
+# its parents; otherwise they download the `trufflesqueak-test` image on first use.
+mx build --dependencies TRUFFLESQUEAK_TEST,TRUFFLESQUEAK_TCK
+mx unittest --suite trufflesqueak
+mx unittest <TestClass>#<testMethod>  # accepts only one Class#method
+
+# Run TruffleSqueak tests (from the repository root). The script path must be absolute:
+# the Squeak image resolves relative paths against its own directory, not the working directory.
+trufflesqueak --vm.ea --download-image trufflesqueak-test -- "$(pwd)/src/image-tests/runSqueakTests.st"
 
 # Run Cuis tests
 trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCuisTests.st
+
+# Check style and formatting (also done by the pre-commit hooks).
+# CI runs `mx gate --strict-mode --omit-clean --tags style,fullbuild,test`.
+mx checkstyle --primary
+mx eclipseformat --eclipse-exe builtin --no-backup --primary
+mx checkcopyrights --primary  # new files need the copyright header; append `-- --fix` to add it
+mx pyformat                   # only after changing Python files in mx.trufflesqueak/
 ```
+
+## Running Smalltalk Code Headlessly
+
+Mistakes here usually show up as a silent hang or a wrong result, not as an error.
+
+- Run anything that involves processes, forks, or timing as a startup script: `trufflesqueak --headless --download-image trufflesqueak-test -- /absolute/path/script.st [args]` (`Smalltalk arguments` answers the args). `--code` and `--evaluate` can answer misleading results after a process switch.
+- Let scripts write their results to a file and end with `Smalltalk snapshot: false andQuit: true`.
+- In Squeak images, relative file paths resolve against the image's directory, not the shell's working directory. Cuis takes its script path relative to the working directory, as the CI commands show.
+- Before a script compiles methods, run `Utilities authorName: 'X'; setAuthorInitials: 'X'`. Otherwise the image waits for a UI prompt.
+- An uncaught error opens a debugger and the run idles forever. Look for `SqueakDebug.log` in the image's directory, or pass `--watchdog-timeout=<minutes>` to get a dump of the Smalltalk processes.
+- `runSqueakTests.st` saves the image while it runs. Start every run of the Squeak suite from a freshly downloaded image: delete everything in the standalone's `resources/` directory except `README.md` first.
+- `AWFYHarness run:` quits the VM when it is done.
+- The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`. Where Xvfb is not available, `SDL_VIDEODRIVER=offscreen` has worked for the Squeak suite.
+
+## Before Opening a Pull Request
+
+- Put a fix and its test in the same commit. `runPrimitive(primCode, rcvr, args...)` in `AbstractSqueakTestCase` is the quickest way to test a numbered primitive.
+- Run the style checks and the JUnit tests from Build and Run.
+- Check new or changed node and primitive code with a native build. Only Native Image reports "Blocklisted methods are reachable for runtime compilation", which means a specialization reaches JDK code (e.g. `String` or collection methods) without `@TruffleBoundary`.
+- Native Image reports one violation per blocklisted method, not one per call site. After fixing the reported site, audit the other sites reachable from specializations by hand before starting the next build.
+- For changes on hot paths, run a few AWFY benchmarks including Json with the vm-args of the `peak` benchmark job in `.github/workflows/ci.yml` and search the output for `opt failed`. Changes that are semantically equivalent have caused deopt loops that only occur in native builds.
+- Smalltalk-side tests live on the `image` branch (`src/image`). A new test method needs an entry in the class's `methodProperties.json`, and that branch's CI runs on the OpenSmalltalk VM, not on TruffleSqueak.
+
+## Task-Specific Guides
+
+- Read `docs/performance.md` before measuring performance or changing code on a hot path. It covers how local builds differ from CI builds, how to measure, profiling and compiler tools, and design constraints.
+- Read `docs/debugging.md` when a run crashes, hangs, or answers wrong results, and before changing code that deals with `become`, forwarding pointers, or `Unsafe` access. It lists runtime invariants, known crash signatures, and further pitfalls of headless runs.
 
 ## Codebase Map
 
@@ -88,7 +137,8 @@ trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCu
 ## Hints
 
 - Generated code lives in `mxbuild/`; never edit files there.
-- If `src/image` is empty, run `git submodule update --init --recursive`.
+- If `runSqueakTests.st` stops with "TruffleSqueak packages not found", `src/image` is empty; see Setup.
 - Use `--vm.ea --vm.agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=8000` to start in debug mode.
 - Use `--experimental-options --engine.Compilation=false` to stay on the interpreter.
 - Prefer the JVM standalone while exploring or debugging; switch to native only when needed.
+- Native builds pass `--gc=G1` unless `JAVA_HOME` contains `-community`. With a GraalVM Community JDK under another name (e.g. SDKMAN's `<version>-graalce`), point `JAVA_HOME` at a symlink whose name contains `-community`.
