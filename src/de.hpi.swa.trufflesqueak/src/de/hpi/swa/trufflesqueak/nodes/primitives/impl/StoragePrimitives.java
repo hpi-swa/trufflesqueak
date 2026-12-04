@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -105,7 +106,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @SqueakPrimitive(indices = 70)
+    @SqueakPrimitive(indices = {70, 596 /* Pharo: primitiveNewOldSpace */})
     public abstract static class PrimNewNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization(guards = {"receiver == cachedReceiver"}, assumptions = {"cachedReceiver.getClassFormatStable()"}, limit = "NEW_CACHE_LIMIT")
         protected static final AbstractSqueakObjectWithHash newDirect(@SuppressWarnings("unused") final ClassObject receiver,
@@ -136,7 +137,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @SqueakPrimitive(indices = 71)
+    @SqueakPrimitive(indices = {71, 597 /* Pharo: primitiveNewWithArgOldSpace */})
     protected abstract static class PrimNewWithArgNode extends AbstractPrimitiveNode implements Primitive1 {
         @Specialization(guards = {"receiver == cachedReceiver", "isInstantiable(cachedReceiver, size)"}, assumptions = {"cachedReceiver.getClassFormatStable()"}, limit = "NEW_CACHE_LIMIT")
         protected static final AbstractSqueakObjectWithHash newWithArgDirect(@SuppressWarnings("unused") final ClassObject receiver, final long size,
@@ -276,6 +277,50 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile profile) {
             return profile.profile(node, object) ? BooleanObject.TRUE_SQUEAK_HASH : BooleanObject.FALSE_SQUEAK_HASH;
+        }
+    }
+
+    /** Pharo: primitiveNewPinned. */
+    @GenerateNodeFactory
+    @SqueakPrimitive(indices = 598)
+    protected abstract static class PrimNewPinnedNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
+        @Specialization
+        protected static final AbstractSqueakObjectWithHash doNew(final ClassObject receiver,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final SqueakObjectNewNode newNode) {
+            receiver.ensureBehaviorHash();
+            final AbstractSqueakObjectWithHash object = newNode.execute(node, receiver);
+            pin(image, object);
+            return object;
+        }
+
+        @TruffleBoundary
+        protected static final void pin(final SqueakImageContext image, final AbstractSqueakObjectWithHash object) {
+            image.getThreadedFFI().setPinned(object, true);
+        }
+    }
+
+    /** Pharo: primitiveNewWithArgPinned. */
+    @GenerateNodeFactory
+    @ImportStatic(Integer.class)
+    @SqueakPrimitive(indices = 599)
+    protected abstract static class PrimNewWithArgPinnedNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization(guards = {"receiver.isVariable()", "0 <= size", "size <= MAX_VALUE"})
+        protected static final AbstractSqueakObjectWithHash doNew(final ClassObject receiver, final long size,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final SqueakObjectNewNode newNode) {
+            receiver.ensureBehaviorHash();
+            final AbstractSqueakObjectWithHash object;
+            try {
+                object = newNode.execute(node, receiver, (int) size);
+            } catch (final OutOfMemoryError e) {
+                CompilerDirectives.transferToInterpreter();
+                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            }
+            PrimNewPinnedNode.pin(image, object);
+            return object;
         }
     }
 

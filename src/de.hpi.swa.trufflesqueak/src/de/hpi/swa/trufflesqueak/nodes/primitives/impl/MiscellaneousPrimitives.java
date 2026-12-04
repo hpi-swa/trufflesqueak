@@ -498,6 +498,31 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
+    /** Pharo: primitiveCompareBytes, which compares two bytes or words objects of the same format for equality. */
+    @GenerateNodeFactory
+    @SqueakPrimitive(indices = 156)
+    protected abstract static class PrimCompareBytesNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization(guards = {"receiver.isByteType()", "other.isByteType()", "receiver.getSqueakClass().getFormat() == other.getSqueakClass().getFormat()"})
+        protected static final boolean doBytes(final NativeObject receiver, final NativeObject other) {
+            return BooleanObject.wrap(receiver == other || equalBytes(receiver.getByteStorage(), other.getByteStorage()));
+        }
+
+        @TruffleBoundary
+        private static boolean equalBytes(final byte[] a, final byte[] b) {
+            return java.util.Arrays.equals(a, b);
+        }
+
+        @Specialization(guards = {"receiver.isIntType()", "other.isIntType()", "receiver.getSqueakClass().getFormat() == other.getSqueakClass().getFormat()"})
+        protected static final boolean doInts(final NativeObject receiver, final NativeObject other) {
+            return BooleanObject.wrap(receiver == other || equalInts(receiver.getIntStorage(), other.getIntStorage()));
+        }
+
+        @TruffleBoundary
+        private static boolean equalInts(final int[] a, final int[] b) {
+            return java.util.Arrays.equals(a, b);
+        }
+    }
+
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 163)
     protected abstract static class PrimGetImmutabilityNode extends AbstractPrimitiveNode implements Primitive0 {
