@@ -173,6 +173,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Fallback
         protected static final Object doBadArgument(final Object receiver, final Object value) {
+            if (receiver instanceof final ClassObject classObject && classObject.isVariable() && value instanceof final Long size && size > Integer.MAX_VALUE) {
+                /* The image retries after a garbage collection and then signals that it is out of memory. */
+                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            }
             throw PrimitiveFailed.BAD_ARGUMENT;
         }
     }
