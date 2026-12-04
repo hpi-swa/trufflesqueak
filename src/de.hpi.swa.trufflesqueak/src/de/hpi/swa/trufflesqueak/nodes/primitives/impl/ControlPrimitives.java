@@ -671,7 +671,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 115)
     protected abstract static class PrimChangeClassNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization
+        @Specialization(guards = "!receiver.isReadOnly()")
         protected static final AbstractSqueakObject doPrimChangeClass(final AbstractSqueakObjectWithClassAndHash receiver, final AbstractSqueakObjectWithClassAndHash argument,
                         @Bind final Node node,
                         @Cached final SqueakObjectChangeClassOfToNode changeClassOfToNode) {
@@ -894,7 +894,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 160)
     protected abstract static class PrimAdoptInstanceNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization
+        @Specialization(guards = "!argument.isReadOnly()")
         protected static final ClassObject doPrimAdoptInstance(final ClassObject receiver, final AbstractSqueakObjectWithClassAndHash argument,
                         @Bind final Node node,
                         @Cached final SqueakObjectChangeClassOfToNode changeClassOfToNode) {

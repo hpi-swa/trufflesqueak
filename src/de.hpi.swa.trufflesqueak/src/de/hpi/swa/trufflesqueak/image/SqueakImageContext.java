@@ -120,6 +120,7 @@ public final class SqueakImageContext {
     public final PointersObject smalltalk = new PointersObject();
     public final ClassObject floatClass = new ClassObject(this);
     public final ClassObject methodContextClass = new ClassObject(this);
+    @CompilationFinal private boolean hasReadOnlyObjects;
     @CompilationFinal private ClassObject wideStringClass;
     public final ClassObject pointClass = new ClassObject(this);
     public final ClassObject largePositiveIntegerClass = new ClassObject(this);
@@ -131,6 +132,7 @@ public final class SqueakImageContext {
     public final NativeObject cannotReturn = new NativeObject();
     public final ArrayObject specialSelectors = new ArrayObject();
     public final NativeObject mustBeBooleanSelector = new NativeObject();
+    public final NativeObject attemptToAssignSelector = new NativeObject();
     public final ClassObject byteArrayClass = new ClassObject(this);
     public final ClassObject processClass = new ClassObject(this);
     @CompilationFinal private ClassObject doubleByteArrayClass;
@@ -755,6 +757,18 @@ public final class SqueakImageContext {
 
     public ClassObject getByteSymbolClass() {
         return byteSymbolClass;
+    }
+
+    /** Whether any object has ever been made read-only, so that images without such objects do not pay for write barriers. */
+    public boolean hasReadOnlyObjects() {
+        return hasReadOnlyObjects;
+    }
+
+    public void noteReadOnlyObject() {
+        if (!hasReadOnlyObjects) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            hasReadOnlyObjects = true;
+        }
     }
 
     public void setByteSymbolClass(final ClassObject classObject) {

@@ -97,6 +97,37 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
     }
 
     @Test
+    public void testReadOnlyObjects() {
+        final ArrayObject array = image.asArrayOfObjects(1L, 2L, 3L);
+        assertFalse((boolean) runPrimitive(163, array));
+        assertSame(2L, runPrimitive(61, array, 1L, 2L));
+
+        /* Primitive 164 answers the previous state. */
+        assertFalse((boolean) runPrimitive(164, array, BooleanObject.TRUE));
+        assertTrue((boolean) runPrimitive(163, array));
+        assertSame(PrimitiveFailed.NO_MODIFICATION, assertThrows(PrimitiveFailed.class, () -> runPrimitive(61, array, 1L, 42L)));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(105, array, 1L, 3L, image.asArrayOfObjects(7L, 8L, 9L), 1L));
+        assertEquals(2L, runPrimitive(60, array, 1L));
+
+        /* Copies of read-only objects are writable. */
+        final Object copy = runPrimitive(148, array);
+        assertFalse((boolean) runPrimitive(163, copy));
+
+        assertTrue((boolean) runPrimitive(164, array, BooleanObject.FALSE));
+        assertFalse((boolean) runPrimitive(163, array));
+        assertEquals(42L, runPrimitive(61, array, 1L, 42L));
+    }
+
+    @Test
+    public void testReadOnlyBytes() {
+        final NativeObject bytes = image.asByteArray(new byte[]{1, 2, 3});
+        runPrimitive(164, bytes, BooleanObject.TRUE);
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(61, bytes, 1L, 42L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, 0L));
+        assertArrayEquals(new byte[]{1, 2, 3}, bytes.getByteStorage());
+    }
+
+    @Test
     public void testPrimCompareString() {
         final byte[] asciiOrder = new byte[256];
         for (int i = 0; i < asciiOrder.length; i++) {

@@ -60,6 +60,9 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
 
     private static final int BOOLEAN_BIT_MASK = BOOLEAN_A_BIT | BOOLEAN_B_BIT | BOOLEAN_C_BIT | BOOLEAN_D_BIT;
 
+    /** Objects with this bit set are read-only (see primitives 163 and 164). */
+    private static final int READ_ONLY_BIT = 1 << 7;
+
     /* Generate new hash if hash is 0 (see SpurMemoryManager>>#hashBitsOf:). */
     protected static final int HASH_UNINITIALIZED = 0;
 
@@ -89,13 +92,17 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
 
     @SuppressWarnings("this-escape")
     protected AbstractSqueakObjectWithHash(final AbstractSqueakObjectWithHash original) {
-        /* Preserves flags and resets hash. */
-        squeakHashAndBits = original.squeakHashAndBits & SQUEAK_HASH_FLAGS_MASK;
+        /* Preserves flags and resets hash. Copies of read-only objects are writable. */
+        squeakHashAndBits = original.squeakHashAndBits & SQUEAK_HASH_FLAGS_MASK & ~READ_ONLY_BIT;
     }
 
     protected void initializeFrom(final SqueakImageChunk chunk) {
         /* The mark bit and the rest of the flags are set to zero when loading the image. */
         squeakHashAndBits = chunk.getHash() << SQUEAK_HASH_SHIFT;
+        if (SqueakImageConstants.ObjectHeader.isImmutable(chunk.getHeader())) {
+            squeakHashAndBits |= READ_ONLY_BIT;
+            chunk.getImage().noteReadOnlyObject();
+        }
         chunk.setObject(this);
     }
 
@@ -213,6 +220,28 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
 
     public abstract AbstractSqueakObjectWithHash resolveForwardingPointer();
 
+    /* Read-only objects */
+
+    public final boolean isReadOnly() {
+        return (squeakHashAndBits & READ_ONLY_BIT) != 0;
+    }
+
+    public final void setReadOnly(final boolean value) {
+        if (value) {
+            squeakHashAndBits |= READ_ONLY_BIT;
+        } else {
+            squeakHashAndBits &= ~READ_ONLY_BIT;
+        }
+    }
+
+    /**
+     * Answers true if writes to the given object must be rejected. The image-wide check avoids
+     * the per-object check in images that never use read-only objects.
+     */
+    public static final boolean isReadOnly(final SqueakImageContext image, final Object object) {
+        return image.hasReadOnlyObjects() && object instanceof final AbstractSqueakObjectWithHash o && o.isReadOnly();
+    }
+
     /* General purpose boolean flags. */
 
     public final void setBooleanABit() {
@@ -320,7 +349,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
             writer.writeLong(numSlots | SqueakImageConstants.SLOTS_MASK);
             numSlots = SqueakImageConstants.OVERFLOW_SLOTS;
         }
-        writer.writeObjectHeader(numSlots, getSqueakHash(), getSqueakClass(), formatOffset);
+        writer.writeObjectHeader(numSlots, getSqueakHash(), getSqueakClass(), formatOffset, isReadOnly());
         if (numSlots == 0) {
             writer.writePadding(SqueakImageConstants.WORD_SIZE); /* Write alignment word. */
             return false;

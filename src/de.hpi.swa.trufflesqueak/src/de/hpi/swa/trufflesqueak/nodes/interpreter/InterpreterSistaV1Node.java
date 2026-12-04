@@ -1961,14 +1961,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     private int handlePopIntoReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final int index) {
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, FrameAccess.getReceiver(frame), index, pop(frame, --vstate.sp));
+        final Object value = pop(frame, --vstate.sp);
+        storeIntoObject(frame, pc, pc + 1, vstate.sp, FrameAccess.getReceiver(frame), index, value);
         return pc + 1;
     }
 
     @EarlyInline
-    private int doStoreIntoReceiverVariable(final VirtualFrame frame, final int pc, final int index, final Object value, final int nextPC) {
-        final Object receiver = FrameAccess.getReceiver(frame);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, receiver, index, value);
+    private int doStoreIntoReceiverVariable(final VirtualFrame frame, final int pc, final int sp, final int index, final Object value, final int nextPC) {
+        storeIntoObject(frame, pc, nextPC, sp, FrameAccess.getReceiver(frame), index, value);
         return nextPC;
     }
 
@@ -2043,14 +2043,16 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_AND_POP_RECEIVER_VARIABLE, safepoint = false)
     private int handleExtendedStoreAndPopReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        return doStoreIntoReceiverVariable(frame, pc, index, pop(frame, --vstate.sp), pc + 2);
+        final Object value = pop(frame, --vstate.sp);
+        return doStoreIntoReceiverVariable(frame, pc, vstate.sp, index, value, pc + 2);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_AND_POP_LITERAL_VARIABLE, safepoint = false)
     private int handleExtendedStoreAndPopLiteralVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, pop(frame, --vstate.sp));
+        final Object value = pop(frame, --vstate.sp);
+        storeIntoObject(frame, pc, pc + 2, vstate.sp, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, value);
         return pc + 2;
     }
 
@@ -2066,14 +2068,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_RECEIVER_VARIABLE, safepoint = false)
     private int handleExtendedStoreReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        return doStoreIntoReceiverVariable(frame, pc, index, top(frame, vstate.sp), pc + 2);
+        return doStoreIntoReceiverVariable(frame, pc, vstate.sp, index, top(frame, vstate.sp), pc + 2);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_LITERAL_VARIABLE, safepoint = false)
     private int handleExtendedStoreLiteralVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, top(frame, vstate.sp));
+        storeIntoObject(frame, pc, pc + 2, vstate.sp, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, top(frame, vstate.sp));
         return pc + 2;
     }
 
