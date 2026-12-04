@@ -87,6 +87,8 @@ trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCu
 # CI runs `mx gate --strict-mode --omit-clean --tags style,fullbuild,test`.
 mx checkstyle --primary
 mx eclipseformat --eclipse-exe builtin --no-backup --primary
+mx checkcopyrights --primary  # new files need the copyright header; append `-- --fix` to add it
+mx pyformat                   # only after changing Python files in mx.trufflesqueak/
 ```
 
 ## Running Smalltalk Code Headlessly
