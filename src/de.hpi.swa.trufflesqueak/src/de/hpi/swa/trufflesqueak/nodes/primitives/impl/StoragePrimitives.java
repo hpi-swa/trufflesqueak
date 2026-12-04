@@ -380,15 +380,15 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @ImportStatic(Integer.class)
+    @ImportStatic(CharacterObject.class)
     @SqueakPrimitive(indices = 170)
     protected abstract static class PrimCharacterValue1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_VALUE"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_CODE_POINT"}, rewriteOn = RespecializeException.class)
         protected static final char doLongExact(final long receiver) throws RespecializeException {
             return CharacterObject.valueExactOf(receiver);
         }
 
-        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_VALUE"}, replaces = "doLongExact")
+        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_CODE_POINT"}, replaces = "doLongExact")
         protected static final Object doLong(final long receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {
@@ -397,15 +397,15 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @ImportStatic(Integer.class)
+    @ImportStatic(CharacterObject.class)
     @SqueakPrimitive(indices = 170)
     protected abstract static class PrimCharacterValue2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
-        @Specialization(guards = {"0 <= target", "target <= MAX_VALUE"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"0 <= target", "target <= MAX_CODE_POINT"}, rewriteOn = RespecializeException.class)
         protected static final char doClassLongExact(@SuppressWarnings("unused") final Object receiver, final long target) throws RespecializeException {
             return CharacterObject.valueExactOf(target);
         }
 
-        @Specialization(guards = {"0 <= target", "target <= MAX_VALUE"}, replaces = "doClassLongExact")
+        @Specialization(guards = {"0 <= target", "target <= MAX_CODE_POINT"}, replaces = "doClassLongExact")
         protected static final Object doClassLong(@SuppressWarnings("unused") final Object receiver, final long target,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {
