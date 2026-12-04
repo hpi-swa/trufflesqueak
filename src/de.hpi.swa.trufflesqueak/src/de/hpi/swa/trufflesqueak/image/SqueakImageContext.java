@@ -280,6 +280,10 @@ public final class SqueakImageContext {
                 LogUtils.IMAGE.info("Skipping startup routine...");
                 return;
             }
+            if (isPharo) {
+                /* The startup routine below is specific to Squeak. Pharo starts its session when its active process is resumed. */
+                return;
+            }
 
             final String prepareHeadlessImageScript = """
                             "Remove active context."
@@ -402,7 +406,13 @@ public final class SqueakImageContext {
             blockBody = source.getCharacters().toString();
         }
 
-        final String sourceCode = "[" + argsPrefix + " [ " + blockBody + " ] on: Error do: [ :e | Interop throwException: e ]]";
+        final String sourceCode;
+        if (isPharo) {
+            /* Pharo images do not provide the Interop class. */
+            sourceCode = "[" + argsPrefix + " " + blockBody + " ]";
+        } else {
+            sourceCode = "[" + argsPrefix + " [ " + blockBody + " ] on: Error do: [ :e | Interop throwException: e ]]";
+        }
         return DoItRootNode.create(this, language, (BlockClosureObject) evaluateUninterruptably(sourceCode));
     }
 
@@ -419,6 +429,9 @@ public final class SqueakImageContext {
          * ifFail: [^nil]) generate
          */
 
+        if (isPharo) {
+            return getPharoDoItContextNode(source);
+        }
         if (parserSharedInstance == null) {
             parserSharedInstance = (PointersObject) ((ClassObject) lookup("Parser")).send(this, "new");
             final Object polyglotRequestorClassOrNil = lookup("PolyglotRequestor");
@@ -452,6 +465,27 @@ public final class SqueakImageContext {
         final ContextObject doItContext = new ContextObject(doItMethod.getSqueakContextSize());
         // Code object must be set before any other field in a new Context to ensure the Truffle frame
         // descriptor and initial frame state are allocated.
+        doItContext.setCodeObject(doItMethod);
+        doItContext.setReceiver(NilObject.SINGLETON);
+        doItContext.setInstructionPointer(0);
+        doItContext.setStackPointer(doItMethod.getNumTemps());
+        doItContext.setSenderUnsafe(NilObject.SINGLETON);
+        return ExecuteTopLevelContextNode.create(this, getLanguage(), doItContext, false);
+    }
+
+    private ExecuteTopLevelContextNode getPharoDoItContextNode(final String source) {
+        /* OpalCompiler new source: '1 + 2 * 3'; isScripting: true; compileOrFail */
+        final NativeObject smalltalkSource = NativeObject.needsWideString(source) ? asWideString(source) : asByteString(source.getBytes(StandardCharsets.ISO_8859_1));
+        final AbstractSqueakObjectWithClassAndHash compiler = (AbstractSqueakObjectWithClassAndHash) ((ClassObject) lookup("OpalCompiler")).send(this, "new");
+        compiler.send(this, "source:", smalltalkSource);
+        compiler.send(this, "isScripting:", BooleanObject.TRUE);
+        final CompiledCodeObject doItMethod;
+        try {
+            doItMethod = (CompiledCodeObject) compiler.send(this, "compileOrFail");
+        } catch (final ProcessSwitch e) {
+            throw new SqueakSyntaxError("Syntax error", 1, source);
+        }
+        final ContextObject doItContext = new ContextObject(doItMethod.getSqueakContextSize());
         doItContext.setCodeObject(doItMethod);
         doItContext.setReceiver(NilObject.SINGLETON);
         doItContext.setInstructionPointer(0);
