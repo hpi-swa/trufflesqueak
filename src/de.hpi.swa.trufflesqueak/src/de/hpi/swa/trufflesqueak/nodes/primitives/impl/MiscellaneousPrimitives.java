@@ -27,6 +27,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
@@ -386,51 +387,51 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 145)
     protected abstract static class PrimConstantFillNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization(guards = "receiver.isByteType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isByteType()"})
         protected static final NativeObject doNativeBytes(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getByteStorage(), (byte) value);
             return receiver;
         }
 
-        @Specialization(guards = "receiver.isShortType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isShortType()"})
         protected static final NativeObject doNativeShorts(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getShortStorage(), (short) value);
             return receiver;
         }
 
-        @Specialization(guards = "receiver.isIntType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()"})
         protected static final NativeObject doNativeInts(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getIntStorage(), (int) value);
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isIntType()"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()"}, rewriteOn = ArithmeticException.class)
         protected static final NativeObject doNativeInts(final NativeObject receiver, final NativeObject value,
                         @Bind final SqueakImageContext image) {
             ArrayUtils.fill(receiver.getIntStorage(), LargeIntegers.intValueExact(image, value));
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isIntType()", "compareTo(image, value, INTEGER_MAX) <= 0"}, replaces = "doNativeInts")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()", "compareTo(image, value, INTEGER_MAX) <= 0"}, replaces = "doNativeInts")
         protected static final NativeObject doNativeIntsFallback(final NativeObject receiver, final NativeObject value,
                         @Bind final SqueakImageContext image) {
             ArrayUtils.fill(receiver.getIntStorage(), LargeIntegers.intValue(image, value));
             return receiver;
         }
 
-        @Specialization(guards = "receiver.isLongType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()"})
         protected static final NativeObject doNativeLongs(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getLongStorage(), value);
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isLongType()"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()"}, rewriteOn = ArithmeticException.class)
         protected static final NativeObject doNativeLongs(final NativeObject receiver, final NativeObject value) {
             ArrayUtils.fill(receiver.getLongStorage(), LargeIntegers.longValueExact(value));
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isLongType()", "fitsIntoLong(value)"}, replaces = "doNativeLongs")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()", "fitsIntoLong(value)"}, replaces = "doNativeLongs")
         protected static final NativeObject doNativeLongsFallback(final NativeObject receiver, final NativeObject value) {
             ArrayUtils.fill(receiver.getLongStorage(), LargeIntegers.longValue(value));
             return receiver;
@@ -527,7 +528,13 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 163)
     protected abstract static class PrimGetImmutabilityNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
-        protected static final boolean doGet(final Object receiver,
+        protected static final boolean doGet(final AbstractSqueakObjectWithHash receiver) {
+            return BooleanObject.wrap(receiver.isReadOnly());
+        }
+
+        /* Immediate objects are read-only by nature. */
+        @Specialization(guards = "!isAbstractSqueakObjectWithHash(receiver)")
+        protected static final boolean doGetOther(final Object receiver,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
             return BooleanObject.wrap(classNode.executeLookup(node, receiver).isImmediateClassType());
@@ -537,11 +544,23 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 164)
     protected abstract static class PrimSetImmutabilityNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doGet(final Object receiver, @SuppressWarnings("unused") final boolean value,
+        /* Contexts cannot be read-only (see SpurMemoryManager>>canBeImmutable:). */
+        @Specialization(guards = "!isContextObject(receiver)")
+        protected static final boolean doSet(final AbstractSqueakObjectWithHash receiver, final boolean value,
+                        @Bind final SqueakImageContext image) {
+            final boolean wasReadOnly = receiver.isReadOnly();
+            if (value) {
+                image.noteReadOnlyObject();
+            }
+            receiver.setReadOnly(value);
+            return BooleanObject.wrap(wasReadOnly);
+        }
+
+        /* Immediate objects are read-only by nature. */
+        @Specialization(guards = "!isAbstractSqueakObjectWithHash(receiver)")
+        protected static final boolean doSetOther(final Object receiver, @SuppressWarnings("unused") final boolean value,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
-            // FIXME: implement immutability
             return BooleanObject.wrap(classNode.executeLookup(node, receiver).isImmediateClassType());
         }
     }
@@ -550,7 +569,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 168)
     protected abstract static class PrimCopyObjectNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()", "receiver.size() == anotherObject.size()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()", "receiver.size() == anotherObject.size()"})
         protected static final AbstractPointersObject doCopyAbstractPointers(final PointersObject receiver, final PointersObject anotherObject) {
             receiver.copyLayoutValuesFrom(anotherObject);
             return receiver;
@@ -570,7 +589,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isByteType()", "anotherObject.isByteType()", "receiver.getByteLength() == anotherObject.getByteLength()"})
         protected static final NativeObject doCopyNativeByte(final NativeObject receiver, final NativeObject anotherObject) {
             final byte[] destStorage = receiver.getByteStorage();
@@ -578,7 +597,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isShortType()", "anotherObject.isShortType()", "receiver.getShortLength() == anotherObject.getShortLength()"})
         protected static final NativeObject doCopyNativeShort(final NativeObject receiver, final NativeObject anotherObject) {
             final short[] destStorage = receiver.getShortStorage();
@@ -586,7 +605,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isIntType()", "anotherObject.isIntType()", "receiver.getIntLength() == anotherObject.getIntLength()"})
         protected static final NativeObject doCopyNativeInt(final NativeObject receiver, final NativeObject anotherObject) {
             final int[] destStorage = receiver.getIntStorage();
@@ -594,7 +613,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isLongType()", "anotherObject.isLongType()", "receiver.getLongLength() == anotherObject.getLongLength()"})
         protected static final NativeObject doCopyNativeLong(final NativeObject receiver, final NativeObject anotherObject) {
             final long[] destStorage = receiver.getLongStorage();
@@ -602,7 +621,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "!isNativeObject(receiver)", "!isAbstractPointersObject(receiver)", "!isContextObject(receiver)",
                         "receiverSize == sizeNode.execute(node, anotherObject)"}, limit = "1")
         protected static final AbstractSqueakObject doCopy(final AbstractSqueakObjectWithClassAndHash receiver, final AbstractSqueakObjectWithClassAndHash anotherObject,

@@ -425,6 +425,9 @@ public final class SqueakImageReader {
         setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_EXTERNAL_LIBRARY, image::initializeExternalLibraryClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SELECTOR_ABOUT_TO_RETURN, image.aboutToReturnSelector);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SELECTOR_RUN_WITHIN, image.runWithInSelector);
+        if (specialChunk.getWordSize() > SPECIAL_OBJECT.SELECTOR_ATTEMPT_TO_ASSIGN && !specialObjectChunk(specialChunk, SPECIAL_OBJECT.SELECTOR_ATTEMPT_TO_ASSIGN).isNil()) {
+            setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SELECTOR_ATTEMPT_TO_ASSIGN, image.attemptToAssignSelector);
+        }
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.PRIM_ERR_TABLE_INDEX, image.primitiveErrorTable);
         setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_ALIEN, image::initializeAlienClass);
         setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_UNSAFE_ALIEN, image::initializeUnsafeAlienClass);

@@ -56,6 +56,16 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 
 public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
 
+    @TruffleBoundary
+    protected static boolean containsReadOnlyObject(final Object[] objects) {
+        for (final Object object : objects) {
+            if (object instanceof final AbstractSqueakObjectWithHash o && o.isReadOnly()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     protected abstract static class AbstractArrayBecomeOneWayPrimitiveNode extends AbstractPrimitiveNode {
 
         protected final Object performPointersBecomeOneWay(final ArrayObject fromArray, final ArrayObject toArray, final boolean copyHash) {
@@ -67,6 +77,11 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
             final Object[] fromPointers = fromArray.getObjectStorage().clone();
             final Object[] toPointers = toArray.getObjectStorage();
             final SqueakImageContext image = getContext();
+            if (image.hasReadOnlyObjects() && (containsReadOnlyObject(fromPointers) || copyHash && containsReadOnlyObject(toPointers))) {
+                /* Read-only objects cannot become other objects (see SpurMemoryManager>>containOnlyValidBecomeObjects:and:twoWay:copyHash:). */
+                CompilerDirectives.transferToInterpreter();
+                throw PrimitiveFailed.NO_MODIFICATION;
+            }
             final Object result = image.objectGraphUtils.pointersBecomeOneWay(fromArray, fromPointers, toPointers, copyHash);
             image.flushMethodCacheAfterBecome();
             return result;
@@ -91,13 +106,13 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 69)
     protected abstract static class PrimCompiledMethodObjectAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = "index == 1")
+        @Specialization(guards = {"!receiver.isReadOnly()", "index == 1"})
         protected static final long setHeader(final CompiledCodeObject receiver, @SuppressWarnings("unused") final long index, final long value) {
             receiver.setHeader(value);
             return value;
         }
 
-        @Specialization(guards = {"index > 1", "literalIndex < receiver.getNumLiterals()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "index > 1", "literalIndex < receiver.getNumLiterals()"})
         protected static final Object setLiteral(final CompiledCodeObject receiver, @SuppressWarnings("unused") final long index, final Object value,
                         @Bind("minus2(index)") final long literalIndex) {
             receiver.setLiteralAndInvalidate(literalIndex, value);
@@ -237,7 +252,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, receiver, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, receiver, index - 1, value);
             return value;
         }
     }
@@ -251,7 +266,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, target, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, target, index - 1, value);
             return value;
         }
     }
@@ -357,6 +372,11 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final ArrayObjectReadNode readNode,
                         @Cached final InlinedBranchProfile failProfile) {
             final int receiverSize = sizeNode.execute(node, receiver);
+            if (getContext().hasReadOnlyObjects() && receiver.isObjectType() && other.isObjectType() &&
+                            (containsReadOnlyObject(receiver.getObjectStorage()) || containsReadOnlyObject(other.getObjectStorage()))) {
+                failProfile.enter(node);
+                throw PrimitiveFailed.NO_MODIFICATION;
+            }
             int numBecomes = 0;
             final Object[] lefts = new Object[receiverSize];
             final Object[] rights = new Object[receiverSize];
@@ -514,7 +534,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, receiver, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, receiver, index - 1, value);
             return value;
         }
     }
@@ -527,7 +547,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, target, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, target, index - 1, value);
             return value;
         }
     }

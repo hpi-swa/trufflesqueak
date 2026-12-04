@@ -342,6 +342,13 @@ public final class SqueakImageWriter {
         writeObjectHeader(numSlots, identityHash, classObject.getInstanceSpecification(), formatOffset, classObject.getSqueakHash());
     }
 
+    public void writeObjectHeader(final long numSlots, final long identityHash, final ClassObject classObject, final long formatOffset, final boolean isReadOnly) {
+        final long format = classObject.getInstanceSpecification();
+        assert (format & formatOffset) == 0 : "Invalid formatOffset";
+        final long header = SqueakImageConstants.ObjectHeader.getHeader(numSlots, identityHash, format | formatOffset, classObject.getSqueakHash());
+        writeLong(isReadOnly ? SqueakImageConstants.ObjectHeader.withImmutableBit(header) : header);
+    }
+
     public void writeObjectHeader(final long numSlots, final long identityHash, final long format, final long formatOffset, final long classIndex) {
         assert (format & formatOffset) == 0 : "Invalid formatOffset";
         // TODO: turn into one operation?

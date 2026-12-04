@@ -39,6 +39,8 @@ import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ERROR_TABLE;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
@@ -559,6 +561,37 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         final PointersObject errorObject = new PointersObject(prototype);
         errorObject.instVarAtPut0Slow(1, osErrorCode);
         return errorObject;
+    }
+
+    /**
+     * Stores a value into an instance variable of an object. If the object is read-only, the store
+     * is not performed and the object is notified instead.
+     */
+    protected final void storeIntoObject(final VirtualFrame frame, final int dataPC, final int nextPC, final int sp, final Object object, final long index, final Object value) {
+        if (isReadOnly(object)) {
+            sendAttemptToAssign(frame, nextPC, sp, object, index, value);
+        } else {
+            ACCESS.uncheckedCast(getData(dataPC), SqueakObjectAtPut0Node.class).execute(this, object, index, value);
+        }
+    }
+
+    private boolean isReadOnly(final Object object) {
+        if (CompilerDirectives.inCompiledCode() && !getContext().hasReadOnlyObjects()) {
+            /* No write barrier in compiled code for images that do not use read-only objects. */
+            return false;
+        }
+        return object instanceof final AbstractSqueakObjectWithHash o && o.isReadOnly();
+    }
+
+    /**
+     * Sends #attemptToAssign:withIndex: to a read-only object instead of storing into one of its
+     * instance variables. Execution continues after the store.
+     */
+    protected final void sendAttemptToAssign(final VirtualFrame frame, final int nextPC, final int sp, final Object object, final long index, final Object value) {
+        CompilerDirectives.transferToInterpreter();
+        FrameAccess.externalizePCAndSP(frame, nextPC, sp);
+        final SqueakImageContext image = getContext();
+        image.attemptToAssignSelector.executeAsSymbolSlow(image, frame, object, value, index + 1);
     }
 
     protected final SqueakException sendMustBeBooleanInInterpreter(final VirtualFrame frame, final int pc, final int sp, final Object stackValue) {
