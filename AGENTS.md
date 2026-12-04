@@ -99,7 +99,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 
 - Run anything that involves processes, forks, or timing as a startup script: `trufflesqueak --headless --download-image trufflesqueak-test -- /absolute/path/script.st [args]` (`Smalltalk arguments` answers the args). `--code` and `--evaluate` can answer misleading results after a process switch.
 - Let scripts write their results to a file and end with `Smalltalk snapshot: false andQuit: true`.
-- Relative file paths in a script resolve against the image's directory, not the shell's working directory.
+- In Squeak images, relative file paths resolve against the image's directory, not the shell's working directory. Cuis takes its script path relative to the working directory, as the CI commands show.
 - Before a script compiles methods, run `Utilities authorName: 'X'; setAuthorInitials: 'X'`. Otherwise the image waits for a UI prompt.
 - An uncaught error opens a debugger and the run idles forever. Look for `SqueakDebug.log` in the image's directory, or pass `--watchdog-timeout=<minutes>` to get a dump of the Smalltalk processes.
 - `runSqueakTests.st` saves the image while it runs. Start every run of the Squeak suite from a freshly downloaded image: delete everything in the standalone's `resources/` directory except `README.md` first.
