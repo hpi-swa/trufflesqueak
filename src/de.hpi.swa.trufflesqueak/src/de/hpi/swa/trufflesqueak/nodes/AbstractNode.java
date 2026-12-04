@@ -54,8 +54,8 @@ public abstract class AbstractNode extends Node {
         return getContext().isPoint(object);
     }
 
-    protected final boolean isSemaphore(final PointersObject object) {
-        return object.hasSqueakClass(getContext().semaphoreClass);
+    protected static final boolean isSemaphore(final PointersObject object) {
+        return object.getSqueakClass().instancesAreSemaphores();
     }
 
 }

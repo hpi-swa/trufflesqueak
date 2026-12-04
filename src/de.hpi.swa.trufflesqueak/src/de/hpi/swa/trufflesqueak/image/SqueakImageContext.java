@@ -954,7 +954,7 @@ public final class SqueakImageContext {
     }
 
     public void setSemaphore(final int index, final AbstractSqueakObject semaphore) {
-        assert semaphore == NilObject.SINGLETON || isSemaphoreClass(((AbstractSqueakObjectWithClassAndHash) semaphore).getSqueakClass());
+        assert semaphore == NilObject.SINGLETON || ((AbstractSqueakObjectWithClassAndHash) semaphore).getSqueakClass().instancesAreSemaphores();
         setSpecialObject(index, semaphore);
     }
 

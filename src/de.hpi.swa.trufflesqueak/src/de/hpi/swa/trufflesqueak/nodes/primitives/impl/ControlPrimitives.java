@@ -317,8 +317,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 86)
     protected abstract static class PrimWaitNode extends AbstractPrimitiveWithFrameNode implements Primitive0WithFallback {
         @Specialization
-        @SuppressWarnings("truffle-static-method")
-        protected final PointersObject doWaitExcessSignals(final VirtualFrame frame, final PointersObject receiver,
+        protected static final PointersObject doWaitExcessSignals(final VirtualFrame frame, final PointersObject receiver,
                         @Bind final Node node,
                         @Cached final AbstractPointersObjectReadNode pointersReadNode,
                         @Cached final AbstractPointersObjectWriteNode writeNode,

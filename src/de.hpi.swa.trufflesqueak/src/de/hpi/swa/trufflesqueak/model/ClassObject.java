@@ -47,6 +47,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     private ClassObject superclass;
     /* 0 = unknown, 1 = instances are not closures, 2 = instances are closures. */
     @CompilationFinal private byte closureClassState;
+    /* 0 = unknown, 1 = instances are not semaphores, 2 = instances are semaphores. */
+    @CompilationFinal private byte semaphoreClassState;
     @CompilationFinal private VariablePointersObject methodDict;
     @CompilationFinal private long format = -1;
     private Object[] pointers;
@@ -243,6 +245,18 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return closureClassState == 2;
     }
 
+    /**
+     * Answers true if instances of this class are semaphores, which includes subclasses of
+     * Semaphore (e.g., SymbolTableSemaphore in Pharo).
+     */
+    public boolean instancesAreSemaphores() {
+        if (semaphoreClassState == 0) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            semaphoreClassState = (byte) (includesBehavior(image.semaphoreClass) ? 2 : 1);
+        }
+        return semaphoreClassState == 2;
+    }
+
     private boolean computeInstancesAreClosures() {
         if (!isIndexableWithInstVars()) {
             return false;
@@ -421,9 +435,10 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         assert superclass == null || superclass.assertNotForwarded();
         invalidateClassHierarchyAndMethodDictStableAssumption("new superclass");
         this.superclass = superclass;
-        if (closureClassState != 0) {
+        if (closureClassState != 0 || semaphoreClassState != 0) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             closureClassState = 0;
+            semaphoreClassState = 0;
         }
         /*
          * TODO: Instead of a full global flush, this should be refined to only flush entries in
