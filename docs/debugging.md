@@ -16,5 +16,4 @@ The most common pitfalls are listed in AGENTS.md; these are the less common ones
 
 - Without an image argument, the launcher uses the alphabetically last `.image` in the standalone's `resources/` directory. After `--download-image trufflesqueak-test` that is the test image, which has no AWFY classes; pass `--download-image trufflesqueak` or an image path to select the standard image.
 - `mx --env jvm build` recreates the standalone's `resources/` directory, so downloaded images are lost. Keep copies outside `mxbuild/`, together with their `.changes` and `.sources` files.
-- The Squeak and Cuis test suites expect a display. Where Xvfb is not available, `SDL_VIDEODRIVER=offscreen` has worked for the Squeak suite.
 - Cuis writes to `UserChanges/` in the working directory. Do not start several Cuis runs from the same directory: they interfere with each other and can loop forever.
