@@ -12,4 +12,9 @@ import com.oracle.truffle.api.dsl.NodeFactory;
 
 public abstract class AbstractPrimitiveFactoryHolder {
     public abstract List<? extends NodeFactory<? extends AbstractPrimitiveNode>> getFactories();
+
+    /** Whether the named primitives of this holder belong to the VM itself rather than to a plugin of their own. */
+    public boolean isVMPlugin() {
+        return false;
+    }
 }

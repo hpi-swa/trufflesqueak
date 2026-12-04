@@ -28,6 +28,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.DSAPrims;
 import de.hpi.swa.trufflesqueak.nodes.plugins.DropPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FileAttributesPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FilePlugin;
+import de.hpi.swa.trufflesqueak.nodes.plugins.ffi.ThreadedFFIPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.Float64ArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FloatArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FloatMathPlugin;
@@ -96,6 +97,7 @@ public final class PrimitiveNodeFactory {
                         new DropPlugin(),
                         new DSAPrims(),
                         new FileAttributesPlugin(),
+                        new ThreadedFFIPlugin(),
                         new FilePlugin(),
                         new FloatArrayPlugin(),
                         new Float64ArrayPlugin(),
@@ -157,6 +159,8 @@ public final class PrimitiveNodeFactory {
         if (isLoadInstVar(primitiveIndex)) {
             assert numReceiverAndArguments == 1;
             return ControlPrimitives.PrimLoadInstVarNode.create(primitiveIndex - PRIMITIVE_LOAD_INST_VAR_LOWER_INDEX);
+        } else if (ThreadedFFIPlugin.TYPED_ACCESS_FIRST_INDEX <= primitiveIndex && primitiveIndex <= ThreadedFFIPlugin.TYPED_ACCESS_LAST_INDEX) {
+            return ThreadedFFIPlugin.createTypedAccessNode(primitiveIndex, numReceiverAndArguments);
         } else {
             final EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>> map = PRIMITIVE_TABLE.get(primitiveIndex);
             if (map == null) {
@@ -251,6 +255,13 @@ public final class PrimitiveNodeFactory {
                 }
             }
             PLUGIN_MAP.put(pluginName, functionNameToNodeFactory);
+        }
+        /* Primitives of the VM itself are found through the null module. */
+        final EconomicMap<String, EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>>> vmPrimitives = PLUGIN_MAP.get(NULL_MODULE_NAME);
+        for (final AbstractPrimitiveFactoryHolder plugin : plugins) {
+            if (plugin.isVMPlugin()) {
+                vmPrimitives.putAll(PLUGIN_MAP.get(plugin.getClass().getSimpleName()));
+            }
         }
     }
 
