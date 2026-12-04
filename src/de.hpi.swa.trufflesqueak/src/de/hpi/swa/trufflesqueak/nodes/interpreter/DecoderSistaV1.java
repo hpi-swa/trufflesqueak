@@ -314,7 +314,8 @@ public final class DecoderSistaV1 extends AbstractDecoder {
 
         return switch (b) {
             case 0x52 -> {
-                if (extension.extB == 0) {
+                if (extension.extB == 0 || extension.extB == 1) {
+                    /* thisContext or thisProcess (Pharo) */
                     yield sp + 1;
                 } else {
                     throw SqueakException.create("Not a bytecode:", b);

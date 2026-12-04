@@ -46,6 +46,9 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0NodeGen;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectReadNodeGen;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS_SCHEDULER;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNodeGen;
@@ -217,6 +220,11 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 }
                 case BC.EXT_PUSH_PSEUDO_VARIABLE: {
                     if (vstate.getExtB() == 0) {
+                        break;
+                    } else if (vstate.getExtB() == 1) {
+                        /* thisProcess (Pharo) */
+                        setData(currentPC, insert(AbstractPointersObjectReadNodeGen.create()));
+                        vstate.resetExtAB();
                         break;
                     } else {
                         throw unknownBytecode();
@@ -1779,10 +1787,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     private int handlePushPseudoVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         if (vstate.getExtB() == 0) {
             push(frame, vstate.sp++, FrameAccess.getOrCreateContextWithFrame(frame));
+        } else if (vstate.getExtB() == 1) {
+            /* thisProcess (Pharo) */
+            push(frame, vstate.sp++, ACCESS.uncheckedCast(getData(pc), AbstractPointersObjectReadNode.class).executePointers(getContext().getScheduler(), PROCESS_SCHEDULER.ACTIVE_PROCESS));
         } else {
             throw unknownBytecode(pc, getByte(state.bytecode, pc));
         }
         assert vstate.getExtA() == 0;
+        vstate.resetExtAB();
         return pc + 1;
     }
 
