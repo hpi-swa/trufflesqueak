@@ -23,6 +23,7 @@ Notes for measuring and improving the performance of TruffleSqueak. See [AGENTS.
 - Use `--engine.BackgroundCompilation=false` for deterministic reproducers: compilations then happen synchronously instead of racing with the interpreter.
 - To trace deoptimizations, pass `--vm.XX:+TraceDeoptimization` to a native standalone and `--vm.Dpolyglot.engine.TraceTransferToInterpreter=true` to a JVM standalone (the latter must be a system property).
 - `--compiler.TraceInlining` and `--engine.TraceSplitting` print inlining and splitting decisions.
+- `trufflesqueak --experimental-options --help:engine --help:compiler --help:internal` lists the available Truffle options.
 
 ## Design Constraints
 
