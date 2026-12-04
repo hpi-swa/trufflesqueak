@@ -77,7 +77,7 @@ mx unittest --suite trufflesqueak
 mx unittest <TestClass>#<testMethod>  # accepts only one Class#method
 
 # Run TruffleSqueak tests (from the repository root). The script path must be absolute:
-# the image resolves relative paths against its own directory, not the working directory.
+# the Squeak image resolves relative paths against its own directory, not the working directory.
 trufflesqueak --vm.ea --download-image trufflesqueak-test -- "$(pwd)/src/image-tests/runSqueakTests.st"
 
 # Run Cuis tests
