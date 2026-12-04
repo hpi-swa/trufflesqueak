@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -62,6 +63,9 @@ public final class SqueakImageReader {
     private long specialObjectsPointer;
 
     private SqueakImageChunk freePageList;
+    private SqueakImageChunk blockClosureChunk;
+    private SqueakImageChunk fullBlockClosureChunk;
+    private HashMap<String, SqueakImageChunk> classChunksByName;
 
     public SqueakImageReader(final SqueakImageContext image) {
         this.image = image;
@@ -296,6 +300,60 @@ public final class SqueakImageReader {
         specialObjectChunk(specialObjectsChunk, idx).setObject(object);
     }
 
+    /**
+     * Initialize a class that is known to the VM. Some images (e.g., Pharo) do not provide all of
+     * these classes through the special objects array. In this case, find the class by name.
+     */
+    private SqueakImageChunk setPrebuiltClass(final SqueakImageChunk specialChunk, final int idx, final String className, final Supplier<AbstractSqueakObjectWithClassAndHash> supplier) {
+        SqueakImageChunk chunk = idx < 0 ? null : specialObjectChunk(specialChunk, idx);
+        if (chunk == null || chunk.isNil()) {
+            chunk = findClassChunkByName(className);
+        }
+        if (chunk != null) {
+            supplier.get().initializeFrom(chunk);
+        }
+        return chunk;
+    }
+
+    private SqueakImageChunk findClassChunkByName(final String className) {
+        if (classChunksByName == null) {
+            classChunksByName = new HashMap<>();
+            for (int p = 0; p < SqueakImageConstants.CLASS_TABLE_ROOT_SLOTS; p++) {
+                final SqueakImageChunk classTablePage = chunkMap.get(hiddenRootsChunk.getWord(p));
+                if (classTablePage == null || classTablePage.isNil()) {
+                    break; /* End of classTable reached (pages are consecutive). */
+                }
+                for (int i = 0; i < SqueakImageConstants.CLASS_TABLE_PAGE_SIZE; i++) {
+                    final SqueakImageChunk classChunk = chunkMap.get(classTablePage.getWord(i));
+                    if (classChunk == null || classChunk.isNil() || classChunk.getFormat() != 1 || classChunk.getWordSize() <= CLASS_DESCRIPTION.INLINE_POINTERS + CLASS.NAME) {
+                        continue;
+                    }
+                    final SqueakImageChunk nameChunk = getClassChunkAt(classChunk, CLASS_DESCRIPTION.INLINE_POINTERS + CLASS.NAME);
+                    if (nameChunk != null && 16 <= nameChunk.getFormat() && nameChunk.getFormat() <= 23) {
+                        classChunksByName.putIfAbsent(chunkBytesToString(nameChunk), classChunk);
+                    }
+                }
+            }
+        }
+        return classChunksByName.get(className);
+    }
+
+    private static String chunkBytesToString(final SqueakImageChunk chunk) {
+        return new String(chunk.getBytes(), StandardCharsets.ISO_8859_1);
+    }
+
+    /** Answer whether instances of the given class are closures, also for subclasses of the closure classes. */
+    public boolean isClosureClassChunk(final SqueakImageChunk classChunk) {
+        SqueakImageChunk current = classChunk;
+        while (current != null) {
+            if (current == blockClosureChunk || current == fullBlockClosureChunk) {
+                return true;
+            }
+            current = getSuperclassChunk(current);
+        }
+        return false;
+    }
+
     private void setOptionalPrebuiltObject(final SqueakImageChunk specialChunk, final int idx, final Supplier<AbstractSqueakObjectWithClassAndHash> supplier) {
         final SqueakImageChunk chunk = specialObjectChunk(specialChunk, idx);
         if (!chunk.isNil()) {
@@ -333,11 +391,11 @@ public final class SqueakImageReader {
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SMALLTALK_DICTIONARY, image.smalltalk);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_FLOAT, image.floatClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_METHOD_CONTEXT, image.methodContextClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_WIDE_STRING, image::initializeWideStringClass);
+        setPrebuiltClass(specialChunk, SPECIAL_OBJECT.CLASS_WIDE_STRING, "WideString", image::initializeWideStringClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_POINT, image.pointClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_LARGE_POSITIVE_INTEGER, image.largePositiveIntegerClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_MESSAGE, image.messageClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_COMPILED_METHOD, () -> image.compiledMethodClass);
+        setPrebuiltClass(specialChunk, SPECIAL_OBJECT.CLASS_COMPILED_METHOD, "CompiledMethod", () -> image.compiledMethodClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_SEMAPHORE, image.semaphoreClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_CHARACTER, image.characterClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SELECTOR_DOES_NOT_UNDERSTAND, image.doesNotUnderstand);
@@ -345,13 +403,20 @@ public final class SqueakImageReader {
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SPECIAL_SELECTORS, image.specialSelectors);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SELECTOR_MUST_BE_BOOLEAN, image.mustBeBooleanSelector);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_BYTE_ARRAY, image.byteArrayClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_PROCESS, () -> image.processClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_DOUBLE_BYTE_ARRAY, image::initializeDoubleByteArrayClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_WORD_ARRAY, image::initializeWordArrayClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_DOUBLE_WORD_ARRAY, image::initializeDoubleWordArrayClass);
+        setPrebuiltClass(specialChunk, SPECIAL_OBJECT.CLASS_PROCESS, "Process", () -> image.processClass);
+        if (image.isPharo()) {
+            /* Pharo uses these slots for Float32Array and Float64Array. */
+            setPrebuiltClass(specialChunk, -1, "DoubleByteArray", image::initializeDoubleByteArrayClass);
+            setPrebuiltClass(specialChunk, -1, "WordArray", image::initializeWordArrayClass);
+            setPrebuiltClass(specialChunk, -1, "DoubleWordArray", image::initializeDoubleWordArrayClass);
+        } else {
+            setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_DOUBLE_BYTE_ARRAY, image::initializeDoubleByteArrayClass);
+            setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_WORD_ARRAY, image::initializeWordArrayClass);
+            setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_DOUBLE_WORD_ARRAY, image::initializeDoubleWordArrayClass);
+        }
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.SELECTOR_CANNOT_INTERPRET, image.cannotInterpretSelector);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_BLOCK_CLOSURE, () -> image.blockClosureClass);
-        setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_FULL_BLOCK_CLOSURE, image::initializeFullBlockClosureClass);
+        blockClosureChunk = setPrebuiltClass(specialChunk, SPECIAL_OBJECT.CLASS_BLOCK_CLOSURE, "BlockClosure", () -> image.blockClosureClass);
+        fullBlockClosureChunk = setPrebuiltClass(specialChunk, SPECIAL_OBJECT.CLASS_FULL_BLOCK_CLOSURE, "FullBlockClosure", image::initializeFullBlockClosureClass);
         setPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_LARGE_NEGATIVE_INTEGER, image.largeNegativeIntegerClass);
         setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_EXTERNAL_ADDRESS, image::initializeExternalAddressClass);
         setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_EXTERNAL_STRUCTURE, image::initializeExternalStructureClass);
@@ -365,15 +430,47 @@ public final class SqueakImageReader {
         setOptionalPrebuiltObject(specialChunk, SPECIAL_OBJECT.CLASS_UNSAFE_ALIEN, image::initializeUnsafeAlienClass);
 
         image.specialObjectsArray.setSqueakClass(specialChunk.getSqueakClass());
+    }
+
+    private void fillInSpecialObjects() {
+        /*
+         * Must happen after all classes are known because the special objects array may contain
+         * classes that are not prebuilt (e.g., Float32Array in Pharo).
+         */
+        final SqueakImageChunk specialChunk = chunkMap.get(specialObjectsPointer);
         image.specialObjectsArray.fillin(specialChunk);
         image.specialSelectors.fillin(specialChunk.getChunk(SPECIAL_OBJECT.SPECIAL_SELECTORS));
     }
 
     private void initObjects() {
+        detectPharo();
         initPrebuiltConstant();
         fillInClassObjects();
+        fillInSpecialObjects();
         fillInObjects();
         fillInClassesFromCompactClassList();
+    }
+
+    /**
+     * Pharo classes store a layout object (e.g., an instance of FixedLayout) in the slot in which
+     * Squeak and Cuis classes store an array of instance variable names. This works on chunk level
+     * and thus before any object is materialized, which is needed because the method trailer
+     * differs in Pharo images.
+     */
+    private void detectPharo() {
+        final SqueakImageChunk sqArray = chunkMap.get(specialObjectsPointer).getClassChunk();
+        final SqueakImageChunk layoutChunk = getClassChunkAt(sqArray, CLASS_DESCRIPTION.INSTANCE_VARIABLES);
+        if (layoutChunk == null) {
+            return;
+        }
+        final SqueakImageChunk layoutClassChunk = layoutChunk.getClassChunk();
+        if (layoutClassChunk == null || layoutClassChunk.getWordSize() <= CLASS_DESCRIPTION.INLINE_POINTERS + CLASS.NAME) {
+            return;
+        }
+        final SqueakImageChunk nameChunk = getClassChunkAt(layoutClassChunk, CLASS_DESCRIPTION.INLINE_POINTERS + CLASS.NAME);
+        if (nameChunk != null && chunkBytesToString(nameChunk).endsWith("Layout")) {
+            image.setPharo();
+        }
     }
 
     /**

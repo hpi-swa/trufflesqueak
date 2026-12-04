@@ -52,6 +52,9 @@ public abstract class LookupClassGuard {
         } else if (receiver == Boolean.TRUE) {
             return TrueGuard.SINGLETON;
         } else if (receiver instanceof final BlockClosureObject closure) {
+            if (closure.hasCustomClass()) {
+                return new BlockClosureSubclassGuard(closure.getCustomClass());
+            }
             return closure.isABlockClosure() ? BlockClosureGuard.SINGLETON : FullBlockClosureGuard.SINGLETON;
         } else if (receiver instanceof Character || receiver instanceof CharacterObject) {
             return CharacterGuard.SINGLETON;
@@ -173,7 +176,7 @@ public abstract class LookupClassGuard {
 
         @Override
         public boolean check(final Object receiver) {
-            return receiver instanceof final BlockClosureObject closure && closure.isABlockClosure();
+            return receiver instanceof final BlockClosureObject closure && !closure.hasCustomClass() && closure.isABlockClosure();
         }
 
         @Override
@@ -187,12 +190,31 @@ public abstract class LookupClassGuard {
 
         @Override
         public boolean check(final Object receiver) {
-            return receiver instanceof final BlockClosureObject closure && closure.isAFullBlockClosure();
+            return receiver instanceof final BlockClosureObject closure && !closure.hasCustomClass() && closure.isAFullBlockClosure();
         }
 
         @Override
         protected ClassObject getSqueakClassInternal(final Node node) {
             return SqueakImageContext.get(node).getFullBlockClosureClass();
+        }
+    }
+
+    /** Guard for instances of subclasses of the closure classes (e.g., CleanBlockClosure in Pharo). */
+    private static final class BlockClosureSubclassGuard extends LookupClassGuard {
+        private final ClassObject expectedClass;
+
+        private BlockClosureSubclassGuard(final ClassObject expectedClass) {
+            this.expectedClass = expectedClass;
+        }
+
+        @Override
+        public boolean check(final Object receiver) {
+            return receiver instanceof final BlockClosureObject closure && closure.hasCustomClass() && closure.getCustomClass() == expectedClass;
+        }
+
+        @Override
+        protected ClassObject getSqueakClassInternal(final Node node) {
+            return expectedClass;
         }
     }
 

@@ -26,15 +26,26 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     @CompilationFinal private int numArgs = -1;
     @CompilationFinal private Object receiver;
     @CompilationFinal(dimensions = 0) private Object[] copiedValues;
+    /**
+     * The class of this closure if it is an instance of a subclass of BlockClosure or
+     * FullBlockClosure (e.g., CleanBlockClosure in Pharo), null otherwise.
+     */
+    @CompilationFinal private ClassObject customClass;
 
     public BlockClosureObject(final SqueakImageChunk chunk) {
         super(chunk);
         assert chunk.getWordSize() >= BLOCK_CLOSURE.FIRST_COPIED_VALUE;
-        if (chunk.getSqueakClass().isBlockClosureClass()) {
-            setIsABlockClosure();
-        }
-        outerContext = (ContextObject) chunk.getPointer(BLOCK_CLOSURE.OUTER_CONTEXT);
+        final ClassObject chunkClass = chunk.getSqueakClass();
         final Object startPCOrMethod = chunk.getPointer(BLOCK_CLOSURE.START_PC_OR_METHOD);
+        if (chunkClass.isBlockClosureClass()) {
+            setIsABlockClosure();
+        } else if (!chunk.getImage().isFullBlockClosureClass(chunkClass)) {
+            setCustomClass(chunkClass);
+            if (startPCOrMethod instanceof Long) {
+                setIsABlockClosure();
+            }
+        }
+        outerContext = chunk.getPointer(BLOCK_CLOSURE.OUTER_CONTEXT) instanceof final ContextObject c ? c : null;
         numArgs = (int) (long) chunk.getPointer(BLOCK_CLOSURE.ARGUMENT_COUNT);
         if (startPCOrMethod instanceof final CompiledCodeObject code) {
             block = code;
@@ -52,6 +63,13 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
             setIsABlockClosure();
         }
         copiedValues = extraSize == 0 ? ArrayUtils.EMPTY_ARRAY : new Object[extraSize];
+    }
+
+    public BlockClosureObject(final ClassObject customClass, final boolean hasBlockClosureLayout, final int extraSize) {
+        this(hasBlockClosureLayout, extraSize);
+        setCustomClass(customClass);
+        /* Clean blocks do not have a receiver and their receiver slot is not necessarily initialized. */
+        receiver = NilObject.SINGLETON;
     }
 
     public BlockClosureObject(final boolean hasBlockClosureClass, final CompiledCodeObject block, final int numArgs, final Object[] copied, final Object receiver, final ContextObject outerContext) {
@@ -73,6 +91,7 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         copiedValues = ArrayUtils.clone(original.copiedValues);
         numArgs = original.numArgs;
         receiver = original.receiver;
+        customClass = original.customClass;
     }
 
     @Override
@@ -100,7 +119,25 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
 
     @Override
     public ClassObject getSqueakClass(final SqueakImageContext image) {
+        if (hasCustomClass()) {
+            return customClass;
+        }
         return isABlockClosure() ? image.blockClosureClass : image.getFullBlockClosureClass();
+    }
+
+    private void setCustomClass(final ClassObject classObject) {
+        customClass = classObject;
+        setBooleanBBit();
+    }
+
+    /** Answers true for instances of subclasses of the closure classes known to the VM. */
+    public boolean hasCustomClass() {
+        return isBooleanBSet();
+    }
+
+    public ClassObject getCustomClass() {
+        assert hasCustomClass();
+        return customClass;
     }
 
     public AbstractSqueakObject getOuterContext() {

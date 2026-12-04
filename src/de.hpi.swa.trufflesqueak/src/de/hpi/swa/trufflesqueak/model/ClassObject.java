@@ -22,6 +22,7 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.image.SqueakImageReader;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.BLOCK_CLOSURE;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_DESCRIPTION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_TRAIT;
@@ -44,6 +45,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @CompilationFinal private boolean instancesAreClasses;
 
     private ClassObject superclass;
+    /* 0 = unknown, 1 = instances are not closures, 2 = instances are closures. */
+    @CompilationFinal private byte closureClassState;
     @CompilationFinal private VariablePointersObject methodDict;
     @CompilationFinal private long format = -1;
     private Object[] pointers;
@@ -228,6 +231,36 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return instancesAreClasses;
     }
 
+    /**
+     * Answers true if instances of this class are closures, which includes subclasses of the
+     * closure classes known to the VM (e.g., CleanBlockClosure in Pharo).
+     */
+    public boolean instancesAreClosures() {
+        if (closureClassState == 0) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            closureClassState = (byte) (computeInstancesAreClosures() ? 2 : 1);
+        }
+        return closureClassState == 2;
+    }
+
+    private boolean computeInstancesAreClosures() {
+        if (!isIndexableWithInstVars()) {
+            return false;
+        }
+        final int instSize = getBasicInstanceSize();
+        if (instSize != BLOCK_CLOSURE.FIRST_COPIED_VALUE && instSize != BLOCK_CLOSURE.FULL_FIRST_COPIED_VALUE) {
+            return false;
+        }
+        ClassObject current = this;
+        while (current != null) {
+            if (image.isBlockClosureClass(current) || image.isFullBlockClosureClass(current)) {
+                return true;
+            }
+            current = current.getSuperclassOrNull();
+        }
+        return false;
+    }
+
     public boolean isBlockClosureClass() {
         CompilerAsserts.neverPartOfCompilation();
         return this == image.blockClosureClass;
@@ -388,6 +421,10 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         assert superclass == null || superclass.assertNotForwarded();
         invalidateClassHierarchyAndMethodDictStableAssumption("new superclass");
         this.superclass = superclass;
+        if (closureClassState != 0) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            closureClassState = 0;
+        }
         /*
          * TODO: Instead of a full global flush, this should be refined to only flush entries in
          * image.methodCache where the entry's class is `this` class or a subclass of `this` class.

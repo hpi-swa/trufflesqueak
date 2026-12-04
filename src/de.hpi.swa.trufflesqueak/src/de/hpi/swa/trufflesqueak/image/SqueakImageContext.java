@@ -120,6 +120,7 @@ public final class SqueakImageContext {
     public final PointersObject smalltalk = new PointersObject();
     public final ClassObject floatClass = new ClassObject(this);
     public final ClassObject methodContextClass = new ClassObject(this);
+    @CompilationFinal private boolean isPharo;
     @CompilationFinal private ClassObject wideStringClass;
     public final ClassObject pointClass = new ClassObject(this);
     public final ClassObject largePositiveIntegerClass = new ClassObject(this);
@@ -755,6 +756,14 @@ public final class SqueakImageContext {
 
     public ClassObject getByteSymbolClass() {
         return byteSymbolClass;
+    }
+
+    public boolean isPharo() {
+        return isPharo;
+    }
+
+    public void setPharo() {
+        isPharo = true;
     }
 
     public void setByteSymbolClass(final ClassObject classObject) {

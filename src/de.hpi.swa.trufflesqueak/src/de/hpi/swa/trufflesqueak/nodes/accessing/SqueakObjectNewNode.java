@@ -30,6 +30,7 @@ import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.BLOCK_CLOSURE;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METACLASS;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
@@ -113,7 +114,7 @@ public abstract class SqueakObjectNewNode extends AbstractNode {
     }
 
     protected static final boolean instantiatesVariablePointersObject(final SqueakImageContext image, final ClassObject classObject) {
-        return classObject.isIndexableWithInstVars() && !image.isMethodContextClass(classObject) && !image.isBlockClosureClass(classObject) && !image.isFullBlockClosureClass(classObject);
+        return classObject.isIndexableWithInstVars() && !image.isMethodContextClass(classObject) && !classObject.instancesAreClosures();
     }
 
     protected static final ObjectLayout getVariablePointersLayoutOrNull(final ClassObject classObject) {
@@ -163,6 +164,12 @@ public abstract class SqueakObjectNewNode extends AbstractNode {
     protected static final BlockClosureObject doBlockClosure(final ClassObject classObject, final int extraSize,
                     @Bind final SqueakImageContext image) {
         return new BlockClosureObject(true, extraSize);
+    }
+
+    @Specialization(guards = {"classObject.isIndexableWithInstVars()", "!image.isFullBlockClosureClass(classObject)", "!image.isBlockClosureClass(classObject)", "classObject.instancesAreClosures()"})
+    protected static final BlockClosureObject doBlockClosureSubclass(final ClassObject classObject, final int extraSize,
+                    @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
+        return new BlockClosureObject(classObject, classObject.getBasicInstanceSize() == BLOCK_CLOSURE.FIRST_COPIED_VALUE, extraSize);
     }
 
     @Specialization(guards = {"classObject.isIndexableWithInstVars()", "getContext($node).isMethodContextClass(classObject)"})
