@@ -14,6 +14,9 @@ import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
 
 @ValueType
 public final class CharacterObject extends AbstractSqueakObject {
+    /** Characters are immediate objects with 30 bits for their value in 64-bit Spur. */
+    public static final long MAX_CODE_POINT = 0x3FFFFFFF;
+
     private final int value;
 
     private CharacterObject(final int value) {

@@ -24,6 +24,7 @@ import de.hpi.swa.trufflesqueak.io.SqueakIOConstants;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
@@ -97,6 +98,12 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
     }
 
     @Test
+    public void testPrimCharacterValueIsLimitedTo30Bits() {
+        assertEquals('a', runPrimitive(170, NilObject.SINGLETON, 97L));
+        assertEquals(0x3FFFFFFFL, ((CharacterObject) runPrimitive(170, NilObject.SINGLETON, 0x3FFFFFFFL)).getValue());
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(170, NilObject.SINGLETON, 0x40000000L));
+    }
+
     public void testPrimCompareString() {
         final byte[] asciiOrder = new byte[256];
         for (int i = 0; i < asciiOrder.length; i++) {
