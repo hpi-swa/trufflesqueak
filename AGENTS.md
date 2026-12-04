@@ -90,7 +90,7 @@ trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCu
 ## Hints
 
 - Generated code lives in `mxbuild/`; never edit files there.
-- If `src/image` is empty, run `git submodule update --init --recursive`.
+- If `runSqueakTests.st` stops with "TruffleSqueak packages not found", `src/image` is empty; see Setup.
 - Use `--vm.ea --vm.agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=8000` to start in debug mode.
 - Use `--experimental-options --engine.Compilation=false` to stay on the interpreter.
 - Prefer the JVM standalone while exploring or debugging; switch to native only when needed.
