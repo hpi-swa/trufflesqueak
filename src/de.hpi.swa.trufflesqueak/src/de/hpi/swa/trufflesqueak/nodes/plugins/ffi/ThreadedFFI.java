@@ -181,6 +181,7 @@ public final class ThreadedFFI {
     private long nextDefinitionHandle = DEFINITION_HANDLE_BASE;
     private MethodHandle mallocHandle;
     private MethodHandle freeHandle;
+    private MethodHandle getenvHandle;
 
     public ThreadedFFI(final SqueakImageContext image) {
         this.image = image;
@@ -273,6 +274,19 @@ public final class ThreadedFFI {
             freeHandle.invokeExact(address);
         } catch (final Throwable e) {
             throw failWith(e);
+        }
+    }
+
+    /** Answers the value of an environment variable as seen by the C library, or null. */
+    public String getenvOrNull(final String name) {
+        try (Arena arena = Arena.ofConfined()) {
+            if (getenvHandle == null) {
+                getenvHandle = linker.downcallHandle(linker.defaultLookup().find("getenv").orElseThrow(), FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+            }
+            final MemorySegment result = (MemorySegment) getenvHandle.invokeExact(arena.allocateFrom(name));
+            return result.address() == 0 ? null : result.reinterpret(Long.MAX_VALUE).getString(0);
+        } catch (final Throwable e) {
+            return null;
         }
     }
 

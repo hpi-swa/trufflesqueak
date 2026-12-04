@@ -149,7 +149,12 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         protected static final Object doGet(@SuppressWarnings("unused") final Object receiver, final NativeObject name,
                         @Bind final SqueakImageContext image) {
-            final String value = image.env.getEnvironment().get(new String(name.getByteStorage(), StandardCharsets.UTF_8));
+            final String variableName = new String(name.getByteStorage(), StandardCharsets.UTF_8);
+            /* Ask the C library if possible, so that changes made through setenv() are visible. */
+            String value = image.getThreadedFFI().getenvOrNull(variableName);
+            if (value == null) {
+                value = image.env.getEnvironment().get(variableName);
+            }
             return value == null ? NilObject.SINGLETON : image.asByteString(value.getBytes(StandardCharsets.UTF_8));
         }
     }
