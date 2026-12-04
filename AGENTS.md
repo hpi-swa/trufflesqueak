@@ -77,6 +77,11 @@ trufflesqueak --vm.ea --download-image trufflesqueak-test -- src/image-tests/run
 
 # Run Cuis tests
 trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCuisTests.st
+
+# Check style and formatting (also done by the pre-commit hooks).
+# CI runs `mx gate --strict-mode --omit-clean --tags style,fullbuild,test`.
+mx checkstyle --primary
+mx eclipseformat --eclipse-exe builtin --no-backup --primary
 ```
 
 ## Codebase Map
