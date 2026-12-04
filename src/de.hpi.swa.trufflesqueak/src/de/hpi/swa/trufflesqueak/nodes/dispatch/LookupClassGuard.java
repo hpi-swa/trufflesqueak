@@ -33,42 +33,14 @@ public abstract class LookupClassGuard {
     protected abstract ClassObject getSqueakClassInternal(Node node);
 
     /**
-     * Creates a specialized guard for the given receiver.
-     * <p>
-     * Note: The order of the if-else chain is strictly optimized for interpreter
-     * warmup performance using Smith's Rule (Probability / Cost). Because these
-     * checks evaluate sequentially during guard creation, we rank them by their
-     * expected CPU yield rather than pure statistical frequency.
-     * <p>
-     * Empirical data collected across standard Squeak and Cuis test suites
-     * (N = 683,434 creation calls) shows that while constants like NilObject
-     * are rare, their ultra-cheap reference equality checks (cost ~1) push
-     * them higher in the optimal evaluation sequence than slightly more
-     * frequent, but heavier, instanceof checks (cost ~5).
-     *
-     * <pre>
-     * | Receiver Type                        |      Count | Frequency | Cost |  Yield |
-     * |--------------------------------------|------------|-----------|------|--------|
-     * | AbstractSqueakObjectWithClassAndHash |    627,928 |    91.88% |    5 | 18.38% |
-     * | Long (SmallInteger)                  |     26,126 |     3.82% |    5 |  0.76% |
-     * | NilObject                            |      2,894 |     0.42% |    1 |  0.42% |
-     * | Double                               |     10,934 |     1.60% |    5 |  0.32% |
-     * | Boolean.FALSE                        |      1,856 |     0.27% |    1 |  0.27% |
-     * | Boolean.TRUE                         |      1,802 |     0.26% |    1 |  0.26% |
-     * | BlockClosureObject                   |      3,394 |     0.50% |    5 |  0.10% |
-     * | Character / CharacterObject          |      3,054 |     0.45% |    5 |  0.09% |
-     * | ContextObject                        |      2,675 |     0.39% |    5 |  0.08% |
-     * | FloatObject                          |      2,587 |     0.38% |    5 |  0.08% |
-     * | ForeignObject                        |        184 |     0.03% |    5 |  0.01% |
-     * </pre>
-     *
-     * @param receiver The object requiring a class guard
-     * @return A specialized LookupClassGuard instance
+     * Creates a specialized guard for the given receiver. The checks are ordered by frequency / cost
+     * to speed up the interpreter, so cheap reference checks (e.g., for {@link NilObject}) may come
+     * before more frequent but costlier instanceof checks. See commit message for the measurements.
      */
     @NeverDefault
     public static LookupClassGuard create(final Object receiver) {
         if (receiver instanceof final AbstractSqueakObjectWithClassAndHash o) {
-            return new AbstractSqueakObjectWithClassAndHashGuard((AbstractSqueakObjectWithClassAndHash) o.resolveForwardingPointer());
+            return o.resolveForwardingPointer().getSqueakClass().getLookupClassGuard();
         } else if (receiver instanceof Long) {
             return SmallIntegerGuard.SINGLETON;
         } else if (receiver == NilObject.SINGLETON) {

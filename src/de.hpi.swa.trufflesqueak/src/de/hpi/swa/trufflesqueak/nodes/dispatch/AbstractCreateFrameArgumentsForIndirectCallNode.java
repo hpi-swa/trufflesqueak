@@ -6,11 +6,11 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
-import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -20,7 +20,7 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
 public abstract class AbstractCreateFrameArgumentsForIndirectCallNode extends AbstractNode {
     protected static final Object[] newMessage(final Node node,
-                    final AbstractSqueakObject sender, final Object receiver, final Object[] arguments, final ClassObject receiverClass,
+                    final VirtualFrame senderFrame, final Object receiver, final Object[] arguments, final ClassObject receiverClass,
                     final NativeObject selector, final ClassObject.DispatchFailureResult result,
                     final SqueakImageContext image,
                     final InlinedConditionProfile isCannotInterpretProfile,
@@ -32,6 +32,6 @@ public abstract class AbstractCreateFrameArgumentsForIndirectCallNode extends Ab
         } else {
             message = image.newMessage(writeNode, selector, receiverClass, arguments);
         }
-        return FrameAccess.newMessageFallbackWith(sender, receiver, message);
+        return FrameAccess.newMessageFallbackWith(senderFrame, receiver, message);
     }
 }

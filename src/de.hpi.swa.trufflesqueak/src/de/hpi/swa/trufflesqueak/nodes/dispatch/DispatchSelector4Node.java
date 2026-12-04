@@ -284,7 +284,7 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
         }
     }
 
-    abstract static class AbstractDispatchDirectFallback4Node extends DispatchDirectWithSender4Node {
+    abstract static class AbstractDispatchDirectFallback4Node extends DispatchDirect4Node {
         protected final NativeObject selector;
         @Child protected DirectCallNode callNode;
 
@@ -333,11 +333,11 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
                             receiver,
                             new Object[]{arg1, arg2, arg3, arg4},
                             fallbackDepth);
-            return callNode.call(FrameAccess.newMessageFallbackWith(senderNode.execute(frame), receiver, message));
+            return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }
 
-    static final class DispatchDirectObjectAsMethod4Node extends DispatchDirectWithSender4Node {
+    static final class DispatchDirectObjectAsMethod4Node extends DispatchDirect4Node {
         private final NativeObject selector;
         private final Object targetObject;
         @Child private DirectCallNode callNode;
@@ -443,7 +443,7 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
         @GenerateInline
         @GenerateCached(false)
         protected abstract static class CreateFrameArgumentsForIndirectCall4Node extends AbstractCreateFrameArgumentsForIndirectCallNode {
-            abstract Object[] execute(Node node, AbstractSqueakObject sender, Object receiver, Object arg1, Object arg2, Object arg3, Object arg4, ClassObject receiverClass, Object lookupResult,
+            abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object arg1, Object arg2, Object arg3, Object arg4, ClassObject receiverClass, Object lookupResult,
                             NativeObject selector);
 
             @Specialization
@@ -462,7 +462,7 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
                             @Cached(inline = false) final CreateMessageNode createMessageNode) {
                 final ClassObject.DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult(4);
                 final Object[] arguments = new Object[]{arg1, arg2, arg3, arg4};
-                return newMessage(node, sender, receiver, arguments, receiverClass, selector, result, image, isCannotInterpretProfile, writeNode, createMessageNode);
+                return newMessage(node, senderFrame, receiver, arguments, receiverClass, selector, result, image, isCannotInterpretProfile, writeNode, createMessageNode);
             }
 
             @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})

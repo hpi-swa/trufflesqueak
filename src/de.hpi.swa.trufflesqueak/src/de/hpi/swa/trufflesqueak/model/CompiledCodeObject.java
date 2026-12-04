@@ -796,7 +796,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         internalHeader = CompiledCodeHeaderUtils.fromSmallIntegerValue(value);
         assert getNumLiterals() == oldNumLiterals;
         if (oldHasPrimitive != hasPrimitive()) {
-            primitiveNodeOrNull = UNINITIALIZED_PRIMITIVE_NODE;
+            invalidatePrimitiveNode();
         }
         invalidateFrameDescriptor();
         invalidateCallTarget();

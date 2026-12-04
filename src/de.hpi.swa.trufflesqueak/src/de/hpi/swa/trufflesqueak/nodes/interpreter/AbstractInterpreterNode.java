@@ -436,7 +436,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
                     CompilerDirectives.transferToInterpreterAndInvalidate();
                     setData(currentPC, insert(Dispatch2Node.create(getContext().aboutToReturnSelector)));
                 }
-                ((Dispatch2Node) getData(currentPC)).execute(frame, getOrCreateContext(frame, currentPC), result, firstMarkedContext);
+                ((Dispatch2Node) getData(currentPC)).execute(frame, FrameAccess.getOrCreateContextWithFrame(frame), result, firstMarkedContext);
             }
         }
         throw cannotReturn(frame, pc, sp, result);

@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
+import java.util.logging.Level;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.ExplodeLoop;

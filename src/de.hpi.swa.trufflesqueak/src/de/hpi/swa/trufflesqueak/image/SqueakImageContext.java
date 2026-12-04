@@ -182,6 +182,8 @@ public final class SqueakImageContext {
     private int methodCacheRandomish;
     @CompilationFinal(dimensions = 1) private final MethodCacheEntry[] methodCache = new MethodCacheEntry[METHOD_CACHE_SIZE];
     private final EconomicMap<NativeObject, CyclicAssumption> absentSelectorAssumptions = EconomicMap.create();
+    /* Methods with a named primitive, which is looked up again after primitive 89. */
+    private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
 
     /* Interpreter state */
     private int primFailCode = 0;
@@ -1170,7 +1172,7 @@ public final class SqueakImageContext {
         int probe = (System.identityHashCode(receiverClass) ^ selectorHash) & METHOD_CACHE_MASK;
 
         for (int i = 0; i < METHOD_CACHE_REPROBES; i++) {
-            final MethodCacheEntry entry = methodCache[probe];
+            final MethodCacheEntry entry = AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[probe], MethodCacheEntry.class);
             if (entry.getClassObject() == receiverClass && entry.getSelector() == selector) {
                 final Object result = entry.getResult();
                 if (result != null) {

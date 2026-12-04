@@ -185,7 +185,8 @@ public final class FrameAccess {
 
     /* Not derived from the arguments length, which includes the parent frame in OSR frames. */
     public static int getNumArguments(final Frame frame) {
-        return frame.getArguments().length - ArgumentIndices.ARGUMENTS_START;
+        final BlockClosureObject closure = getClosure(frame);
+        return closure == null ? getCodeObject(frame).getNumArgs() : closure.getNumArgs() + closure.getNumCopied();
     }
 
     public static Object[] getReceiverAndArguments(final Frame frame) {
