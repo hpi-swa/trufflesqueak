@@ -42,6 +42,9 @@ export PATH="$TS_WORKSPACE/mx:$PATH"
 
 # Clone graal next to trufflesqueak at the version imported by the suite
 mx sforceimport
+
+# Fetch the Smalltalk-side sources (`image` branch); the Squeak tests need them
+git submodule update --init src/image
 ```
 
 ## Build and Run
