@@ -37,6 +37,10 @@ public final class SqueakGuards {
         return minIncluded <= value && value <= maxIncluded;
     }
 
+    public static boolean exceedsInt(final long value) {
+        return value > Integer.MAX_VALUE;
+    }
+
     public static boolean fitsIntoByte(final long value) {
         return Byte.MIN_VALUE <= value && value <= Byte.MAX_VALUE;
     }

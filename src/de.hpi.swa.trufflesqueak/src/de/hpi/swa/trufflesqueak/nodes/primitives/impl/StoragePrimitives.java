@@ -13,7 +13,6 @@ import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
 import com.oracle.truffle.api.dsl.Cached.Shared;
-import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
@@ -23,7 +22,6 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.profiles.InlinedIntValueProfile;
-
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -171,9 +169,21 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @SuppressWarnings("unused")
-        @Fallback
+        @Specialization(guards = "exceedsInt(size)")
+        protected static final Object doInsufficientObjectMemory(final ClassObject receiver, final long size) {
+            throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+        }
+
+        @SuppressWarnings("unused")
+        @Specialization(guards = "isBadArgument(receiver, value)")
         protected static final Object doBadArgument(final Object receiver, final Object value) {
             throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+
+        protected static final boolean isBadArgument(final Object receiver, final Object value) {
+            return !(receiver instanceof ClassObject) || // not a class
+                            !(value instanceof final Long l) || // size not a number
+                            l < 0; // negative size
         }
     }
 
