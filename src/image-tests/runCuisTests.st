@@ -26,6 +26,25 @@ StdIOWriteStream stdout nextPutAll: 'Determining SmallInteger range ...'; newLin
     SmallInteger instVarNamed: 'minVal' put: val.
     SmallInteger instVarNamed: 'maxVal' put: -1 - val ] value.
 
+"Cuis does not load the TruffleSqueak packages, so define a Java class with the class-side #isAOT method of TruffleSqueak-Core."
+StdIOWriteStream stdout nextPutAll: 'Defining Java class>>#isAOT ...'; newLine; flush.
+Object subclass: #Java
+    instanceVariableNames: ''
+    classVariableNames: ''
+    poolDictionaries: ''
+    category: 'TruffleSqueak-Core'.
+Java class compile: 'isAOT
+    ^ self primitiveIsHostLookupAllowed and: [ self primitiveReadMember: (self primitiveLookupHostSymbol: ''com.oracle.truffle.api.TruffleOptions'') member: ''AOT'' ]'.
+Java class compile: 'primitiveIsHostLookupAllowed
+    <primitive: ''primitiveIsHostLookupAllowed'' module: ''PolyglotPlugin''>
+    ^ false'.
+Java class compile: 'primitiveLookupHostSymbol: aSymbol
+    <primitive: ''primitiveLookupHostSymbol'' module: ''PolyglotPlugin''>
+    self error: aSymbol, '' not found'''.
+Java class compile: 'primitiveReadMember: anObject member: aMember
+    <primitive: ''primitiveReadMember'' module: ''PolyglotPlugin''>
+    self error: ''Member '', aMember, '' is not readable'''.
+
 failingTests := OrderedCollection new.
 {
     #SmallIntegerTest -> #(#testMaxVal #testMinVal #testPrintString). "assume SmallIntegers are 31 or 61 bit rather than 64 bit (long)."
@@ -44,6 +63,11 @@ failingTests := OrderedCollection new.
 StdIOWriteStream stdout newLine; nextPutAll: 'Passing TestCases:'; newLine; flush.
 testSuite := TestCase buildSuite.
 testSuite tests removeAllSuchThat: [:ea | failingTests anySatisfy: [:t | ea class == t class and: [ ea selector == t selector ]]].
+"Decompiling and recompiling the classes of all categories is slow: only check Kernel and Compiler on native standalones. JVM standalones run all decompiler tests."
+Java isAOT ifTrue: [
+    testSuite tests removeAllSuchThat: [:ea | ea class == DecompilerTests and: [
+        (ea selector beginsWith: 'testDecompiler') and: [ (ea selector endsWith: 'Classes') and: [
+            (#(#testDecompilerKernelClasses #testDecompilerCompilerClasses) includes: ea selector) not ] ] ] ] ].
 result := testSuite run.
 result printReport.
 
