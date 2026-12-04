@@ -117,7 +117,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 ## Performance Work
 
 - CI and release native standalones are PGO builds (see the instrument and build jobs in `.github/workflows/ci.yml`); a local `mx --env native build` is not. PGO already inlines hot virtual calls, so devirtualization-style gains measured locally can vanish. Compare PGO builds before reporting numbers.
-- The launcher sets `engine.Mode=latency` unless an argument mentions `engine.Mode`. Pass `--engine.Mode=default` for peak-performance runs, as CI does.
+- The launcher sets `engine.Mode=latency` unless an argument mentions `engine.Mode`. Pass `--engine.Mode=default` for peak-performance runs, as CI does. Latency mode disables splitting, and the test jobs run in it, so test-suite time and peak performance are different regimes.
 - Several AWFY benchmarks have bimodal peak times (seen with DeltaBlue, Towers, List, Storage, and Json), also on unchanged builds. Repeat runs, interleave the builds under comparison, and prefer instruction counts over wall time on noisy machines.
 - Machine speed can drift by several percent within hours. Only compare numbers from interleaved A/B runs, and check a micro-benchmark win at the level it is meant for (benchmark or test suite): large micro-benchmark gains have not shown up in the test suites.
 - mx does not track `NATIVE_IMAGE_OPTIONS`. Delete `mxbuild/<platform>/libsmalltalkvm*` to force a new image build after changing it.
