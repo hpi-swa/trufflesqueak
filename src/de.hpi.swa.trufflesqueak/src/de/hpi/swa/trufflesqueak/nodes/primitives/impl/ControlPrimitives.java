@@ -1119,7 +1119,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 188)
     protected abstract static class PrimExecuteMethodArgsArray4Node extends AbstractPrimExecuteMethodNode implements Primitive3WithFallback {
         @Specialization(guards = {"method == cachedMethod", "guard.check(receiver)"}, assumptions = "dispatchNode.getAssumptions()", limit = "EXECUTE_METHOD_CACHE_LIMIT")
-        protected static final Object doCached(final VirtualFrame frame, @SuppressWarnings("unused") final ClassObject compiledMethodClass, final Object receiver, final ArrayObject argArray,
+        protected static final Object doCached(final VirtualFrame frame, @SuppressWarnings("unused") final Object mirror, final Object receiver, final ArrayObject argArray,
                         @SuppressWarnings("unused") final CompiledCodeObject method,
                         @SuppressWarnings("unused") @Cached("method") final CompiledCodeObject cachedMethod,
                         @SuppressWarnings("unused") @Cached("create(receiver)") final LookupClassGuard guard,
@@ -1131,7 +1131,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @Megamorphic
         @Specialization(replaces = "doCached")
-        protected static final Object doExecute(final VirtualFrame frame, @SuppressWarnings("unused") final ClassObject compiledMethodClass, final Object receiver, final ArrayObject argArray,
+        protected static final Object doExecute(final VirtualFrame frame, @SuppressWarnings("unused") final Object mirror, final Object receiver, final ArrayObject argArray,
                         final CompiledCodeObject method,
                         @Bind final Node node,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode arrayNode,
