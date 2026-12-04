@@ -113,6 +113,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - Native Image reports one violation per blocklisted method, not one per call site. After fixing the reported site, audit the other sites reachable from specializations by hand before starting the next build.
 - For changes on hot paths, run a few AWFY benchmarks including Json with the vm-args of the `peak` benchmark job in `.github/workflows/ci.yml` and search the output for `opt failed`. Changes that are semantically equivalent have caused deopt loops that only occur in native builds.
 - Smalltalk-side tests live on the `image` branch (`src/image`). A new test method needs an entry in the class's `methodProperties.json`, and that branch's CI runs on the OpenSmalltalk VM, not on TruffleSqueak.
+- To distinguish native from JVM standalones in Smalltalk code or test scripts, use `Java isAOT`. Cuis images do not contain the TruffleSqueak packages and therefore have no `Java` class.
 
 ## Performance Work
 
