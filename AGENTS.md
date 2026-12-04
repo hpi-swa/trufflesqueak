@@ -98,12 +98,9 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - Relative file paths in a script resolve against the image's directory, not the shell's working directory.
 - Before a script compiles methods, run `Utilities authorName: 'X'; setAuthorInitials: 'X'`. Otherwise the image waits for a UI prompt.
 - An uncaught error opens a debugger and the run idles forever. Look for `SqueakDebug.log` in the image's directory, or pass `--watchdog-timeout=<minutes>` to get a dump of the Smalltalk processes.
-- Without an image argument, the launcher uses the alphabetically last `.image` in the standalone's `resources/` directory. After `--download-image trufflesqueak-test` that is the test image, which has no AWFY classes; pass `--download-image trufflesqueak` or an image path to select the standard image.
-- `mx --env jvm build` recreates the standalone's `resources/` directory, so downloaded images are lost. Keep copies outside `mxbuild/`, together with their `.changes` and `.sources` files.
 - `runSqueakTests.st` saves the image while it runs. Start every run of the Squeak suite from a freshly downloaded image: delete everything in the standalone's `resources/` directory except `README.md` first.
 - `AWFYHarness run:` quits the VM when it is done.
-- The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`. Where Xvfb is not available, `SDL_VIDEODRIVER=offscreen` has worked for the Squeak suite.
-- Cuis writes to `UserChanges/` in the working directory. Do not start several Cuis runs from the same directory: they interfere with each other and can loop forever.
+- The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`.
 
 ## Before Opening a Pull Request
 
@@ -117,7 +114,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 ## Task-Specific Guides
 
 - Read `docs/performance.md` before measuring performance or changing code on a hot path. It covers how local builds differ from CI builds, how to measure, profiling and compiler tools, and design constraints.
-- Read `docs/debugging.md` when a run crashes, hangs, or answers wrong results, and before changing code that deals with `become`, forwarding pointers, or `Unsafe` access. It lists runtime invariants and known crash signatures.
+- Read `docs/debugging.md` when a run crashes, hangs, or answers wrong results, and before changing code that deals with `become`, forwarding pointers, or `Unsafe` access. It lists runtime invariants, known crash signatures, and further pitfalls of headless runs.
 
 ## Codebase Map
 
