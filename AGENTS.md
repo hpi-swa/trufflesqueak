@@ -60,7 +60,11 @@ mx --env jvm paths --output "TRUFFLESQUEAK_JVM_STANDALONE"
 mx --env native build --build-log important
 mx --env native paths --output "TRUFFLESQUEAK_NATIVE_STANDALONE"
 
-# Launch TruffleSqueak from the standalone's bin/ directory
+# Launch TruffleSqueak from the standalone's bin/ directory.
+# `--code` (or `-c`) is a launcher flag and implies `--headless`.
+trufflesqueak --code "<smalltalk code>"
+
+# Everything after `--` is passed to the image; `--evaluate` is an image argument.
 trufflesqueak --headless --quiet -- --evaluate "<smalltalk code>"
 
 # Run 10 iterations of the Towers benchmark from AWFY
