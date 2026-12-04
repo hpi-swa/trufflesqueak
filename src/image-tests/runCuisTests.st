@@ -63,7 +63,7 @@ failingTests := OrderedCollection new.
 StdIOWriteStream stdout newLine; nextPutAll: 'Passing TestCases:'; newLine; flush.
 testSuite := TestCase buildSuite.
 testSuite tests removeAllSuchThat: [:ea | failingTests anySatisfy: [:t | ea class == t class and: [ ea selector == t selector ]]].
-"Decompiling and recompiling the classes of all categories is slow on native standalones: only check Kernel and Compiler there. JVM standalones run all decompiler tests."
+"Decompiling and recompiling the classes of all categories is slow: only check Kernel and Compiler on native standalones. JVM standalones run all decompiler tests."
 Java isAOT ifTrue: [
     testSuite tests removeAllSuchThat: [:ea | ea class == DecompilerTests and: [
         (ea selector beginsWith: 'testDecompiler') and: [ (ea selector endsWith: 'Classes') and: [
