@@ -102,6 +102,15 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - `AWFYHarness run:` quits the VM when it is done.
 - The Squeak and Cuis test suites expect a display. Mirror CI with `Xvfb :99 -screen 0 1024x768x24 &` and `DISPLAY=:99`.
 
+## Before Opening a Pull Request
+
+- Put a fix and its test in the same commit. `runPrimitive(primCode, rcvr, args...)` in `AbstractSqueakTestCase` is the quickest way to test a numbered primitive.
+- Run the style checks and the JUnit tests from Build and Run.
+- Check new or changed node and primitive code with a native build. Only Native Image reports "Blocklisted methods are reachable for runtime compilation", which means a specialization reaches JDK code (e.g. `String` or collection methods) without `@TruffleBoundary`.
+- Native Image reports one violation per blocklisted method, not one per call site. After fixing the reported site, audit the other sites reachable from specializations by hand before starting the next build.
+- For changes on hot paths, run a few AWFY benchmarks including Json with the vm-args of the `peak` benchmark job in `.github/workflows/ci.yml` and search the output for `opt failed`. Changes that are semantically equivalent have caused deopt loops that only occur in native builds.
+- Smalltalk-side tests live on the `image` branch (`src/image`). A new test method needs an entry in the class's `methodProperties.json`, and that branch's CI runs on the OpenSmalltalk VM, not on TruffleSqueak.
+
 ## Codebase Map
 
 - `mx.trufflesqueak/suite.py`: suite metadata, external dependencies, project list, and distributions.
