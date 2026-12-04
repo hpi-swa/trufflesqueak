@@ -40,9 +40,8 @@ export TS_WORKSPACE="$(cd .. && pwd)"
 git clone https://github.com/graalvm/mx.git "$TS_WORKSPACE/mx"
 export PATH="$TS_WORKSPACE/mx:$PATH"
 
-# Clone graal next to trufflesqueak and apply the checked-in patch
+# Clone graal next to trufflesqueak at the version imported by the suite
 mx sforceimport
-(cd "$TS_WORKSPACE/graal" && git apply "$TS_WORKSPACE/trufflesqueak/mx.trufflesqueak/graalvm-<graalvm-version>.patch")
 ```
 
 ## Build and Run
