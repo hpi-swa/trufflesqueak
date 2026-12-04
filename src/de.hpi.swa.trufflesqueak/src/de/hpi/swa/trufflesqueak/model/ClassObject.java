@@ -283,10 +283,11 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
 
     public boolean isCompiledMethodClass() {
         CompilerAsserts.neverPartOfCompilation();
-        return this == image.compiledMethodClass;
+        /* Includes subclasses of CompiledMethod (e.g., FFICompiledMethod in Pharo). */
+        return includesBehavior(image.compiledMethodClass);
     }
 
-    private boolean includesBehavior(final ClassObject squeakClass) {
+    public boolean includesBehavior(final ClassObject squeakClass) {
         ClassObject current = this;
         while (current != null) {
             if (current == squeakClass) {

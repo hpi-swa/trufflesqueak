@@ -289,7 +289,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         protected final CompiledCodeObject newMethod(final ClassObject receiver, final long bytecodeCount, final long header) {
             final SqueakImageContext image = getContext();
             assert receiver.getBasicInstanceSize() == 0;
-            assert receiver.getSuperclassOrNull() == image.compiledMethodClass.getSuperclassOrNull() : "Receiver must be subclass of CompiledCode";
+            assert receiver.includesBehavior(image.compiledMethodClass.getSuperclassOrNull()) : "Receiver must be subclass of CompiledCode";
             try {
                 final CompiledCodeObject newMethod = CompiledCodeObject.newOfSize((int) bytecodeCount, receiver);
                 newMethod.initializeHeader(header);
