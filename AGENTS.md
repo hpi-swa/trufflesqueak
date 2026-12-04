@@ -66,6 +66,12 @@ trufflesqueak --headless --quiet -- --evaluate "<smalltalk code>"
 # Run 10 iterations of the Towers benchmark from AWFY
 trufflesqueak --headless --quiet -- --evaluate "AWFYHarness run: #('Towers' 10 1500)"
 
+# Run JUnit tests. Build the test distributions first: without them,
+# `mx unittest` runs zero tests and still succeeds.
+mx build --dependencies TRUFFLESQUEAK_TEST,TRUFFLESQUEAK_TCK
+mx unittest --suite trufflesqueak
+mx unittest <TestClass>#<testMethod>  # accepts only one Class#method
+
 # Run TruffleSqueak tests
 trufflesqueak --vm.ea --download-image trufflesqueak-test -- src/image-tests/runSqueakTests.st
 
