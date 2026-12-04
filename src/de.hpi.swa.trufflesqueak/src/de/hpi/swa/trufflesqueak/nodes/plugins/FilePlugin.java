@@ -119,7 +119,9 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     @TruffleBoundary(transferToInterpreterOnException = false)
-    private static SeekableByteChannel createChannelOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
+    private static SeekableByteChannel createChannelOrPrimFail(final SqueakImageContext image, final TruffleFile file, final boolean writableFlag) {
+        /* Relative paths have no parent, resolve them against the working directory first. */
+        final TruffleFile truffleFile = file.getAbsoluteFile();
         final TruffleFile parent = truffleFile.getParent();
         if (parent == null || !parent.exists() || !writableFlag && !truffleFile.exists()) {
             throw PrimitiveFailed.GENERIC_ERROR;
