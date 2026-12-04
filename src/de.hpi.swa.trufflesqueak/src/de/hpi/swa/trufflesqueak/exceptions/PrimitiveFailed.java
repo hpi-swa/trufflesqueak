@@ -22,9 +22,25 @@ public final class PrimitiveFailed extends ControlFlowException {
     public static final PrimitiveFailed INSUFFICIENT_OBJECT_MEMORY = new PrimitiveFailed(ERROR_TABLE.INSUFFICIENT_OBJECT_MEMORY.ordinal());
 
     private final int primFailCode;
+    private final long osErrorCode;
 
     private PrimitiveFailed(final int primFailCode) {
+        this(primFailCode, 0);
+    }
+
+    private PrimitiveFailed(final int primFailCode, final long osErrorCode) {
         this.primFailCode = primFailCode;
+        this.osErrorCode = osErrorCode;
+    }
+
+    /** Fail with an operating system error (see InterpreterPrimitives>>primitiveFailForOSError:). */
+    public static PrimitiveFailed forOSError(final long osErrorCode) {
+        CompilerDirectives.transferToInterpreter();
+        throw new PrimitiveFailed(ERROR_TABLE.OPERATING_SYSTEM_ERROR.ordinal(), osErrorCode);
+    }
+
+    public long getOSErrorCode() {
+        return osErrorCode;
     }
 
     public int getPrimFailCode() {

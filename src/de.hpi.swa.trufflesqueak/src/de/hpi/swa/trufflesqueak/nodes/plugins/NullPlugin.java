@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
+import java.nio.charset.StandardCharsets;
 import java.time.ZonedDateTime;
 import java.util.List;
 
@@ -18,9 +19,13 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.shared.SqueakLanguageConfig;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
@@ -28,6 +33,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectWrit
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
@@ -119,5 +125,52 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
     @Override
     public List<? extends NodeFactory<? extends AbstractPrimitiveNode>> getFactories() {
         return NullPluginFactory.getFactories();
+    }
+
+    /*
+     * Primitives of the Pharo VM.
+     */
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveGetCurrentWorkingDirectory")
+    protected abstract static class PrimGetCurrentWorkingDirectoryNode extends AbstractPrimitiveNode implements Primitive1 {
+        @Specialization
+        @TruffleBoundary
+        protected static final NativeObject doGet(@SuppressWarnings("unused") final Object receiver, @SuppressWarnings("unused") final Object buffer,
+                        @Bind final SqueakImageContext image) {
+            return image.asByteString(image.env.getCurrentWorkingDirectory().getPath().getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveGetenv")
+    protected abstract static class PrimGetenvNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization(guards = "name.isByteType()")
+        @TruffleBoundary
+        protected static final Object doGet(@SuppressWarnings("unused") final Object receiver, final NativeObject name,
+                        @Bind final SqueakImageContext image) {
+            final String value = image.env.getEnvironment().get(new String(name.getByteStorage(), StandardCharsets.UTF_8));
+            return value == null ? NilObject.SINGLETON : image.asByteString(value.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = {"primitiveInterpreterSourceVersion", "primitivePlatformSourceVersion"})
+    protected abstract static class PrimSourceVersionNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        @TruffleBoundary
+        protected static final NativeObject doGet(@SuppressWarnings("unused") final Object receiver,
+                        @Bind final SqueakImageContext image) {
+            return image.asByteString(SqueakLanguageConfig.IMPLEMENTATION_NAME + " " + SqueakLanguageConfig.VERSION);
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveImageFormatVersion")
+    protected abstract static class PrimImageFormatVersionNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected final long doGet(@SuppressWarnings("unused") final Object receiver) {
+            return getContext().imageFormat;
+        }
     }
 }

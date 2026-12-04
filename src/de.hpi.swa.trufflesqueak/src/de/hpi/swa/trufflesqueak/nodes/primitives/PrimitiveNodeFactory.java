@@ -26,6 +26,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.BitBltPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.CroquetPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.DSAPrims;
 import de.hpi.swa.trufflesqueak.nodes.plugins.DropPlugin;
+import de.hpi.swa.trufflesqueak.nodes.plugins.FileAttributesPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FilePlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.Float64ArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FloatArrayPlugin;
@@ -69,7 +70,7 @@ public final class PrimitiveNodeFactory {
     private static final int NAMED_PRIMITIVE_MODULE_NAME_INDEX = 0;
     private static final int NAMED_PRIMITIVE_FUNCTION_NAME_INDEX = 1;
     private static final int NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX = 3;
-    private static final int MAX_PRIMITIVE_INDEX = 578;
+    private static final int MAX_PRIMITIVE_INDEX = 659;
     private static final String NULL_MODULE_NAME = NullPlugin.class.getSimpleName();
 
     private static final EconomicMap<Integer, EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>>> PRIMITIVE_TABLE = EconomicMap.create(MAX_PRIMITIVE_INDEX);
@@ -94,6 +95,7 @@ public final class PrimitiveNodeFactory {
                         new CroquetPlugin(),
                         new DropPlugin(),
                         new DSAPrims(),
+                        new FileAttributesPlugin(),
                         new FilePlugin(),
                         new FloatArrayPlugin(),
                         new Float64ArrayPlugin(),
@@ -190,7 +192,8 @@ public final class PrimitiveNodeFactory {
         if (values.length > NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX && values[NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX] instanceof final Long index && index < 0) {
             return null;
         }
-        final String moduleName = values[NAMED_PRIMITIVE_MODULE_NAME_INDEX] instanceof final NativeObject m ? m.asStringUnsafe() : NULL_MODULE_NAME;
+        /* Primitives of the VM itself have no module name or an empty one. */
+        final String moduleName = values[NAMED_PRIMITIVE_MODULE_NAME_INDEX] instanceof final NativeObject m && m.getByteLength() > 0 ? m.asStringUnsafe() : NULL_MODULE_NAME;
         final String functionName = ((NativeObject) values[NAMED_PRIMITIVE_FUNCTION_NAME_INDEX]).asStringUnsafe();
 
         /* Check for plugin primitive. */

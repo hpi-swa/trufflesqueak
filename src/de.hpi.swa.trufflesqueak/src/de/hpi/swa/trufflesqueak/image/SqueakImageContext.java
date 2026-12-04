@@ -180,6 +180,7 @@ public final class SqueakImageContext {
 
     /* Interpreter state */
     private int primFailCode = 0;
+    private long primFailOSErrorCode = 0;
 
     /* System Information */
     public final SqueakImageFlags flags = new SqueakImageFlags();
@@ -1077,6 +1078,11 @@ public final class SqueakImageContext {
 
     public void setPrimFailCode(final PrimitiveFailed primitiveFailed) {
         primFailCode = primitiveFailed.getPrimFailCode();
+        primFailOSErrorCode = primitiveFailed.getOSErrorCode();
+    }
+
+    public long getPrimFailOSErrorCode() {
+        return primFailOSErrorCode;
     }
 
     @TruffleBoundary

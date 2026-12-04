@@ -39,6 +39,8 @@ import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
+import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ERROR_TABLE;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
@@ -540,10 +542,23 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         final int primFailCode = image.getPrimFailCode();
         final ArrayObject errorTable = image.primitiveErrorTable;
         if (primFailCode < errorTable.getObjectLength()) {
-            return errorTable.getObject(primFailCode);
+            final Object errorObject = errorTable.getObject(primFailCode);
+            if ((primFailCode == ERROR_TABLE.OPERATING_SYSTEM_ERROR.ordinal() || primFailCode == ERROR_TABLE.FFI_EXCEPTION.ordinal()) && errorObject instanceof final PointersObject prototype &&
+                            prototype.size() >= 2) {
+                /* Answer a clone of the error object with its second slot set to the error code (see StackInterpreter>>getErrorObjectFromPrimFailCode). */
+                return cloneOSErrorObject(prototype, image.getPrimFailOSErrorCode());
+            }
+            return errorObject;
         } else {
             return (long) primFailCode;
         }
+    }
+
+    @TruffleBoundary
+    private static PointersObject cloneOSErrorObject(final PointersObject prototype, final long osErrorCode) {
+        final PointersObject errorObject = new PointersObject(prototype);
+        errorObject.instVarAtPut0Slow(1, osErrorCode);
+        return errorObject;
     }
 
     protected final SqueakException sendMustBeBooleanInInterpreter(final VirtualFrame frame, final int pc, final int sp, final Object stackValue) {

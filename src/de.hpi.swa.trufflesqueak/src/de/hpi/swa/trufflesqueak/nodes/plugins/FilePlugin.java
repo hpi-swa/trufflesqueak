@@ -615,6 +615,20 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveFileDescriptorType")
+    protected abstract static class PrimFileDescriptorTypeNode extends AbstractFilePluginPrimitiveNode implements Primitive1WithFallback {
+        private static final long TYPE_TERMINAL = 1;
+        private static final long TYPE_PIPE = 2;
+
+        /** Answers whether a standard stream is connected to a terminal (1), or to a pipe or file (2). */
+        @Specialization(guards = {"0 <= fd", "fd <= 2"})
+        @TruffleBoundary
+        protected static final long doType(@SuppressWarnings("unused") final Object receiver, @SuppressWarnings("unused") final long fd) {
+            return System.console() != null && System.console().isTerminal() ? TYPE_TERMINAL : TYPE_PIPE;
+        }
+    }
+
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFileStdioHandles")
     protected abstract static class PrimFileStdioHandlesNode extends AbstractFilePluginPrimitiveNode implements Primitive0 {
         @Specialization
