@@ -51,6 +51,7 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
@@ -892,6 +893,23 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 160)
     protected abstract static class PrimAdoptInstanceNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+
+        /**
+         * Floats are not represented as words objects, so that a float that adopts a words class
+         * must be replaced with a words object (e.g., to detect the endianness in Pharo).
+         */
+        @Specialization(guards = {"!argument.isReadOnly()", "receiver.isWords()", "receiver.getBasicInstanceSize() == 0"})
+        @TruffleBoundary
+        protected static final ClassObject doPrimAdoptFloat(final ClassObject receiver, final FloatObject argument,
+                        @Bind final SqueakImageContext image) {
+            /* Words are in memory order, the least significant word comes first on little-endian platforms. */
+            final boolean isLittleEndian = java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN;
+            final int high = (int) argument.getHigh();
+            final int low = (int) argument.getLow();
+            final NativeObject words = NativeObject.newNativeInts(receiver, isLittleEndian ? new int[]{low, high} : new int[]{high, low});
+            image.objectGraphUtils.pointersBecomeOneWay(new Object[]{argument}, new Object[]{words}, true);
+            return receiver;
+        }
 
         @Specialization(guards = "!argument.isReadOnly()")
         protected static final ClassObject doPrimAdoptInstance(final ClassObject receiver, final AbstractSqueakObjectWithClassAndHash argument,
