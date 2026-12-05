@@ -7,7 +7,6 @@
 package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 
 import java.lang.management.ManagementFactory;
-import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
 import java.util.List;
 import java.util.logging.Level;
@@ -815,11 +814,20 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                 forceFullGC();
             }
 
-            final boolean hasPendingFinalizations = LogUtils.GC_IS_LOGGABLE_FINE ? hasPendingFinalizationsWithLogging(image) : hasPendingFinalizations(image);
-            final boolean hasPendingEphemerons = image.containsEphemerons && image.objectGraphUtils.checkEphemerons();
-            if (hasPendingFinalizations || hasPendingEphemerons) {
-                image.interrupt.setPendingFinalizations();
+            if (LogUtils.GC_IS_LOGGABLE_FINE) {
+                logAndDrainWeakPointersQueue(image);
+            } else {
+                image.interrupt.drainWeakPointersQueue();
             }
+            if (image.containsEphemerons) {
+                image.objectGraphUtils.checkEphemerons();
+            }
+            /*
+             * Always let the image finalize after a GC it asked for: the collector has cleared the
+             * weak references by now, but it enqueues them asynchronously, so the queue cannot tell
+             * whether there is something to finalize.
+             */
+            image.interrupt.setPendingFinalizations();
             return MiscUtils.runtimeFreeMemory();
         }
 
@@ -836,21 +844,13 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @TruffleBoundary
-        private static boolean hasPendingFinalizations(final SqueakImageContext image) {
-            return image.weakPointersQueue.poll() != null;
-        }
-
-        @TruffleBoundary
-        private static boolean hasPendingFinalizationsWithLogging(final SqueakImageContext image) {
+        private static void logAndDrainWeakPointersQueue(final SqueakImageContext image) {
             final ReferenceQueue<AbstractSqueakObject> queue = image.weakPointersQueue;
-            Reference<?> element = queue.poll();
             int count = 0;
-            while (element != null) {
+            while (queue.poll() != null) {
                 count++;
-                element = queue.poll();
             }
             LogUtils.GC.log(Level.FINE, "Number of garbage collected WeakPointersObjects: {0}", count);
-            return count > 0;
         }
     }
 
