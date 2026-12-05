@@ -5,7 +5,7 @@ layoutStatistics
 		collect: [ :ea | ea vmObject ]) select: [ :ea | ea hasLayout ] )
 		collect: [ :ea | ea getLayout getLocations ].
 	allLocationsSizes := allLocations collect: [ :ea | ea size ].
-	allLocationsTypes := #(0 0 0 0 0 0 0 0 0).
+	allLocationsTypes := Array new: 9 withAll: 0.
 	allLocations do: [ :ea |
 		ea asCollection do: [ :slot |
 			slot isUninitialized ifTrue: [ allLocationsTypes at: 1 put: (allLocationsTypes at: 1) + 1 ].
