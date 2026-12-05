@@ -42,6 +42,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSize
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectBecomeNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectInstSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
@@ -235,10 +236,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 73)
     /* Context>>#object:instVarAt: */
     protected abstract static class PrimInstVarAt3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = "inBounds1(index, sizeNode.execute(node, target))", limit = "1")
+        @Specialization(guards = "inBounds1(index, instSizeNode.execute(node, target))", limit = "1")
         protected static final Object doAt(@SuppressWarnings("unused") final Object receiver, final AbstractSqueakObject target, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
+                        @SuppressWarnings("unused") @Cached final SqueakObjectInstSizeNode instSizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
             return at0Node.execute(node, target, index - 1);
         }
@@ -261,10 +262,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 74)
     /* Context>>#object:instVarAt:put: */
     protected abstract static class PrimInstVarAtPut4Node extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = "inBounds1(index, sizeNode.execute(node, target))", limit = "1")
+        @Specialization(guards = "inBounds1(index, instSizeNode.execute(node, target))", limit = "1")
         protected static final Object doAtPut(@SuppressWarnings("unused") final Object receiver, final AbstractSqueakObject target, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
+                        @SuppressWarnings("unused") @Cached final SqueakObjectInstSizeNode instSizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
             atPut0Node.executeWithWriteBarrier(node, target, index - 1, value);
             return value;
