@@ -261,4 +261,18 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         }
         assertArrayEquals(Files.readAllBytes(expectedFile), Files.readAllBytes(actualFile));
     }
+
+    /** As documented in the image, renaming fails if a file with the new name exists. */
+    @Test
+    public void testRename() throws IOException {
+        final Path oldFile = Files.writeString(directory.resolve("old.txt"), "old");
+        final Path existingFile = Files.writeString(directory.resolve("existing.txt"), "existing");
+        assertTrueWithStream("(FileDirectory default primRename: " + path("old.txt") + " to: " + path("existing.txt") + ") isNil");
+        assertTrueWithStream("(FileDirectory default primRename: " + path("missing.txt") + " to: " + path("new.txt") + ") isNil");
+        assertEquals("old", Files.readString(oldFile));
+        assertEquals("existing", Files.readString(existingFile));
+        assertTrueWithStream("(FileDirectory default primRename: " + path("old.txt") + " to: " + path("new.txt") + ") notNil");
+        assertFalse(Files.exists(oldFile));
+        assertEquals("old", Files.readString(directory.resolve("new.txt")));
+    }
 }

@@ -671,7 +671,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
                         @Bind final SqueakImageContext image) {
             try {
                 asPublicTruffleFile(image, oldName).move(asPublicTruffleFile(image, newName));
-            } catch (final IOException e) {
+            } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to move file", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
