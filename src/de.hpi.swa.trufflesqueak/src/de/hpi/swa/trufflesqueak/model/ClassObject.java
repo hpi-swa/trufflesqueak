@@ -479,7 +479,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      */
 
     @TruffleBoundary
-    public Object lookupInMethodDictSlow(final NativeObject selector) {
+    public Object lookupInMethodDictSlow(final AbstractSqueakObjectWithClassAndHash selector) {
         final int selectorHash = selector.getSqueakHashInt();
         ClassObject lookupClass = this;
         while (lookupClass != null) {
@@ -500,12 +500,12 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             }
             lookupClass = lookupClass.getResolvedSuperclass();
         }
-        assert !selector.isDoesNotUnderstand(image) : "Could not find does not understand method";
+        assert selector != image.doesNotUnderstand : "Could not find does not understand method";
         return null; /* Signals a doesNotUnderstand. */
     }
 
     /** See Interpreter#lookupMethodInDictionary:. */
-    private static Object lookupMethodInDictionary(final VariablePointersObject methodDictionary, final NativeObject messageSelector, final int messageSelectorHash) {
+    private static Object lookupMethodInDictionary(final VariablePointersObject methodDictionary, final AbstractSqueakObjectWithClassAndHash messageSelector, final int messageSelectorHash) {
         final Object[] methodDictSelectors = methodDictionary.getVariablePart();
         /* MethodDictionary always has a power-of-two size */
         assert methodDictSelectors.length > 0 && (methodDictSelectors.length & (methodDictSelectors.length - 1)) == 0;
@@ -540,7 +540,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      * @throws SqueakException if the fallback method cannot be found (fatal VM error).
      */
     @TruffleBoundary
-    public CompiledCodeObject resolveDispatchFailure(final NativeObject originalSelector) {
+    public CompiledCodeObject resolveDispatchFailure(final AbstractSqueakObjectWithClassAndHash originalSelector) {
         CompilerAsserts.neverPartOfCompilation();
         // Walk superclass chain to determine if #cannotInterpret:.
         ClassObject current = this;
@@ -580,8 +580,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     /**
-     * A strict convenience wrapper around {@link #lookupInMethodDictSlow(NativeObject)} that only
-     * returns compiled methods.
+     * A strict convenience wrapper around {@link #lookupInMethodDictSlow} that only returns
+     * compiled methods.
      * <p>
      * This acts as a safe filter. It returns {@code null} if the underlying lookup results in a
      * structural failure (such as #doesNotUnderstand: or #cannotInterpret:) OR if the lookup
@@ -590,7 +590,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      * @param selector The message selector to look up.
      * @return The compiled method, or {@code null} if not found or not a method.
      */
-    public CompiledCodeObject lookupMethodInMethodDictSlow(final NativeObject selector) {
+    public CompiledCodeObject lookupMethodInMethodDictSlow(final AbstractSqueakObjectWithClassAndHash selector) {
         final Object result = lookupInMethodDictSlow(selector);
         if (result instanceof CompiledCodeObject compiledCode) {
             return compiledCode;
@@ -598,7 +598,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return null;
     }
 
-    public void flushCachesForSelector(final NativeObject selector) {
+    public void flushCachesForSelector(final AbstractSqueakObjectWithClassAndHash selector) {
         final VariablePointersObject methodDictionary = getResolvedMethodDict();
         if (methodDictionary == null) {
             return;

@@ -9,13 +9,14 @@ package de.hpi.swa.trufflesqueak.util;
 import com.oracle.truffle.api.CompilerAsserts;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 public final class MethodCacheEntry {
     private ClassObject classObject;
-    private NativeObject selector;
+    private AbstractSqueakObjectWithClassAndHash selector;
     private Object result;
     private CompiledCodeObject fallbackMethod;
 
@@ -54,7 +55,7 @@ public final class MethodCacheEntry {
         fallbackMethod = null;
     }
 
-    public MethodCacheEntry reuseFor(final ClassObject lookupClass, final NativeObject lookupSelector) {
+    public MethodCacheEntry reuseFor(final ClassObject lookupClass, final AbstractSqueakObjectWithClassAndHash lookupSelector) {
         classObject = lookupClass;
         selector = lookupSelector;
         result = null;

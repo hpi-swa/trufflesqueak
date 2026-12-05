@@ -571,7 +571,7 @@ public final class FrameAccess {
         return newWith(senderFrame, null, receiver, message);
     }
 
-    public static Object[] newOAMWith(final VirtualFrame senderFrame, final Object object, final NativeObject selector, final ArrayObject arguments, final Object receiver) {
+    public static Object[] newOAMWith(final VirtualFrame senderFrame, final Object object, final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject arguments, final Object receiver) {
         return newWith(senderFrame, null, object, selector, arguments, receiver);
     }
 

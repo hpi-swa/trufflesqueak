@@ -727,7 +727,7 @@ public final class SqueakImageContext {
         }
     }
 
-    private void flushCachesForSelectorInClassTable(final NativeObject selector) {
+    private void flushCachesForSelectorInClassTable(final AbstractSqueakObjectWithClassAndHash selector) {
         for (final Object classTablePageOrNil : hiddenRoots.getObjectStorage()) {
             if (classTablePageOrNil instanceof final ArrayObject page) {
                 if (page.isObjectType()) {
@@ -753,7 +753,7 @@ public final class SqueakImageContext {
         }
     }
 
-    public void flushCachesForSelector(final NativeObject selector) {
+    public void flushCachesForSelector(final AbstractSqueakObjectWithClassAndHash selector) {
         flushCachesForSelectorInClassTable(selector);
         flushMethodCacheForSelector(selector);
     }
@@ -1150,7 +1150,7 @@ public final class SqueakImageContext {
      * entries will not keep dislodging each other.
      */
     @ExplodeLoop
-    public MethodCacheEntry findMethodCacheEntry(final ClassObject classObject, final NativeObject selector) {
+    public MethodCacheEntry findMethodCacheEntry(final ClassObject classObject, final AbstractSqueakObjectWithClassAndHash selector) {
         methodCacheRandomish = methodCacheRandomish + 1 & 3;
         final int selectorHash = System.identityHashCode(selector);
         int firstProbe = (System.identityHashCode(classObject) ^ selectorHash) & METHOD_CACHE_MASK;
@@ -1171,7 +1171,7 @@ public final class SqueakImageContext {
         return AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[firstProbe], MethodCacheEntry.class).reuseFor(classObject, selector);
     }
 
-    public Object lookup(final ClassObject receiverClass, final NativeObject selector) {
+    public Object lookup(final ClassObject receiverClass, final AbstractSqueakObjectWithClassAndHash selector) {
         final MethodCacheEntry cachedEntry = findMethodCacheEntry(receiverClass, selector);
         if (cachedEntry.getResult() == null) {
             cachedEntry.setResult(receiverClass.lookupInMethodDictSlow(selector));
@@ -1212,7 +1212,7 @@ public final class SqueakImageContext {
     }
 
     /* Clear cache entries for selector (prim 119). */
-    private void flushMethodCacheForSelector(final NativeObject selector) {
+    private void flushMethodCacheForSelector(final AbstractSqueakObjectWithClassAndHash selector) {
         if (selector == doesNotUnderstand || selector == cannotInterpretSelector) {
             flushMethodCache();
             return;
@@ -1419,7 +1419,7 @@ public final class SqueakImageContext {
         return ArrayObject.createWithStorage(arrayClass, ArrayUtils.EMPTY_ARRAY);
     }
 
-    public PointersObject newMessage(final AbstractPointersObjectWriteNode writeNode, final NativeObject selector, final ClassObject lookupClass, final Object[] arguments) {
+    public PointersObject newMessage(final AbstractPointersObjectWriteNode writeNode, final AbstractSqueakObjectWithClassAndHash selector, final ClassObject lookupClass, final Object[] arguments) {
         final PointersObject message = new PointersObject(messageClass);
         writeNode.execute(message, MESSAGE.SELECTOR, selector);
         writeNode.execute(message, MESSAGE.ARGUMENTS, asArrayOfObjects(arguments));
