@@ -40,22 +40,38 @@ public final class ExecuteTopLevelContextNode extends RootNode {
 
     private final SqueakImageContext image;
     private final boolean isImageResuming;
+    /**
+     * Whether the initial context is the sender of code that was called from native code (a
+     * callback) and that has caused a process switch.
+     */
+    private final boolean isSwitchedCallback;
     private ContextObject initialContext;
 
     @Child private IndirectCallNode callNode = IndirectCallNode.create();
     @Child private GetNextActiveContextNode getNextActiveContextNode = GetNextActiveContextNode.create();
     @Child private CreateCannotReturnContextNode createCannotReturnContextNode;
 
-    private ExecuteTopLevelContextNode(final SqueakImageContext image, final SqueakLanguage language, final ContextObject context, final boolean isImageResuming) {
+    private ExecuteTopLevelContextNode(final SqueakImageContext image, final SqueakLanguage language, final ContextObject context, final boolean isImageResuming,
+                    final boolean isSwitchedCallback) {
         super(language, TOP_LEVEL_FRAME_DESCRIPTOR);
         this.image = image;
         initialContext = context;
         this.isImageResuming = isImageResuming;
+        this.isSwitchedCallback = isSwitchedCallback;
         createCannotReturnContextNode = new CreateCannotReturnContextNode(image);
     }
 
     public static ExecuteTopLevelContextNode create(final SqueakImageContext image, final SqueakLanguage language, final ContextObject context, final boolean isImageResuming) {
-        return new ExecuteTopLevelContextNode(image, language, context, isImageResuming);
+        return new ExecuteTopLevelContextNode(image, language, context, isImageResuming, false);
+    }
+
+    /**
+     * Continues the execution of the image after code that was called from native code (a
+     * callback) has caused a process switch. Other processes run until the code returns to the
+     * given sender, the result of the node is the returned value.
+     */
+    public static ExecuteTopLevelContextNode createForSwitchedCallback(final SqueakImageContext image, final SqueakLanguage language, final ContextObject context) {
+        return new ExecuteTopLevelContextNode(image, language, context, false, true);
     }
 
     @Override
@@ -78,7 +94,9 @@ public final class ExecuteTopLevelContextNode extends RootNode {
 
     private void executeLoop() {
         ContextObject activeContext = initialContext;
-        if (isImageResuming) {
+        if (isSwitchedCallback) {
+            activeContext = getNextActiveContextNode.execute();
+        } else if (isImageResuming) {
             /*
              * Free initialContext if resuming an image. Headless code execution requests can be
              * cached by Truffle. Therefore, they must keep their initialContext, so that they can
@@ -129,6 +147,10 @@ public final class ExecuteTopLevelContextNode extends RootNode {
 
     @TruffleBoundary
     private ContextObject returnTo(final ContextObject returningContext, final Object sender, final Object returnValue) {
+        if (isSwitchedCallback && sender == initialContext) {
+            /* The callback returns to the native code that called it. */
+            throw new TopLevelReturn(returnValue);
+        }
         /* Normal returns end up here. */
         if ((sender instanceof final ContextObject senderContext) && !senderContext.isDead()) {
             senderContext.push(returnValue);

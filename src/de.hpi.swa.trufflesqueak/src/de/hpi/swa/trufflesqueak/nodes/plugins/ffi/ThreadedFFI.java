@@ -28,8 +28,13 @@ import java.util.TreeMap;
 import java.util.WeakHashMap;
 import java.util.logging.Level;
 
+import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.IndirectCallNode;
+
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.interop.LookupMethodByStringNode;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
@@ -37,11 +42,17 @@ import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.nodes.ExecuteTopLevelContextNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.TryPrimitiveNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
+import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.OS;
 
@@ -55,11 +66,12 @@ import de.hpi.swa.trufflesqueak.util.OS;
  * </p>
  *
  * <p>
- * Objects on the Java heap cannot be passed to native code by address. The address of a pinned
- * object (see primitiveGetAddressOfOOP) is therefore an identifier in a range of addresses that
- * are never valid native addresses. Reads and writes through such addresses are redirected to the
- * object. When such an address is passed to a native function, the contents of the object are
- * copied to native memory for the duration of the call and copied back afterwards.
+ * Objects on the Java heap cannot be passed to native code by address. An object that is pinned or
+ * passed to a function therefore gets a copy in native memory, which lives as long as the object.
+ * The address of a pinned object (see primitiveGetAddressOfOOP) is the address of this copy. The
+ * contents of the object are copied to its native copy before a call that it is passed to and
+ * copied back afterwards. Outside of such calls, reads and writes of the image through the address
+ * are redirected to the object.
  * </p>
  */
 @SuppressWarnings("restricted")
@@ -71,12 +83,12 @@ public final class ThreadedFFI {
 
     /* Instance variables of TFCallback (see primitiveRegisterCallback). */
     public static final int CALLBACK_DATA_INDEX = 1;
-    public static final int CALLBACK_PARAMETER_TYPES_INDEX = 2;
-    public static final int CALLBACK_RETURN_TYPE_INDEX = 3;
+    public static final int CALLBACK_PARAMETER_HANDLERS_INDEX = 2;
+    public static final int CALLBACK_RETURN_TYPE_HANDLER_INDEX = 3;
 
-    private static final long PINNED_OBJECT_ADDRESS_BASE = 0x4000_0000_0000_0000L;
     private static final long TYPE_HANDLE_BASE = 0x5000_0000_0000_0000L;
     private static final long DEFINITION_HANDLE_BASE = 0x5100_0000_0000_0000L;
+    private static final long WORKER_TASK_HANDLE_BASE = 0x5400_0000_0000_0000L;
     private static final long HANDLE_ALIGNMENT = 16;
     private static final long VM_SYMBOL_HANDLE = 0x5300_0000_0000_0000L;
     private static final String AVAILABILITY_PROBE_SYMBOL = "primitiveLoadSymbolFromModule";
@@ -192,11 +204,14 @@ public final class ThreadedFFI {
     private final TreeMap<Long, WeakReference<NativeObject>> pinnedObjects = new TreeMap<>();
     /** The native memory of objects that were passed to C code (see {@link #copyToNative}). */
     private final WeakHashMap<NativeObject, MemorySegment> nativeCopies = new WeakHashMap<>();
+    /** The objects that were passed to the functions that are running at the moment. */
+    private final ArrayList<CopiedObject> activeCopies = new ArrayList<>();
     private final HashMap<Long, Callback> callbacks = new HashMap<>();
+    private final HashMap<Long, Object> workerResults = new HashMap<>();
+    private long nextWorkerTaskHandle = WORKER_TASK_HANDLE_BASE;
     private MethodHandle getSurfaceFormatHandle;
     private MethodHandle lockSurfaceHandle;
     private MethodHandle unlockSurfaceHandle;
-    private long nextPinnedObjectAddress = PINNED_OBJECT_ADDRESS_BASE;
     private long nextStructHandle = TYPE_HANDLE_BASE + (MAX_BASIC_TYPE + 1) * HANDLE_ALIGNMENT;
     private long nextDefinitionHandle = DEFINITION_HANDLE_BASE;
     private MethodHandle mallocHandle;
@@ -314,21 +329,41 @@ public final class ThreadedFFI {
         }
     }
 
-    private static boolean isPinnedObjectAddress(final long address) {
-        return address >= PINNED_OBJECT_ADDRESS_BASE && address < TYPE_HANDLE_BASE;
+    /** The entry of the pinned object whose native copy includes the address, null if none. */
+    private Map.Entry<Long, WeakReference<NativeObject>> pinnedObjectEntryAt(final long address) {
+        final Map.Entry<Long, WeakReference<NativeObject>> entry = pinnedObjects.floorEntry(address);
+        final NativeObject object = entry == null ? null : entry.getValue().get();
+        if (object == null) {
+            return null;
+        }
+        final MemorySegment nativeCopy = nativeCopies.get(object);
+        if (nativeCopy == null || nativeCopy.address() != entry.getKey() || address - entry.getKey() >= nativeCopy.byteSize()) {
+            return null;
+        }
+        return entry;
+    }
+
+    private boolean isPassedToActiveCall(final long nativeCopyAddress) {
+        for (final CopiedObject copiedObject : activeCopies) {
+            if (copiedObject.nativeCopy.address() == nativeCopyAddress) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** A view on memory at an address: native memory or the storage of a pinned object. */
     private MemorySegment segmentAt(final long address, final long byteSize) {
         if (address == 0) {
             throw PrimitiveFailed.BAD_ARGUMENT;
-        } else if (isPinnedObjectAddress(address)) {
-            final Map.Entry<Long, WeakReference<NativeObject>> entry = pinnedObjects.floorEntry(address);
-            final NativeObject object = entry == null ? null : entry.getValue().get();
-            if (object == null) {
-                throw PrimitiveFailed.BAD_ARGUMENT;
-            }
-            final MemorySegment segment = storageSegment(object);
+        }
+        final Map.Entry<Long, WeakReference<NativeObject>> entry = pinnedObjectEntryAt(address);
+        if (entry != null && !isPassedToActiveCall(entry.getKey())) {
+            /*
+             * The object has the current contents. Its native copy is only current while a function
+             * runs that the object was passed to (e.g., when a callback of this function accesses it).
+             */
+            final MemorySegment segment = storageSegment(entry.getValue().get());
             final long offset = address - entry.getKey();
             if (offset + byteSize > segment.byteSize()) {
                 throw PrimitiveFailed.BAD_INDEX;
@@ -389,9 +424,8 @@ public final class ThreadedFFI {
         }
         final boolean wasPinned = pinnedObjectAddresses.containsKey(nativeObject);
         if (pinned && !wasPinned) {
-            final long address = nextPinnedObjectAddress;
-            final long byteSize = storageSegment(nativeObject).byteSize();
-            nextPinnedObjectAddress += Math.max(HANDLE_ALIGNMENT, byteSize + HANDLE_ALIGNMENT - 1 & -HANDLE_ALIGNMENT);
+            /* The address of a pinned object is the address of its native copy. */
+            final long address = ensureNativeCopy(nativeObject, storageSegment(nativeObject)).address();
             pinnedObjectAddresses.put(nativeObject, address);
             pinnedObjects.put(address, new WeakReference<>(nativeObject));
             if (pinnedObjects.size() % 1024 == 0) {
@@ -611,12 +645,16 @@ public final class ThreadedFFI {
                 LogUtils.FFI.finer("Calling 0x" + Long.toHexString(functionAddress) + " with " + Arrays.toString(nativeArguments));
             }
             final Object result;
+            final int numActiveCopies = activeCopies.size();
+            activeCopies.addAll(copiedObjects);
             try {
                 result = definition.downcallHandle.invokeWithArguments(nativeArguments);
             } catch (final PrimitiveFailed e) {
                 throw e;
             } catch (final Throwable e) {
                 throw failWith(e);
+            } finally {
+                activeCopies.subList(numActiveCopies, activeCopies.size()).clear();
             }
             for (final CopiedObject copiedObject : copiedObjects) {
                 MemorySegment.copy(copiedObject.nativeCopy, 0, copiedObject.objectStorage, 0, copiedObject.objectStorage.byteSize());
@@ -695,19 +733,13 @@ public final class ThreadedFFI {
     }
 
     private long copyIfPinnedObjectAddress(final long address, final List<CopiedObject> copiedObjects) {
-        if (!isPinnedObjectAddress(address)) {
+        final Map.Entry<Long, WeakReference<NativeObject>> entry = pinnedObjectEntryAt(address);
+        if (entry == null) {
             return address;
         }
-        final Map.Entry<Long, WeakReference<NativeObject>> entry = pinnedObjects.floorEntry(address);
-        final NativeObject object = entry == null ? null : entry.getValue().get();
-        if (object == null) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
-        }
+        final NativeObject object = entry.getValue().get();
         final MemorySegment storage = storageSegment(object);
         final long offset = address - entry.getKey();
-        if (offset > storage.byteSize()) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
-        }
         /* The same object may be passed more than once (e.g., as source and destination). */
         for (final CopiedObject copiedObject : copiedObjects) {
             if (copiedObject.objectStorage.heapBase().orElse(null) == storage.heapBase().orElse(null)) {
@@ -724,16 +756,28 @@ public final class ThreadedFFI {
      * are only synchronized with the object when the object is passed to a function.
      */
     private long copyToNative(final NativeObject object, final MemorySegment storage, final List<CopiedObject> copiedObjects) {
+        final MemorySegment nativeCopy = ensureNativeCopy(object, storage);
+        MemorySegment.copy(storage, 0, nativeCopy, 0, storage.byteSize());
+        copiedObjects.add(new CopiedObject(storage, nativeCopy));
+        return nativeCopy.address();
+    }
+
+    private MemorySegment ensureNativeCopy(final NativeObject object, final MemorySegment storage) {
         /* Allocate at least one word so that the address of an empty object is valid. */
         final long size = Math.max(storage.byteSize(), Long.BYTES);
         MemorySegment nativeCopy = nativeCopies.get(object);
         if (nativeCopy == null || nativeCopy.byteSize() != size) {
             nativeCopy = Arena.ofAuto().allocate(size, Long.BYTES);
             nativeCopies.put(object, nativeCopy);
+            final Long pinnedAddress = pinnedObjectAddresses.get(object);
+            if (pinnedAddress != null) {
+                /* The size of a pinned object has changed, so that it has a new address. */
+                pinnedObjects.remove(pinnedAddress);
+                pinnedObjectAddresses.put(object, nativeCopy.address());
+                pinnedObjects.put(nativeCopy.address(), new WeakReference<>(object));
+            }
         }
-        MemorySegment.copy(storage, 0, nativeCopy, 0, storage.byteSize());
-        copiedObjects.add(new CopiedObject(storage, nativeCopy));
-        return nativeCopy.address();
+        return nativeCopy;
     }
 
     private Object toSmalltalk(final Object result, final Type type, final Object receiver) {
@@ -886,6 +930,26 @@ public final class ThreadedFFI {
     }
 
     /*
+     * Workers
+     */
+
+    /** Keeps the result of a call that a worker executed and answers a handle for it. */
+    public long addWorkerResult(final Object result) {
+        final long handle = nextWorkerTaskHandle;
+        nextWorkerTaskHandle += HANDLE_ALIGNMENT;
+        workerResults.put(handle, result);
+        return handle;
+    }
+
+    public Object removeWorkerResult(final long handle) {
+        final Object result = workerResults.remove(handle);
+        if (result == null) {
+            throw PrimitiveFailed.BAD_RECEIVER;
+        }
+        return result;
+    }
+
+    /*
      * Callbacks
      */
 
@@ -929,13 +993,10 @@ public final class ThreadedFFI {
     public long registerCallback(final AbstractPointersObject callbackObject, final Type[] parameterTypes, final Type returnType) {
         final MemoryLayout[] parameterLayouts = new MemoryLayout[parameterTypes.length];
         for (int i = 0; i < parameterTypes.length; i++) {
-            if (parameterTypes[i].layout == null || parameterTypes[i].kind == Kind.STRUCT) {
+            if (parameterTypes[i].layout == null) {
                 throw PrimitiveFailed.BAD_ARGUMENT;
             }
             parameterLayouts[i] = parameterTypes[i].layout;
-        }
-        if (returnType.kind == Kind.STRUCT) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
         }
         final FunctionDescriptor descriptor = returnType.layout == null ? FunctionDescriptor.ofVoid(parameterLayouts) : FunctionDescriptor.of(returnType.layout, parameterLayouts);
         final Callback callback = new Callback(this, callbackObject, parameterTypes, returnType);
@@ -957,25 +1018,36 @@ public final class ThreadedFFI {
         }
     }
 
-    /** See TFCallbackInvocation>>#execute. */
+    /**
+     * Executes a callback like TFCallbackInvocation>>#execute does: the argument values are stored
+     * in native memory, from where the type objects of the image read and convert them, and the
+     * image writes the return value into native memory.
+     */
     private Object executeCallback(final Callback callback, final Object[] nativeArguments) {
-        try {
+        try (Arena arena = Arena.ofConfined()) {
             final AbstractPointersObject callbackObject = callback.callbackObject.get();
-            if (callbackObject != null && callbackObject.instVarAt0Slow(CALLBACK_PARAMETER_TYPES_INDEX) instanceof final ArrayObject parameterTypeObjects &&
-                            callbackObject.instVarAt0Slow(CALLBACK_RETURN_TYPE_INDEX) instanceof final AbstractSqueakObjectWithHash returnTypeObject) {
+            /* The types that convert values, not the basic types that the function was registered with. */
+            if (callbackObject != null && callbackObject.send(image, "parameterTypes") instanceof final ArrayObject parameterTypeObjects &&
+                            callbackObject.send(image, "returnType") instanceof final AbstractSqueakObjectWithHash returnTypeObject) {
                 final Object[] typeObjects = ArrayObjectToObjectArrayCopyNode.executeUncached(parameterTypeObjects);
                 final Object[] arguments = new Object[nativeArguments.length];
                 for (int i = 0; i < arguments.length; i++) {
-                    final Object primitiveValue = toSmalltalk(nativeArguments[i], callback.parameterTypes[i], NilObject.SINGLETON);
-                    arguments[i] = ((AbstractSqueakObjectWithHash) typeObjects[i]).send(image, "marshallFromPrimitive:", primitiveValue);
+                    final Type type = callback.parameterTypes[i];
+                    final MemorySegment holder = arena.allocate(Math.max(type.getByteSize(), Long.BYTES), Long.BYTES);
+                    writeNativeValue(holder, type, nativeArguments[i]);
+                    final AbstractSqueakObjectWithHash typeObject = (AbstractSqueakObjectWithHash) typeObjects[i];
+                    final Object value = typeObject.send(image, "callbackReadValue:", newExternalAddress(holder.address()));
+                    arguments[i] = typeObject.send(image, "marshallFromPrimitive:", value);
                 }
                 final AbstractSqueakObjectWithHash frontendCallback = (AbstractSqueakObjectWithHash) callbackObject.send(image, "frontendCallback");
-                final Object result = frontendCallback.send(image, "valueWithArguments:", image.asArrayOfObjects(arguments));
+                final Object result = evaluateCallback(frontendCallback, image.asArrayOfObjects(arguments));
                 if (callback.returnType.kind == Kind.VOID) {
                     return null;
                 }
                 final Object primitiveResult = returnTypeObject.send(image, "marshallToPrimitive:", result);
-                return toNative(primitiveResult, callback.returnType, null, new ArrayList<>(0));
+                final MemorySegment returnHolder = arena.allocate(Math.max(callback.returnType.getByteSize(), Long.BYTES), Long.BYTES);
+                returnTypeObject.send(image, "callbackWrite:into:", primitiveResult, newExternalAddress(returnHolder.address()));
+                return readNativeValue(returnHolder, callback.returnType);
             }
         } catch (final Throwable e) {
             /* Nothing can be unwound through the C code that called the function. */
@@ -989,8 +1061,66 @@ public final class ThreadedFFI {
             case UINT64, SINT64 -> 0L;
             case FLOAT -> 0f;
             case DOUBLE -> 0d;
-            case POINTER, STRUCT -> MemorySegment.NULL;
+            case POINTER -> MemorySegment.NULL;
+            case STRUCT -> Arena.ofAuto().allocate(callback.returnType.layout);
         };
+    }
+
+    private static void writeNativeValue(final MemorySegment holder, final Type type, final Object value) {
+        switch (type.kind) {
+            case UINT8, SINT8 -> holder.set(ValueLayout.JAVA_BYTE, 0, (byte) value);
+            case UINT16, SINT16 -> holder.set(ValueLayout.JAVA_SHORT, 0, (short) value);
+            case UINT32, SINT32 -> holder.set(ValueLayout.JAVA_INT, 0, (int) value);
+            case UINT64, SINT64 -> holder.set(ValueLayout.JAVA_LONG, 0, (long) value);
+            case FLOAT -> holder.set(ValueLayout.JAVA_FLOAT, 0, (float) value);
+            case DOUBLE -> holder.set(ValueLayout.JAVA_DOUBLE, 0, (double) value);
+            case POINTER -> holder.set(ValueLayout.JAVA_LONG, 0, ((MemorySegment) value).address());
+            case STRUCT -> MemorySegment.copy((MemorySegment) value, 0, holder, 0, type.getByteSize());
+            case VOID -> throw new IllegalArgumentException();
+        }
+    }
+
+    private static Object readNativeValue(final MemorySegment holder, final Type type) {
+        return switch (type.kind) {
+            case UINT8, SINT8 -> holder.get(ValueLayout.JAVA_BYTE, 0);
+            case UINT16, SINT16 -> holder.get(ValueLayout.JAVA_SHORT, 0);
+            case UINT32, SINT32 -> holder.get(ValueLayout.JAVA_INT, 0);
+            case UINT64, SINT64 -> holder.get(ValueLayout.JAVA_LONG, 0);
+            case FLOAT -> holder.get(ValueLayout.JAVA_FLOAT, 0);
+            case DOUBLE -> holder.get(ValueLayout.JAVA_DOUBLE, 0);
+            case POINTER -> MemorySegment.ofAddress(holder.get(ValueLayout.JAVA_LONG, 0));
+            case STRUCT -> {
+                /* The caller copies the struct after the callback has returned. */
+                final MemorySegment struct = Arena.ofAuto().allocate(type.layout);
+                MemorySegment.copy(holder, 0, struct, 0, type.getByteSize());
+                yield struct;
+            }
+            case VOID -> null;
+        };
+    }
+
+    /**
+     * Sends valueWithArguments: to an FFICallback. Unlike other sends from the VM, the block of a
+     * callback may wait for other processes (e.g., on a semaphore). In this case, the image
+     * continues with other processes until the callback has returned.
+     */
+    private Object evaluateCallback(final AbstractSqueakObjectWithHash frontendCallback, final ArrayObject arguments) {
+        final Object methodObject = LookupMethodByStringNode.executeUncached(SqueakObjectClassNode.executeUncached(frontendCallback), "valueWithArguments:");
+        if (!(methodObject instanceof final CompiledCodeObject method)) {
+            return frontendCallback.send(image, "valueWithArguments:", arguments);
+        }
+        /* A sender that identifies this invocation, like the sender of other sends from the VM. */
+        final VirtualFrame senderFrame = image.newExternalSenderFrame();
+        final ContextObject sender = FrameAccess.getOrCreateContextWithoutFrame(senderFrame);
+        try {
+            final Object result = TryPrimitiveNaryNode.executeUncached(senderFrame, method, frontendCallback, new Object[]{arguments});
+            if (result != null) {
+                return result;
+            }
+            return IndirectCallNode.getUncached().call(method.getCallTarget(), FrameAccess.newWith(sender, null, frontendCallback, arguments));
+        } catch (final ProcessSwitch e) {
+            return ExecuteTopLevelContextNode.createForSwitchedCallback(image, image.getLanguage(), sender).getCallTarget().call();
+        }
     }
 
     /*

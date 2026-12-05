@@ -21,6 +21,11 @@ import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SEMAPHORE;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SPECIAL_OBJECT;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.nodes.plugins.ffi.ThreadedFFI.FunctionDefinition;
@@ -252,15 +257,15 @@ public final class ThreadedFFIPlugin extends AbstractPrimitiveFactoryHolder {
 
     private static Object registerCallback(final SqueakImageContext image, final AbstractPointersObject receiver) {
         final ThreadedFFI ffi = image.getThreadedFFI();
-        if (receiver.size() <= ThreadedFFI.CALLBACK_RETURN_TYPE_INDEX) {
+        if (receiver.size() <= ThreadedFFI.CALLBACK_RETURN_TYPE_HANDLER_INDEX) {
             throw PrimitiveFailed.BAD_ARGUMENT;
         }
-        final Object[] parameterTypeObjects = arrayElements(receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_PARAMETER_TYPES_INDEX));
+        final Object[] parameterTypeObjects = arrayElements(receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_PARAMETER_HANDLERS_INDEX));
         final Type[] parameterTypes = new Type[parameterTypeObjects.length];
         for (int i = 0; i < parameterTypes.length; i++) {
             parameterTypes[i] = ffi.typeForHandle(getHandle(ffi, parameterTypeObjects[i]));
         }
-        final Type returnType = ffi.typeForHandle(getHandle(ffi, receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_RETURN_TYPE_INDEX)));
+        final Type returnType = ffi.typeForHandle(getHandle(ffi, receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_RETURN_TYPE_HANDLER_INDEX)));
         final Object callbackData = receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_DATA_INDEX);
         if (!ffi.isExternalAddress(callbackData)) {
             throw PrimitiveFailed.BAD_ARGUMENT;
@@ -357,6 +362,85 @@ public final class ThreadedFFIPlugin extends AbstractPrimitiveFactoryHolder {
             final long functionAddress = getHandle(ffi, externalFunction);
             final FunctionDefinition definition = ffi.definitionForHandle(getHandle(ffi, externalFunction.instVarAt0Slow(EXTERNAL_FUNCTION_DEFINITION_INDEX)));
             return ffi.call(functionAddress, definition, arrayElements(arguments), receiver);
+        }
+    }
+
+    /*
+     * Workers run calls on another thread in the Pharo VM and signal a semaphore when a call has
+     * returned. Here, the calls run on the calling thread and their results are kept until the image
+     * asks for them.
+     */
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveCreateWorker")
+    protected abstract static class PrimCreateWorkerNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
+        private static final long WORKER_HANDLE = 0x5300_0000_0000_0000L;
+
+        @Specialization
+        @TruffleBoundary
+        protected static final Object doCreate(final AbstractPointersObject receiver,
+                        @Bind final SqueakImageContext image) {
+            setHandle(image.getThreadedFFI(), receiver, WORKER_HANDLE);
+            return receiver;
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveReleaseWorker")
+    protected abstract static class PrimReleaseWorkerNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
+        @Specialization
+        @TruffleBoundary
+        protected static final Object doRelease(final AbstractPointersObject receiver,
+                        @Bind final SqueakImageContext image) {
+            setHandle(image.getThreadedFFI(), receiver, 0);
+            return receiver;
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveWorkerCallout")
+    protected abstract static class PrimWorkerCalloutNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
+        @Specialization(guards = "semaphoreIndex >= 0")
+        @TruffleBoundary
+        protected static final Object doCall(final Object receiver, final AbstractPointersObject externalFunction, final ArrayObject arguments, final long semaphoreIndex,
+                        @Bind final SqueakImageContext image) {
+            final ThreadedFFI ffi = image.getThreadedFFI();
+            if (externalFunction.size() <= EXTERNAL_FUNCTION_DEFINITION_INDEX) {
+                throw PrimitiveFailed.BAD_ARGUMENT;
+            }
+            final long functionAddress = getHandle(ffi, externalFunction);
+            final FunctionDefinition definition = ffi.definitionForHandle(getHandle(ffi, externalFunction.instVarAt0Slow(EXTERNAL_FUNCTION_DEFINITION_INDEX)));
+            final long task = ffi.addWorkerResult(ffi.call(functionAddress, definition, arrayElements(arguments), receiver));
+            signalSemaphore(image, (int) semaphoreIndex);
+            return ffi.newExternalAddress(task);
+        }
+
+        /*
+         * The image waits for the semaphore right after this primitive. Signal it immediately if no
+         * process is waiting yet, so that the image does not depend on the next interrupt check.
+         */
+        private static void signalSemaphore(final SqueakImageContext image, final int semaphoreIndex) {
+            if (image.getSpecialObject(SPECIAL_OBJECT.EXTERNAL_OBJECTS_ARRAY) instanceof final ArrayObject externalObjects && externalObjects.isObjectType() &&
+                            0 < semaphoreIndex && semaphoreIndex <= externalObjects.getObjectLength() &&
+                            externalObjects.getObject(semaphoreIndex - 1) instanceof final PointersObject semaphore && semaphore.getSqueakClass().instancesAreSemaphores() &&
+                            semaphore.isEmptyList(AbstractPointersObjectReadNode.getUncached())) {
+                final long excessSignals = AbstractPointersObjectReadNode.getUncached().executeLong(semaphore, SEMAPHORE.EXCESS_SIGNALS);
+                AbstractPointersObjectWriteNode.getUncached().execute(semaphore, SEMAPHORE.EXCESS_SIGNALS, excessSignals + 1);
+            } else {
+                image.interrupt.signalSemaphoreWithIndex(semaphoreIndex);
+            }
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveWorkerExtractReturnValue")
+    protected abstract static class PrimWorkerExtractReturnValueNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        @TruffleBoundary
+        protected static final Object doExtract(@SuppressWarnings("unused") final Object receiver, final NativeObject task,
+                        @Bind final SqueakImageContext image) {
+            final ThreadedFFI ffi = image.getThreadedFFI();
+            return ffi.removeWorkerResult(ffi.readAddressOrFail(task));
         }
     }
 
