@@ -575,7 +575,13 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             }
             if (receiver instanceof final AbstractSqueakObjectWithClassAndHash object) {
                 final ClassObject receiverClass = object.getSqueakClass();
-                if (receiverClass.instancesAreSemaphores() || receiverClass == image.getLinkedListClass() || receiverClass == image.getActiveProcessSlow().getSqueakClass()) {
+                if (receiverClass.instancesAreSemaphores()) {
+                    return false;
+                }
+                if (!(image.getSpecialObject(SPECIAL_OBJECT.SCHEDULER_ASSOCIATION) instanceof PointersObject)) {
+                    return true; // no scheduler (yet)
+                }
+                if (receiverClass == image.getLinkedListClass() || receiverClass == image.getActiveProcessSlow().getSqueakClass()) {
                     return false;
                 }
                 final PointersObject scheduler = image.getScheduler();
