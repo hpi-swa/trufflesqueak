@@ -484,12 +484,10 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "nativeFileName.isByteType()")
         protected static final Object doDelete(final Object receiver, final NativeObject nativeFileName,
                         @Bind final SqueakImageContext image) {
-            final TruffleFile file = asPublicTruffleFile(image, nativeFileName);
-            if (!file.exists(LinkOption.NOFOLLOW_LINKS)) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
             try {
-                file.delete();
+                asPublicTruffleFile(image, nativeFileName).delete();
+            } catch (final NoSuchFileException e) {
+                throw PrimitiveFailed.andTransferToInterpreter(); // the file does not exist
             } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to delete file", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
