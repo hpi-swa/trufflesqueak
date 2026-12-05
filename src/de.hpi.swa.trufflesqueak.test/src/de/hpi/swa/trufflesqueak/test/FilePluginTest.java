@@ -175,4 +175,29 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         "(words at: 1) = 0 and: [(words at: 2) = 16r20002 and: [(words at: " + (numWords + 1) + ") = (" + (numWords + 1) + " * 16r10001) and: [" +
                         "(words at: " + (numWords + 2) + ") = 0 and: [f primAtEnd: id]]]]]] ensure: [f primClose: id]");
     }
+
+    @Test
+    public void testDirectoryLookup() throws IOException {
+        final int numFiles = 50;
+        for (int i = 1; i <= numFiles; i++) {
+            Files.createFile(directory.resolve("file" + i));
+        }
+        final String lookup = "(FileDirectory default primLookupEntryIn: " + path("") + " index: ";
+        final String allNames = "(((1 to: " + numFiles + ") collect: [:i | " + lookup + "i) first]) asSet = ((1 to: " + numFiles + ") collect: [:i | 'file', i printString]) asSet)";
+        /* Consecutive lookups, twice to start over. */
+        assertEquals(true, evaluate(allNames + " and: [" + lookup + (numFiles + 1) + ") isNil and: [" + lookup + (numFiles + 2) + ") isNil and: [" + allNames + "]]]"));
+        /* Lookups in arbitrary order and interleaved with another directory. */
+        assertEquals(true, evaluate("(((" + numFiles + " to: 1 by: -1) collect: [:i | (FileDirectory default primLookupEntryIn: '" + directory.getParent() + "' index: 2). " +
+                        lookup + "i) first]) asSet size = " + numFiles + ") and: [" + lookup + "0) isNil]"));
+        /* Files that are deleted or created during a listing do not end it or show up twice. */
+        assertEquals(true, evaluate("| names | names := Set new. 1 to: 10 do: [:i | names add: " + lookup + "i) first]. names size = 10"));
+        for (int i = 1; i <= numFiles; i += 2) {
+            Files.delete(directory.resolve("file" + i));
+        }
+        Files.createFile(directory.resolve("new"));
+        assertEquals(true, evaluate("| names entry index | names := Bag new. index := 10. [(entry := " + lookup + "(index := index + 1))) notNil] whileTrue: [names add: entry first]. " +
+                        "names notEmpty and: [names asSet size = names size and: [names allSatisfy: [:name | (name allButFirst: 4) asInteger even]]]"));
+        assertEquals((long) numFiles / 2 + 1, evaluate("(FileDirectory on: " + path("") + ") entries size"));
+        assertEquals(true, evaluate(lookup.replace(path(""), path("missing")) + "1) == #badDirectoryPath"));
+    }
 }

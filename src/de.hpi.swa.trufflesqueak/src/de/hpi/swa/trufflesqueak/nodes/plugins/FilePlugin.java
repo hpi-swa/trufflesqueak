@@ -126,6 +126,25 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         return ByteBuffer.allocate(Math.min(numInts, MAX_INTS_PER_TRANSFER) * Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
     }
 
+    /**
+     * The state of the directory listing in progress. Like the OpenSmalltalk VM, primitiveDirectoryLookup
+     * remembers the directory of the last lookup, so that looking up all entries one after the other
+     * reads the directory once instead of once per entry.
+     */
+    public static final class DirectoryListing {
+        private String pathName;
+        private TruffleFile[] files; // null until the second entry is looked up
+        private int numFilesRead;
+        private long nextIndex;
+
+        private void clear() {
+            pathName = null;
+            files = null;
+            numFilesRead = 0;
+            nextIndex = 0;
+        }
+    }
+
     protected static PointersObject createFileHandleOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
         return PointersObject.newHandleWithHiddenObject(image, createChannelOrPrimFail(image, truffleFile, writableFlag));
     }
@@ -146,10 +165,6 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             log("Failed to create SeekableByteChannel", e);
             throw PrimitiveFailed.GENERIC_ERROR;
         }
-    }
-
-    private static Object newFileEntry(final SqueakImageContext image, final TruffleFile file) {
-        return newFileEntry(image, file, file.getName());
     }
 
     private static Object newFileEntry(final SqueakImageContext image, final TruffleFile file, final String fileName) {
@@ -308,21 +323,53 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             if (OS.isWindows() && !pathName.endsWith("\\")) {
                 pathName += "\\"; // new File("C:") will fail, we need to add a trailing backslash.
             }
-            final TruffleFile directory = asPublicTruffleFile(image, pathName);
-            if (!(directory.isDirectory() && directory.isReadable())) {
-                throw PrimitiveFailed.GENERIC_ERROR;
-            }
-            long count = index;
-            try (DirectoryStream<TruffleFile> stream = directory.newDirectoryStream()) {
-                for (final TruffleFile file : stream) {
-                    if (count-- <= 1) {
-                        return newFileEntry(image, file);
-                    }
+            final DirectoryListing listing = image.directoryListing;
+            final boolean isNextLookup = index > 1 && index == listing.nextIndex && pathName.equals(listing.pathName);
+            if (!(isNextLookup && listing.files != null)) {
+                /* Skip the files of previous lookups, or as many files as the index requires. */
+                final long numFilesToSkip = isNextLookup ? listing.numFilesRead : index - 1;
+                listing.clear();
+                final TruffleFile directory = asPublicTruffleFile(image, pathName);
+                if (!directory.isDirectory()) {
+                    throw PrimitiveFailed.GENERIC_ERROR;
                 }
-            } catch (final IOException e) {
-                log("Failed to access directory", e);
-                throw PrimitiveFailed.GENERIC_ERROR;
+                try (DirectoryStream<TruffleFile> stream = directory.newDirectoryStream()) {
+                    if (index == 1) {
+                        /* Do not read the entire directory, the first entry is often all that is needed. */
+                        int numFilesRead = 0;
+                        for (final TruffleFile file : stream) {
+                            numFilesRead++;
+                            final Attributes attributes = readEntryAttributes(file);
+                            if (attributes != null) {
+                                listing.pathName = pathName;
+                                listing.nextIndex = 2;
+                                listing.numFilesRead = numFilesRead;
+                                return newFileEntry(image, attributes, file.getName());
+                            }
+                        }
+                        return NilObject.SINGLETON;
+                    }
+                    final ArrayList<TruffleFile> files = new ArrayList<>();
+                    for (final TruffleFile file : stream) {
+                        files.add(file);
+                    }
+                    listing.pathName = pathName;
+                    listing.files = files.toArray(new TruffleFile[0]);
+                    listing.numFilesRead = (int) Math.min(numFilesToSkip, listing.files.length);
+                } catch (IOException | SecurityException e) {
+                    log("Failed to access directory", e);
+                    throw PrimitiveFailed.GENERIC_ERROR;
+                }
             }
+            while (listing.numFilesRead < listing.files.length) {
+                final TruffleFile file = listing.files[listing.numFilesRead++];
+                final Attributes attributes = readEntryAttributes(file);
+                if (attributes != null) { // otherwise, the file has been deleted in the meantime
+                    listing.nextIndex = index + 1;
+                    return newFileEntry(image, attributes, file.getName());
+                }
+            }
+            listing.clear();
             return NilObject.SINGLETON;
         }
 
