@@ -496,9 +496,10 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             if (result != null) {
                 return result;
             }
-            if (lookupClass.getSuperclassOrNull() == null) {
+            if (lookupClass.superclass == null) {
                 break;
             }
+            /* The superclass may have been forwarded by a become operation. */
             lookupClass = lookupClass.getResolvedSuperclass();
         }
         assert selector != image.doesNotUnderstand : "Could not find does not understand method";
