@@ -350,7 +350,17 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
     @TruffleBoundary
     public void materializeFromFrames() {
-        senderOrFrameOrState = FrameAccess.findFrameForContext(this);
+        final MaterializedFrame frame = FrameAccess.findFrameForContextOrNull(this);
+        if (frame == null) {
+            /*
+             * The method of this context has returned before the context was materialized (e.g., the
+             * context was only referenced as the sender of another context). Its state is gone, so
+             * it is a terminated context without sender, method and receiver.
+             */
+            senderOrFrameOrState = new NonExecutableContextState(CONTEXT.SMALL_FRAMESIZE);
+            return;
+        }
+        senderOrFrameOrState = frame;
         setMarkedCodeFlags();
         getCodeObject().getDoesNotNeedThisContextAssumption().invalidate();
     }
