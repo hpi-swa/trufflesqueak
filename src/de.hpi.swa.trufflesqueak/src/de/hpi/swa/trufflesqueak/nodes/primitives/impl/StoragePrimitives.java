@@ -173,6 +173,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Fallback
         protected static final Object doBadArgument(final Object receiver, final Object value) {
+            if (receiver instanceof final ClassObject classObject && classObject.isVariable() && value instanceof final Long size && size > Integer.MAX_VALUE) {
+                /* The image retries after a garbage collection and then signals that it is out of memory. */
+                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            }
             throw PrimitiveFailed.BAD_ARGUMENT;
         }
     }
@@ -285,7 +289,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         protected final CompiledCodeObject newMethod(final ClassObject receiver, final long bytecodeCount, final long header) {
             final SqueakImageContext image = getContext();
             assert receiver.getBasicInstanceSize() == 0;
-            assert receiver.getSuperclassOrNull() == image.compiledMethodClass.getSuperclassOrNull() : "Receiver must be subclass of CompiledCode";
+            assert receiver.includesBehavior(image.compiledMethodClass.getSuperclassOrNull()) : "Receiver must be subclass of CompiledCode";
             try {
                 final CompiledCodeObject newMethod = CompiledCodeObject.newOfSize((int) bytecodeCount, receiver);
                 newMethod.initializeHeader(header);
@@ -380,15 +384,15 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @ImportStatic(Integer.class)
+    @ImportStatic(CharacterObject.class)
     @SqueakPrimitive(indices = 170)
     protected abstract static class PrimCharacterValue1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_VALUE"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_CODE_POINT"}, rewriteOn = RespecializeException.class)
         protected static final char doLongExact(final long receiver) throws RespecializeException {
             return CharacterObject.valueExactOf(receiver);
         }
 
-        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_VALUE"}, replaces = "doLongExact")
+        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_CODE_POINT"}, replaces = "doLongExact")
         protected static final Object doLong(final long receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {
@@ -397,15 +401,15 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @ImportStatic(Integer.class)
+    @ImportStatic(CharacterObject.class)
     @SqueakPrimitive(indices = 170)
     protected abstract static class PrimCharacterValue2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
-        @Specialization(guards = {"0 <= target", "target <= MAX_VALUE"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"0 <= target", "target <= MAX_CODE_POINT"}, rewriteOn = RespecializeException.class)
         protected static final char doClassLongExact(@SuppressWarnings("unused") final Object receiver, final long target) throws RespecializeException {
             return CharacterObject.valueExactOf(target);
         }
 
-        @Specialization(guards = {"0 <= target", "target <= MAX_VALUE"}, replaces = "doClassLongExact")
+        @Specialization(guards = {"0 <= target", "target <= MAX_CODE_POINT"}, replaces = "doClassLongExact")
         protected static final Object doClassLong(@SuppressWarnings("unused") final Object receiver, final long target,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {

@@ -24,6 +24,7 @@ import de.hpi.swa.trufflesqueak.io.SqueakIOConstants;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
@@ -94,6 +95,23 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         for (int i = 7; i < 8; i++) {
             assertNotSame(NilObject.SINGLETON, rcvr.getObject(i));
         }
+    }
+
+    @Test
+    public void testPrimCharacterValueIsLimitedTo30Bits() {
+        assertEquals('a', runPrimitive(170, NilObject.SINGLETON, 97L));
+        assertEquals(0x3FFFFFFFL, ((CharacterObject) runPrimitive(170, NilObject.SINGLETON, 0x3FFFFFFFL)).getValue());
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(170, NilObject.SINGLETON, 0x40000000L));
+    }
+
+    @Test
+    public void testPrimConstantFillChecksRange() {
+        final NativeObject bytes = image.asByteArray(new byte[4]);
+        assertSame(bytes, runPrimitive(145, bytes, 255L));
+        assertArrayEquals(new byte[]{-1, -1, -1, -1}, bytes.getByteStorage());
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, 256L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, -1L));
+        assertArrayEquals(new byte[]{-1, -1, -1, -1}, bytes.getByteStorage());
     }
 
     @Test

@@ -78,7 +78,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         super(classObject);
         this.image = image;
         pointers = ArrayUtils.withAll(Math.max(size - CLASS_DESCRIPTION.INLINE_POINTERS, 0), NilObject.SINGLETON);
-        instancesAreClasses = image.isMetaClass(classObject);
+        /* Instances of Metaclass and of its subclasses (e.g., TraitedMetaclass in Pharo) are metaclasses. */
+        instancesAreClasses = classObject.includesBehavior(image.metaClass);
         // `size - CLASS_DESCRIPTION.SIZE` is negative when instantiating "Behavior".
     }
 
@@ -235,10 +236,11 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
 
     public boolean isCompiledMethodClass() {
         CompilerAsserts.neverPartOfCompilation();
-        return this == image.compiledMethodClass;
+        /* Includes subclasses of CompiledMethod (e.g., FFICompiledMethod in Pharo). */
+        return includesBehavior(image.compiledMethodClass);
     }
 
-    private boolean includesBehavior(final ClassObject squeakClass) {
+    public boolean includesBehavior(final ClassObject squeakClass) {
         ClassObject current = this;
         while (current != null) {
             if (current == squeakClass) {
