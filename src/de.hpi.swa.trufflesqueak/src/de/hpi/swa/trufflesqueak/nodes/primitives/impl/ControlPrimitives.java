@@ -41,6 +41,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakQuit;
+import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
@@ -610,6 +611,26 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 111)
     protected abstract static class PrimClass1Node extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
+        protected static final ClassObject doLong(final long receiver,
+                        @Bind final SqueakImageContext image) {
+            return classOfLong(image, receiver);
+        }
+
+        /**
+         * All integers that fit into a long are represented as longs and behave like SmallIntegers.
+         * Pharo determines the range of SmallIntegers at startup by checking the class of the
+         * results of additions, and parts of the image rely on this range (61 bits). Therefore,
+         * answer the LargeInteger classes for integers beyond this range in Pharo images.
+         */
+        protected static final ClassObject classOfLong(final SqueakImageContext image, final long value) {
+            if (image.isPharo() && (value > SqueakImageConstants.SMALL_INTEGER_MAX_VAL || value < SqueakImageConstants.SMALL_INTEGER_MIN_VAL)) {
+                return value < 0 ? image.largeNegativeIntegerClass : image.largePositiveIntegerClass;
+            } else {
+                return image.smallIntegerClass;
+            }
+        }
+
+        @Specialization(guards = "!isLong(receiver)")
         protected static final ClassObject doClass(final Object receiver,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
@@ -621,6 +642,12 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 111)
     protected abstract static class PrimClass2Node extends AbstractPrimitiveNode implements Primitive1 {
         @Specialization
+        protected static final ClassObject doLong(@SuppressWarnings("unused") final Object receiver, final long object,
+                        @Bind final SqueakImageContext image) {
+            return PrimClass1Node.classOfLong(image, object);
+        }
+
+        @Specialization(guards = "!isLong(object)")
         protected static final ClassObject doClass(@SuppressWarnings("unused") final Object receiver, final Object object,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
