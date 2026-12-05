@@ -41,6 +41,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSize
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectBecomeNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectInstSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
@@ -215,10 +216,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 73)
     /* Context>>#object:instVarAt: */
     protected abstract static class PrimInstVarAt3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = "inBounds1(index, sizeNode.execute(node, target))", limit = "1")
+        @Specialization(guards = "inBounds1(index, instSizeNode.execute(node, target))", limit = "1")
         protected static final Object doAt(@SuppressWarnings("unused") final Object receiver, final AbstractSqueakObject target, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
+                        @SuppressWarnings("unused") @Cached final SqueakObjectInstSizeNode instSizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
             return at0Node.execute(node, target, index - 1);
         }
@@ -241,10 +242,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 74)
     /* Context>>#object:instVarAt:put: */
     protected abstract static class PrimInstVarAtPut4Node extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = "inBounds1(index, sizeNode.execute(node, target))", limit = "1")
+        @Specialization(guards = "inBounds1(index, instSizeNode.execute(node, target))", limit = "1")
         protected static final Object doAtPut(@SuppressWarnings("unused") final Object receiver, final AbstractSqueakObject target, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
+                        @SuppressWarnings("unused") @Cached final SqueakObjectInstSizeNode instSizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
             atPut0Node.execute(node, target, index - 1, value);
             return value;
@@ -515,14 +516,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     private abstract static class AbstractPrimSizeInBytesOfInstance1Node extends AbstractPrimitiveNode {
-        protected static final long postProcessSize(final long originalSize) {
-            long size = originalSize;
-            size += size & 1;             // align to 64 bits
-            size += size >= 255 ? 4 : 2;  // header words
-            if (size < 4) {
-                size = 4;                 // minimum object size
-            }
-            return size;
+        /* See SpurMemoryManager>>#objectBytesForSlots: (64-bit). */
+        protected static final long byteSizeForSlots(final long numSlots) {
+            final long headerSlots = numSlots >= 255 ? 2 : 1; // objects with many slots have an overflow header
+            return (Math.max(numSlots, 1) + headerSlots) * Long.BYTES;
         }
     }
 
@@ -531,31 +528,31 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimSizeInBytesOfInstance1Node extends AbstractPrimSizeInBytesOfInstance1Node implements Primitive0WithFallback {
         @Specialization
         protected static final long doBasicSize(final ClassObject receiver) {
-            return postProcessSize(receiver.getBasicInstanceSize());
+            return byteSizeForSlots(receiver.getBasicInstanceSize());
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 181)
     protected abstract static class PrimSizeInBytesOfInstance2Node extends AbstractPrimSizeInBytesOfInstance1Node implements Primitive1WithFallback {
-        @Specialization(guards = "receiver.getInstanceSpecification() == 9")
+        @Specialization(guards = {"numElements >= 0", "between(receiver.getInstanceSpecification(), 2, 4) || receiver.getInstanceSpecification() == 9"})
         protected static final long doSize64bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + numElements * 2);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + numElements);
         }
 
-        @Specialization(guards = {"receiver.getInstanceSpecification() != 9", "receiver.getInstanceSpecification() < 12"})
+        @Specialization(guards = {"numElements >= 0", "between(receiver.getInstanceSpecification(), 10, 11)"})
         protected static final long doSize32bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + numElements);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + (numElements + 1) / 2);
         }
 
-        @Specialization(guards = "between(receiver.getInstanceSpecification(), 12, 15)")
+        @Specialization(guards = {"numElements >= 0", "between(receiver.getInstanceSpecification(), 12, 15)"})
         protected static final long doSize16bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + (numElements + 1) / 2);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + (numElements + 3) / 4);
         }
 
-        @Specialization(guards = "receiver.getInstanceSpecification() >= 16")
+        @Specialization(guards = {"numElements >= 0", "receiver.getInstanceSpecification() >= 16"})
         protected static final long doSize8bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + (numElements + 3) / 4);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + (numElements + 7) / 8);
         }
     }
 
