@@ -609,8 +609,15 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         for (int i = 0; i < methodDictVariablePart.length; i++) {
             if (selector == methodDictVariablePart[i]) {
                 final Object lookupResult = AbstractPointersObjectReadNode.getUncached().executeArray(methodDictionary, METHOD_DICT.VALUES).getObjectStorage()[i];
-                if (lookupResult instanceof final CompiledCodeObject codeObject) {
+                if (lookupResult instanceof final CompiledCodeObject codeObject && codeObject.hasCallTargetStable()) {
                     codeObject.flushCacheBySelector();
+                } else {
+                    /*
+                     * No send depends on this method yet, so it may be new in this class. In this
+                     * case, lookups that went through this class are outdated: they found a method
+                     * of a superclass or no method at all (doesNotUnderstand:).
+                     */
+                    invalidateClassHierarchyAndMethodDictStableAssumption("method added");
                 }
                 return;
             }

@@ -40,6 +40,7 @@ public final class DispatchUtils {
 
     static Assumption[] createAssumptions(final ClassObject startClass, final ClassObject targetClass, final Assumption callTargetStable) {
         if (startClass == targetClass) {
+            startClass.ensureBehaviorHash();
             if (callTargetStable == null) {
                 return new Assumption[]{startClass.getClassHierarchyAndMethodDictStable()};
             } else {
@@ -52,6 +53,8 @@ public final class DispatchUtils {
             }
             ClassObject currentClass = startClass;
             while (currentClass != null) {
+                /* Selectors are flushed in the classes of the class table (primitive 119). */
+                currentClass.ensureBehaviorHash();
                 list.add(currentClass.getClassHierarchyAndMethodDictStable());
                 if (currentClass == targetClass) {
                     break;

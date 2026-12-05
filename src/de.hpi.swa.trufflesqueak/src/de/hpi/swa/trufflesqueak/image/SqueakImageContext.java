@@ -632,6 +632,10 @@ public final class SqueakImageContext {
     @TruffleBoundary
     public void enterIntoClassTable(final ClassObject clazz) {
         assert clazz.assertNotForwarded();
+        if (!hiddenRoots.isObjectType()) {
+            assert isTesting(); // Ignore dummy images for testing
+            return;
+        }
         int majorIndex = SqueakImageConstants.majorClassIndexOf(classTableIndex);
         final int initialMajorIndex = majorIndex;
         assert initialMajorIndex > 0 : "classTableIndex should never index the first page; it's reserved for known classes";
