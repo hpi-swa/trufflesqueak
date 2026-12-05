@@ -14,6 +14,7 @@ import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
@@ -24,25 +25,25 @@ import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 public abstract class LookupMethodNode extends AbstractNode {
     protected static final int LOOKUP_CACHE_SIZE = 6;
 
-    public abstract Object executeLookup(Node node, ClassObject sqClass, NativeObject selector);
+    public abstract Object executeLookup(Node node, ClassObject sqClass, AbstractSqueakObjectWithClassAndHash selector);
 
-    public static final Object executeUncached(final ClassObject sqClass, final NativeObject selector) {
+    public static final Object executeUncached(final ClassObject sqClass, final AbstractSqueakObjectWithClassAndHash selector) {
         return LookupMethodNodeGen.getUncached().executeLookup(null, sqClass, selector);
     }
 
     @SuppressWarnings("unused")
     @Specialization(limit = "LOOKUP_CACHE_SIZE", guards = {"classObject == cachedClass", "selector == cachedSelector"}, //
                     assumptions = {"cachedClass.getClassHierarchyAndMethodDictStable()"})
-    protected static final Object doCached(final ClassObject classObject, final NativeObject selector,
+    protected static final Object doCached(final ClassObject classObject, final AbstractSqueakObjectWithClassAndHash selector,
                     @Cached("classObject") final ClassObject cachedClass,
-                    @Cached("selector") final NativeObject cachedSelector,
+                    @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                     @Cached("classObject.lookupInMethodDictSlow(selector)") final Object cachedMethod) {
         return cachedMethod;
     }
 
     @ReportPolymorphism.Megamorphic
     @Specialization(replaces = "doCached")
-    protected static final Object doUncached(final Node node, final ClassObject classObject, final NativeObject selector) {
+    protected static final Object doUncached(final Node node, final ClassObject classObject, final AbstractSqueakObjectWithClassAndHash selector) {
         final MethodCacheEntry cachedEntry = getContext(node).findMethodCacheEntry(classObject, selector);
         if (cachedEntry.getResult() == null) {
             cachedEntry.setResult(classObject.lookupInMethodDictSlow(selector));

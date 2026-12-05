@@ -12,6 +12,7 @@ import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -21,10 +22,10 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 
 @GenerateInline(false)
 abstract class CreateMessageNode extends AbstractNode {
-    public abstract PointersObject execute(NativeObject selector, Object receiver, Object[] arguments);
+    public abstract PointersObject execute(AbstractSqueakObjectWithClassAndHash selector, Object receiver, Object[] arguments);
 
     @Specialization
-    protected static final PointersObject doCreate(final NativeObject selector, final Object receiver, final Object[] arguments,
+    protected static final PointersObject doCreate(final AbstractSqueakObjectWithClassAndHash selector, final Object receiver, final Object[] arguments,
                     @Bind final Node node,
                     @Cached final AbstractPointersObjectWriteNode writeNode,
                     @Cached(inline = true) final SqueakObjectClassNode classNode) {
