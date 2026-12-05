@@ -349,7 +349,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
 
     @Override
     public int instsize() {
-        return METACLASS.INST_SIZE;
+        /* Classes have no indexable fields; their size depends on their metaclass. */
+        return size();
     }
 
     @Override
