@@ -26,6 +26,8 @@ import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_DESCRIPTION;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 
@@ -47,6 +49,16 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         final ArrayObject array = image.asArrayOfObjects(image.characterClass);
         assertSame(image.characterClass, runPrimitive(60, array, 1L));
         assertSame(image.characterClass, runPrimitive(60, NilObject.SINGLETON, array, 1L));
+    }
+
+    @Test
+    public void testPrimObjectInstVarAtOnlyAccessesFixedFields() {
+        assertSame(image.nilClass, runPrimitive(73, NilObject.SINGLETON, nilClassBinding, 2L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(73, NilObject.SINGLETON, nilClassBinding, 3L));
+        final ArrayObject array = image.asArrayOfObjects(image.characterClass);
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(73, NilObject.SINGLETON, array, 1L));
+        /* All fields of a class are fixed fields. */
+        assertTrue(runPrimitive(73, NilObject.SINGLETON, image.nilClass, CLASS_DESCRIPTION.INLINE_POINTERS + CLASS.NAME + 1L) instanceof NativeObject);
     }
 
     @Test
