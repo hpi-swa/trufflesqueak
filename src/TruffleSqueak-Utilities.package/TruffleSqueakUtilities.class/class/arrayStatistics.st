@@ -1,7 +1,7 @@
 statistics
 arrayStatistics
 	| arrayTypes total |
-	arrayTypes := #(0 0 0 0 0 0).
+	arrayTypes := Array new: 6 withAll: 0.
 	(Array allInstances collect: [ :ea | ea vmObject ]) do: [ :ea |
 		ea isEmptyType ifTrue: [ arrayTypes at: 1 put: (arrayTypes at: 1) + 1 ].
 		ea isBooleanType ifTrue: [ arrayTypes at: 2 put: (arrayTypes at: 2) + 1 ].
