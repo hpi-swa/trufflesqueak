@@ -14,6 +14,8 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -28,13 +30,17 @@ import java.util.logging.Level;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.OS;
@@ -62,6 +68,11 @@ public final class ThreadedFFI {
 
     /** All native memory, used to access memory through raw addresses. */
     private static final MemorySegment NATIVE_MEMORY = MemorySegment.NULL.reinterpret(Long.MAX_VALUE);
+
+    /* Instance variables of TFCallback (see primitiveRegisterCallback). */
+    public static final int CALLBACK_DATA_INDEX = 1;
+    public static final int CALLBACK_PARAMETER_TYPES_INDEX = 2;
+    public static final int CALLBACK_RETURN_TYPE_INDEX = 3;
 
     private static final long PINNED_OBJECT_ADDRESS_BASE = 0x4000_0000_0000_0000L;
     private static final long TYPE_HANDLE_BASE = 0x5000_0000_0000_0000L;
@@ -181,6 +192,10 @@ public final class ThreadedFFI {
     private final TreeMap<Long, WeakReference<NativeObject>> pinnedObjects = new TreeMap<>();
     /** The native memory of objects that were passed to C code (see {@link #copyToNative}). */
     private final WeakHashMap<NativeObject, MemorySegment> nativeCopies = new WeakHashMap<>();
+    private final HashMap<Long, Callback> callbacks = new HashMap<>();
+    private MethodHandle getSurfaceFormatHandle;
+    private MethodHandle lockSurfaceHandle;
+    private MethodHandle unlockSurfaceHandle;
     private long nextPinnedObjectAddress = PINNED_OBJECT_ADDRESS_BASE;
     private long nextStructHandle = TYPE_HANDLE_BASE + (MAX_BASIC_TYPE + 1) * HANDLE_ALIGNMENT;
     private long nextDefinitionHandle = DEFINITION_HANDLE_BASE;
@@ -868,6 +883,171 @@ public final class ThreadedFFI {
 
     public static String utf8String(final NativeObject bytes) {
         return new String(bytes.getByteStorage(), StandardCharsets.UTF_8);
+    }
+
+    /*
+     * Callbacks
+     */
+
+    /**
+     * A function pointer that C code can call to run a block of the image. The Pharo VM queues the
+     * invocations of such a function and lets a process of the image execute them, while the C code
+     * waits. Here, the block is evaluated directly on the calling thread (see
+     * {@link #executeCallback}), so that callbacks must not depend on process switches.
+     */
+    private static final class Callback {
+        private static final MethodHandle INVOKE;
+
+        static {
+            try {
+                INVOKE = MethodHandles.lookup().findVirtual(Callback.class, "invoke", MethodType.methodType(Object.class, Object[].class));
+            } catch (final ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private final ThreadedFFI ffi;
+        private final WeakReference<AbstractPointersObject> callbackObject;
+        private final Type[] parameterTypes;
+        private final Type returnType;
+        private final Arena arena = Arena.ofShared();
+
+        private Callback(final ThreadedFFI ffi, final AbstractPointersObject callbackObject, final Type[] parameterTypes, final Type returnType) {
+            this.ffi = ffi;
+            this.callbackObject = new WeakReference<>(callbackObject);
+            this.parameterTypes = parameterTypes;
+            this.returnType = returnType;
+        }
+
+        @SuppressWarnings("unused") // called through INVOKE
+        private Object invoke(final Object[] arguments) {
+            return ffi.executeCallback(this, arguments);
+        }
+    }
+
+    /** Answers the address of a new function that evaluates the block of a TFCallback. */
+    public long registerCallback(final AbstractPointersObject callbackObject, final Type[] parameterTypes, final Type returnType) {
+        final MemoryLayout[] parameterLayouts = new MemoryLayout[parameterTypes.length];
+        for (int i = 0; i < parameterTypes.length; i++) {
+            if (parameterTypes[i].layout == null || parameterTypes[i].kind == Kind.STRUCT) {
+                throw PrimitiveFailed.BAD_ARGUMENT;
+            }
+            parameterLayouts[i] = parameterTypes[i].layout;
+        }
+        if (returnType.kind == Kind.STRUCT) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+        final FunctionDescriptor descriptor = returnType.layout == null ? FunctionDescriptor.ofVoid(parameterLayouts) : FunctionDescriptor.of(returnType.layout, parameterLayouts);
+        final Callback callback = new Callback(this, callbackObject, parameterTypes, returnType);
+        try {
+            final MethodHandle handle = Callback.INVOKE.bindTo(callback).asCollector(Object[].class, parameterTypes.length).asType(descriptor.toMethodType());
+            final long address = linker.upcallStub(handle, descriptor, callback.arena).address();
+            callbacks.put(address, callback);
+            return address;
+        } catch (final Throwable e) {
+            callback.arena.close();
+            throw failWith(e);
+        }
+    }
+
+    public void unregisterCallback(final long address) {
+        final Callback callback = callbacks.remove(address);
+        if (callback != null) {
+            callback.arena.close();
+        }
+    }
+
+    /** See TFCallbackInvocation>>#execute. */
+    private Object executeCallback(final Callback callback, final Object[] nativeArguments) {
+        try {
+            final AbstractPointersObject callbackObject = callback.callbackObject.get();
+            if (callbackObject != null && callbackObject.instVarAt0Slow(CALLBACK_PARAMETER_TYPES_INDEX) instanceof final ArrayObject parameterTypeObjects &&
+                            callbackObject.instVarAt0Slow(CALLBACK_RETURN_TYPE_INDEX) instanceof final AbstractSqueakObjectWithHash returnTypeObject) {
+                final Object[] typeObjects = ArrayObjectToObjectArrayCopyNode.executeUncached(parameterTypeObjects);
+                final Object[] arguments = new Object[nativeArguments.length];
+                for (int i = 0; i < arguments.length; i++) {
+                    final Object primitiveValue = toSmalltalk(nativeArguments[i], callback.parameterTypes[i], NilObject.SINGLETON);
+                    arguments[i] = ((AbstractSqueakObjectWithHash) typeObjects[i]).send(image, "marshallFromPrimitive:", primitiveValue);
+                }
+                final AbstractSqueakObjectWithHash frontendCallback = (AbstractSqueakObjectWithHash) callbackObject.send(image, "frontendCallback");
+                final Object result = frontendCallback.send(image, "valueWithArguments:", image.asArrayOfObjects(arguments));
+                if (callback.returnType.kind == Kind.VOID) {
+                    return null;
+                }
+                final Object primitiveResult = returnTypeObject.send(image, "marshallToPrimitive:", result);
+                return toNative(primitiveResult, callback.returnType, null, new ArrayList<>(0));
+            }
+        } catch (final Throwable e) {
+            /* Nothing can be unwound through the C code that called the function. */
+            LogUtils.FFI.warning("Callback failed: " + e);
+        }
+        return switch (callback.returnType.kind) {
+            case VOID -> null;
+            case UINT8, SINT8 -> (byte) 0;
+            case UINT16, SINT16 -> (short) 0;
+            case UINT32, SINT32 -> 0;
+            case UINT64, SINT64 -> 0L;
+            case FLOAT -> 0f;
+            case DOUBLE -> 0d;
+            case POINTER, STRUCT -> MemorySegment.NULL;
+        };
+    }
+
+    /*
+     * Surfaces that are registered with functions (see sqSurfaceDispatch in SurfacePlugin.h)
+     */
+
+    /**
+     * Calls getSurfaceFormat and lockSurface of a surface. Answers the address of the pixels (zero
+     * on failure) and stores width, height, depth, isMSB and pitch into the given array.
+     */
+    public long lockSurface(final long getSurfaceFormatFunction, final long lockSurfaceFunction, final long surfaceHandle, final int[] format) {
+        if (getSurfaceFormatFunction == 0 || lockSurfaceFunction == 0) {
+            return 0;
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            if (getSurfaceFormatHandle == null) {
+                getSurfaceFormatHandle = linker.downcallHandle(
+                                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+                lockSurfaceHandle = linker.downcallHandle(FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                                ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+            }
+            final MemorySegment values = arena.allocate(ValueLayout.JAVA_INT, 5);
+            final int ok = (int) getSurfaceFormatHandle.invokeExact(MemorySegment.ofAddress(getSurfaceFormatFunction), surfaceHandle, values, values.asSlice(4), values.asSlice(8),
+                            values.asSlice(12));
+            if (ok == 0) {
+                return 0;
+            }
+            for (int i = 0; i < 4; i++) {
+                format[i] = values.getAtIndex(ValueLayout.JAVA_INT, i);
+            }
+            final long pointer = (long) lockSurfaceHandle.invokeExact(MemorySegment.ofAddress(lockSurfaceFunction), surfaceHandle, values.asSlice(16), 0, 0, format[0], format[1]);
+            format[4] = values.getAtIndex(ValueLayout.JAVA_INT, 4);
+            return pointer;
+        } catch (final Throwable e) {
+            LogUtils.FFI.warning("Locking a surface failed: " + e);
+            return 0;
+        }
+    }
+
+    /** Reads a word from native memory. */
+    public static long readNativeLong(final long address) {
+        return MemorySegment.ofAddress(address).reinterpret(Long.BYTES).get(ValueLayout.JAVA_LONG, 0);
+    }
+
+    public void unlockSurface(final long unlockSurfaceFunction, final long surfaceHandle, final int x, final int y, final int width, final int height) {
+        if (unlockSurfaceFunction == 0) {
+            return;
+        }
+        try {
+            if (unlockSurfaceHandle == null) {
+                unlockSurfaceHandle = linker.downcallHandle(
+                                FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+            }
+            unlockSurfaceHandle.invoke(MemorySegment.ofAddress(unlockSurfaceFunction), surfaceHandle, x, y, width, height);
+        } catch (final Throwable e) {
+            LogUtils.FFI.warning("Unlocking a surface failed: " + e);
+        }
     }
 
     private static PrimitiveFailed failWith(final Throwable e) {

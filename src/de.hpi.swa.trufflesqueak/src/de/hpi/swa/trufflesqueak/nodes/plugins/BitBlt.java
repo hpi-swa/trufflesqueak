@@ -25,7 +25,7 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
-import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin.ManualSurface;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin.Surface;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
@@ -152,6 +152,8 @@ public final class BitBlt {
     private Object destBits;
     private long destBitsBaseOffset;
     private boolean destIsSurface;
+    private Surface destSurface;
+    private Surface sourceSurface;
     private int destDelta;
     private int destDepth;
     private PointersObject destForm;
@@ -1676,10 +1678,11 @@ public final class BitBlt {
         if (!(destBitsValue instanceof final NativeObject destBitsNative)) {
             if (destBitsValue instanceof final Long surfaceID) {
                 /* The bits are in the memory of a surface (see BitBltSimulation>>#queryDestSurface). */
-                final ManualSurface surface = image.getSurfaces().getOrNull(surfaceID);
-                if (surface == null || surface.getPointer() == 0) {
+                final Surface surface = image.getSurfaces().getOrNull(surfaceID);
+                if (surface == null || !surface.lock(image)) {
                     return false;
                 }
+                destSurface = surface;
                 destWidth = surface.getWidth();
                 destHeight = surface.getHeight();
                 destDepth = surface.getDepth();
@@ -1823,10 +1826,11 @@ public final class BitBlt {
         if (!(sourceBitsValue instanceof final NativeObject sourceBitsNative)) {
             if (sourceBitsValue instanceof final Long surfaceID) {
                 /* The bits are in the memory of a surface (see BitBltSimulation>>#querySourceSurface). */
-                final ManualSurface surface = image.getSurfaces().getOrNull(surfaceID);
-                if (surface == null || surface.getPointer() == 0) {
+                final Surface surface = image.getSurfaces().getOrNull(surfaceID);
+                if (surface == null || !surface.lock(image)) {
                     return false;
                 }
+                sourceSurface = surface;
                 sourceWidth = surface.getWidth();
                 sourceHeight = surface.getHeight();
                 sourceDepth = surface.getDepth();
@@ -3463,7 +3467,19 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#unlockSurfaces */
     private void unlockSurfaces() {
-        // Actual unlocking code not needed for TruffleSqueak.
+        /* Only the memory of surfaces is locked. */
+        if (destSurface != null) {
+            if (destIsSurface) {
+                destSurface.unlock(image);
+            }
+            destSurface = null;
+        }
+        if (sourceSurface != null) {
+            if (sourceIsSurface && !noSource) {
+                sourceSurface.unlock(image);
+            }
+            sourceSurface = null;
+        }
     }
 
     /* BitBltSimulation>>#warpBits */

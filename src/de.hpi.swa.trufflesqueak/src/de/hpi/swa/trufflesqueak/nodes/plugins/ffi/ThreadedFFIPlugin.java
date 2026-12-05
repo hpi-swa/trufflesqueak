@@ -247,6 +247,99 @@ public final class ThreadedFFIPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     /*
+     * Callbacks
+     */
+
+    private static Object registerCallback(final SqueakImageContext image, final AbstractPointersObject receiver) {
+        final ThreadedFFI ffi = image.getThreadedFFI();
+        if (receiver.size() <= ThreadedFFI.CALLBACK_RETURN_TYPE_INDEX) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+        final Object[] parameterTypeObjects = arrayElements(receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_PARAMETER_TYPES_INDEX));
+        final Type[] parameterTypes = new Type[parameterTypeObjects.length];
+        for (int i = 0; i < parameterTypes.length; i++) {
+            parameterTypes[i] = ffi.typeForHandle(getHandle(ffi, parameterTypeObjects[i]));
+        }
+        final Type returnType = ffi.typeForHandle(getHandle(ffi, receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_RETURN_TYPE_INDEX)));
+        final Object callbackData = receiver.instVarAt0Slow(ThreadedFFI.CALLBACK_DATA_INDEX);
+        if (!ffi.isExternalAddress(callbackData)) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
+        }
+        final long address = ffi.registerCallback(receiver, parameterTypes, returnType);
+        setHandle(ffi, receiver, address);
+        /* The image identifies the callback by this address and unregisters it with it. */
+        ThreadedFFI.writeAddress((NativeObject) callbackData, address);
+        return receiver;
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveRegisterCallback")
+    protected abstract static class PrimRegisterCallback1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
+        @Specialization
+        @TruffleBoundary
+        protected static final Object doRegister(final AbstractPointersObject receiver,
+                        @Bind final SqueakImageContext image) {
+            return registerCallback(image, receiver);
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveRegisterCallback")
+    protected abstract static class PrimRegisterCallback2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        @TruffleBoundary
+        protected static final Object doRegister(final AbstractPointersObject receiver, @SuppressWarnings("unused") final Object debugString,
+                        @Bind final SqueakImageContext image) {
+            return registerCallback(image, receiver);
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveUnregisterCallback")
+    protected abstract static class PrimUnregisterCallbackNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        @TruffleBoundary
+        protected static final Object doUnregister(final Object receiver, final NativeObject callbackHandle,
+                        @Bind final SqueakImageContext image) {
+            final ThreadedFFI ffi = image.getThreadedFFI();
+            ffi.unregisterCallback(ffi.readAddressOrFail(callbackHandle));
+            return receiver;
+        }
+    }
+
+    /*
+     * Callbacks are executed directly when their function is called (see ThreadedFFI.Callback), so
+     * that the queue of pending callbacks is always empty.
+     */
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveInitilizeCallbacks")
+    protected abstract static class PrimInitializeCallbacksNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        protected static final Object doInitialize(final Object receiver, @SuppressWarnings("unused") final long semaphoreIndex) {
+            return receiver;
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveReadNextCallback")
+    protected abstract static class PrimReadNextCallbackNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final Object doRead(@SuppressWarnings("unused") final Object receiver) {
+            return NilObject.SINGLETON;
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveCallbackReturn")
+    protected abstract static class PrimCallbackReturnNode extends AbstractPrimitiveNode implements Primitive0 {
+        @Specialization
+        protected static final boolean doReturn(@SuppressWarnings("unused") final Object receiver) {
+            return BooleanObject.TRUE;
+        }
+    }
+
+    /*
      * Calls
      */
 
