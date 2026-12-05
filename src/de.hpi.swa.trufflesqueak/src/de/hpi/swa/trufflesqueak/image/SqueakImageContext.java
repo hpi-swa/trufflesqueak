@@ -1054,11 +1054,12 @@ public final class SqueakImageContext {
     }
 
     public String[] getImageArguments() {
-        if (options.imageArguments().length > 0) {
-            return options.imageArguments();
-        } else {
-            return env.getApplicationArguments();
+        final String[] arguments = options.imageArguments().length > 0 ? options.imageArguments() : env.getApplicationArguments();
+        if (isPharo && !isHeadless && arguments.length == 0) {
+            /* Pharo only opens its user interface when asked for it (see SmalltalkImage>>isInteractive). */
+            return new String[]{"--interactive"};
         }
+        return arguments;
     }
 
     public AbstractSqueakObject getSystemAttribute(final int index) {

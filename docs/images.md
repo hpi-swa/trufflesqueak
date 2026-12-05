@@ -56,6 +56,13 @@ trufflesqueak --headless Pharo.image test --no-xterm "Kernel-Tests"
 trufflesqueak --headless Pharo.image --help
 ```
 
+Without `--headless` and without image arguments, TruffleSqueak opens Pharo's user interface (it
+passes `--interactive` to the image, like the Pharo launcher does):
+
+```bash
+trufflesqueak Pharo.image
+```
+
 `--code` evaluates code through Pharo's compiler as well:
 
 ```bash
@@ -71,7 +78,11 @@ Notes:
   native standalones, only functions with signatures that were registered when the standalone was
   built can be called (a restriction of Native Image), and callbacks are not available.
 - Libraries that the image looks up by name (for example `libcairo`, `libgit2`, `libSDL2`) must be
-  installed on the system. Pharo's user interface requires `libSDL2`.
+  installed on the system. Pharo's user interface requires `libSDL2`. The image only searches the
+  directories of the image and the VM, `LD_LIBRARY_PATH`, and the usual x86-64 library directories
+  on Linux, so on other architectures set `LD_LIBRARY_PATH` (for example to
+  `/usr/lib/aarch64-linux-gnu`).
+- `--log.smalltalk.ffi.level=FINER` logs symbol lookups and calls of the foreign function interface.
 - Pharo images see the usual 61-bit SmallInteger range. Integers between 2^60 and 2^63 are
   LargeIntegers for the image, but TruffleSqueak represents them as 64-bit values internally, so
   that code depending on their memory layout (for example serializers) can behave differently.
