@@ -14,6 +14,7 @@ import java.nio.channels.SeekableByteChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -140,15 +141,20 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     private static Object newFileEntry(final SqueakImageContext image, final TruffleFile file, final String fileName) {
-        final Attributes attributes;
+        Attributes attributes;
         try {
             attributes = file.getAttributes(ENTRY_ATTRIBUTES);
         } catch (final IOException e) {
-            // TODO: make this better
-            if (LogUtils.IO.isLoggable(Level.WARNING)) {
-                LogUtils.IO.warning("File must exist: " + file + " (" + e + "). Falling back to nil...");
+            try {
+                /* Describe a symbolic link itself if its target does not exist. */
+                attributes = file.getAttributes(ENTRY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+            } catch (final IOException e2) {
+                // TODO: make this better
+                if (LogUtils.IO.isLoggable(Level.WARNING)) {
+                    LogUtils.IO.warning("File must exist: " + file + " (" + e2 + "). Falling back to nil...");
+                }
+                return NilObject.SINGLETON;
             }
-            return NilObject.SINGLETON;
         }
         final Long creationTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.CREATION_TIME).to(TimeUnit.SECONDS));
         final Long lastModifiedTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.LAST_MODIFIED_TIME).to(TimeUnit.SECONDS));
@@ -238,7 +244,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             } catch (final InvalidPathException e) {
                 return NilObject.SINGLETON;
             }
-            if (file.exists()) {
+            if (file.exists(LinkOption.NOFOLLOW_LINKS)) {
                 return newFileEntry(image, file, fileName);
             } else {
                 return NilObject.SINGLETON;
@@ -286,7 +292,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             long count = index;
             try (DirectoryStream<TruffleFile> stream = directory.newDirectoryStream()) {
                 for (final TruffleFile file : stream) {
-                    if (count-- <= 1 && file.exists()) {
+                    if (count-- <= 1) {
                         return newFileEntry(image, file);
                     }
                 }
@@ -399,7 +405,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         protected static final Object doDelete(final Object receiver, final NativeObject nativeFileName,
                         @Bind final SqueakImageContext image) {
             final TruffleFile file = asPublicTruffleFile(image, nativeFileName);
-            if (!file.exists()) {
+            if (!file.exists(LinkOption.NOFOLLOW_LINKS)) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
             try {

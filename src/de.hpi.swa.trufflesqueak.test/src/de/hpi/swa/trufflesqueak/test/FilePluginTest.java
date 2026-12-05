@@ -8,9 +8,12 @@ package de.hpi.swa.trufflesqueak.test;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assume.assumeFalse;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.stream.Stream;
@@ -20,6 +23,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.util.OS;
 
 public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
     private Path directory;
@@ -89,5 +93,19 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         } finally {
             evaluate("nil tsSetWorkingDirectory: '" + original + "'");
         }
+    }
+
+    /** Like the OpenSmalltalk VM, describe and delete symbolic links without a target. */
+    @Test
+    public void testBrokenSymbolicLink() throws IOException {
+        assumeFalse("Creating symbolic links requires privileges on Windows", OS.isWindows());
+        Files.createFile(directory.resolve("a"));
+        Files.createFile(directory.resolve("b"));
+        final Path link = Files.createSymbolicLink(directory.resolve("broken"), directory.resolve("missing"));
+        final String entries = "((1 to: 4) collect: [:i | (FileDirectory default primLookupEntryIn: " + path("") + " index: i) ifNotNil: [:entry | entry first]])";
+        assertEquals(true, evaluate("| e | e := " + entries + ". e last isNil and: [e allButLast asSet = #('a' 'b' 'broken') asSet]"));
+        assertEquals(true, evaluate("(FileDirectory default primLookupEntryIn: " + path("") + " name: 'broken') first = 'broken'"));
+        assertTrueWithStream("(FileDirectory default primDeleteFileNamed: " + path("broken") + ") notNil");
+        assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
     }
 }
