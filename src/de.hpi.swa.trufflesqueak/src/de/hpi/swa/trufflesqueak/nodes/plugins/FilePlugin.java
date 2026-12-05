@@ -7,12 +7,17 @@
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -34,6 +39,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.io.BufferedFileChannel;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -54,9 +60,12 @@ import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 
 public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     private static final List<AttributeDescriptor<? extends Comparable<?>>> ENTRY_ATTRIBUTES = List.of(
-                    TruffleFile.LAST_MODIFIED_TIME, TruffleFile.CREATION_TIME, TruffleFile.IS_DIRECTORY, TruffleFile.SIZE);
+                    TruffleFile.LAST_MODIFIED_TIME, TruffleFile.CREATION_TIME, TruffleFile.IS_DIRECTORY, TruffleFile.SIZE, TruffleFile.IS_SYMBOLIC_LINK);
     private static final EnumSet<StandardOpenOption> OPTIONS_DEFAULT = EnumSet.of(StandardOpenOption.READ);
     private static final EnumSet<StandardOpenOption> OPTIONS_WRITEABLE = EnumSet.of(StandardOpenOption.WRITE, StandardOpenOption.READ, StandardOpenOption.CREATE);
+
+    /* Ints are transferred in chunks to bound the size of the intermediate buffer. */
+    private static final int MAX_INTS_PER_TRANSFER = 16 * 1024;
 
     public static final class STDIO_HANDLES {
         public static final byte IN = 0;
@@ -101,12 +110,39 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             return fd.getHiddenObject() instanceof Byte;
         }
 
+        protected static final boolean isStdinFileDescriptor(final PointersObject fd) {
+            return isStdioFileDescriptor(fd) && (byte) fd.getHiddenObject() == STDIO_HANDLES.IN;
+        }
+
         protected static final boolean isStdoutFileDescriptor(final PointersObject fd) {
             return isStdioFileDescriptor(fd) && (byte) fd.getHiddenObject() == STDIO_HANDLES.OUT;
         }
 
         protected static final boolean isStderrFileDescriptor(final PointersObject fd) {
             return isStdioFileDescriptor(fd) && (byte) fd.getHiddenObject() == STDIO_HANDLES.ERROR;
+        }
+    }
+
+    private static ByteBuffer allocateIntTransferBuffer(final int numInts) {
+        return ByteBuffer.allocate(Math.min(numInts, MAX_INTS_PER_TRANSFER) * Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    /**
+     * The state of the directory listing in progress. Like the OpenSmalltalk VM, primitiveDirectoryLookup
+     * remembers the directory of the last lookup, so that looking up all entries one after the other
+     * reads the directory once instead of once per entry.
+     */
+    public static final class DirectoryListing {
+        private String pathName;
+        private TruffleFile[] files; // null until the second entry is looked up
+        private int numFilesRead;
+        private long nextIndex;
+
+        private void clear() {
+            pathName = null;
+            files = null;
+            numFilesRead = 0;
+            nextIndex = 0;
         }
     }
 
@@ -120,35 +156,48 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
     @TruffleBoundary(transferToInterpreterOnException = false)
     private static SeekableByteChannel createChannelOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
-        final TruffleFile parent = truffleFile.getParent();
-        if (parent == null || !parent.exists() || !writableFlag && !truffleFile.exists()) {
-            throw PrimitiveFailed.GENERIC_ERROR;
-        }
         try {
-            final SeekableByteChannel channel = truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT);
+            final SeekableByteChannel channel = new BufferedFileChannel(truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT), writableFlag);
+            /* Buffered bytes are written to the file when the channel is closed. */
             image.env.registerOnDispose(channel);
             return channel;
+        } catch (final NoSuchFileException e) {
+            throw PrimitiveFailed.GENERIC_ERROR; // the file or its directory does not exist
         } catch (IOException | UnsupportedOperationException | SecurityException e) {
             log("Failed to create SeekableByteChannel", e);
             throw PrimitiveFailed.GENERIC_ERROR;
         }
     }
 
-    private static Object newFileEntry(final SqueakImageContext image, final TruffleFile file) {
-        return newFileEntry(image, file, file.getName());
-    }
-
     private static Object newFileEntry(final SqueakImageContext image, final TruffleFile file, final String fileName) {
-        final Attributes attributes;
-        try {
-            attributes = file.getAttributes(ENTRY_ATTRIBUTES);
-        } catch (final IOException e) {
-            // TODO: make this better
-            if (LogUtils.IO.isLoggable(Level.WARNING)) {
-                LogUtils.IO.warning("File must exist: " + file + " (" + e + "). Falling back to nil...");
-            }
+        final Attributes attributes = readEntryAttributes(file);
+        if (attributes == null) {
             return NilObject.SINGLETON;
         }
+        return newFileEntry(image, attributes, fileName);
+    }
+
+    /**
+     * Reads the attributes of a file with a single lookup, unless it is a symbolic link. Answers
+     * null if the file does not exist. Symbolic links are followed if their target exists.
+     */
+    private static Attributes readEntryAttributes(final TruffleFile file) {
+        try {
+            final Attributes attributes = file.getAttributes(ENTRY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+            if (attributes.get(TruffleFile.IS_SYMBOLIC_LINK)) {
+                try {
+                    return file.getAttributes(ENTRY_ATTRIBUTES);
+                } catch (final IOException e) {
+                    return attributes; // describe the link itself if its target does not exist
+                }
+            }
+            return attributes;
+        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+            return null;
+        }
+    }
+
+    private static Object newFileEntry(final SqueakImageContext image, final Attributes attributes, final String fileName) {
         final Long creationTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.CREATION_TIME).to(TimeUnit.SECONDS));
         final Long lastModifiedTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.LAST_MODIFIED_TIME).to(TimeUnit.SECONDS));
         final Boolean isDirectory = attributes.get(TruffleFile.IS_DIRECTORY);
@@ -171,12 +220,10 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             if (file.exists()) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            final TruffleFile parent = file.getParent();
-            if (parent == null || !parent.exists()) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
             try {
                 file.createDirectory();
+            } catch (final NoSuchFileException e) {
+                throw PrimitiveFailed.andTransferToInterpreter(); // the parent directory does not exist
             } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to create directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
@@ -192,8 +239,12 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "fullPath.isByteType()")
         protected static final Object doDelete(final Object receiver, final NativeObject fullPath,
                         @Bind final SqueakImageContext image) {
+            final TruffleFile file = asPublicTruffleFile(image, fullPath);
+            if (!file.isDirectory(LinkOption.NOFOLLOW_LINKS)) {
+                throw PrimitiveFailed.andTransferToInterpreter();
+            }
             try {
-                asPublicTruffleFile(image, fullPath).delete();
+                file.delete();
             } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to delete directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
@@ -237,11 +288,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             } catch (final InvalidPathException e) {
                 return NilObject.SINGLETON;
             }
-            if (file.exists()) {
-                return newFileEntry(image, file, fileName);
-            } else {
-                return NilObject.SINGLETON;
-            }
+            return newFileEntry(image, file, fileName);
         }
     }
 
@@ -278,21 +325,53 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             if (OS.isWindows() && !pathName.endsWith("\\")) {
                 pathName += "\\"; // new File("C:") will fail, we need to add a trailing backslash.
             }
-            final TruffleFile directory = asPublicTruffleFile(image, pathName);
-            if (!(directory.isDirectory() && directory.isReadable())) {
-                throw PrimitiveFailed.GENERIC_ERROR;
-            }
-            long count = index;
-            try (DirectoryStream<TruffleFile> stream = directory.newDirectoryStream()) {
-                for (final TruffleFile file : stream) {
-                    if (count-- <= 1 && file.exists()) {
-                        return newFileEntry(image, file);
-                    }
+            final DirectoryListing listing = image.directoryListing;
+            final boolean isNextLookup = index > 1 && index == listing.nextIndex && pathName.equals(listing.pathName);
+            if (!(isNextLookup && listing.files != null)) {
+                /* Skip the files of previous lookups, or as many files as the index requires. */
+                final long numFilesToSkip = isNextLookup ? listing.numFilesRead : index - 1;
+                listing.clear();
+                final TruffleFile directory = asPublicTruffleFile(image, pathName);
+                if (!directory.isDirectory()) {
+                    throw PrimitiveFailed.GENERIC_ERROR;
                 }
-            } catch (final IOException e) {
-                log("Failed to access directory", e);
-                throw PrimitiveFailed.GENERIC_ERROR;
+                try (DirectoryStream<TruffleFile> stream = directory.newDirectoryStream()) {
+                    if (index == 1) {
+                        /* Do not read the entire directory, the first entry is often all that is needed. */
+                        int numFilesRead = 0;
+                        for (final TruffleFile file : stream) {
+                            numFilesRead++;
+                            final Attributes attributes = readEntryAttributes(file);
+                            if (attributes != null) {
+                                listing.pathName = pathName;
+                                listing.nextIndex = 2;
+                                listing.numFilesRead = numFilesRead;
+                                return newFileEntry(image, attributes, file.getName());
+                            }
+                        }
+                        return NilObject.SINGLETON;
+                    }
+                    final ArrayList<TruffleFile> files = new ArrayList<>();
+                    for (final TruffleFile file : stream) {
+                        files.add(file);
+                    }
+                    listing.pathName = pathName;
+                    listing.files = files.toArray(new TruffleFile[0]);
+                    listing.numFilesRead = (int) Math.min(numFilesToSkip, listing.files.length);
+                } catch (IOException | SecurityException e) {
+                    log("Failed to access directory", e);
+                    throw PrimitiveFailed.GENERIC_ERROR;
+                }
             }
+            while (listing.numFilesRead < listing.files.length) {
+                final TruffleFile file = listing.files[listing.numFilesRead++];
+                final Attributes attributes = readEntryAttributes(file);
+                if (attributes != null) { // otherwise, the file has been deleted in the meantime
+                    listing.nextIndex = index + 1;
+                    return newFileEntry(image, attributes, file.getName());
+                }
+            }
+            listing.clear();
             return NilObject.SINGLETON;
         }
 
@@ -353,8 +432,16 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             }
         }
 
+        /* Like feof, stdin is at its end only after reading from it has reached the end. */
         @SuppressWarnings("unused")
-        @Specialization(guards = "isStdioFileDescriptor(fd)")
+        @Specialization(guards = "isStdinFileDescriptor(fd)")
+        protected static final boolean doAtEndStdin(final Object receiver, final PointersObject fd,
+                        @Bind final SqueakImageContext image) {
+            return BooleanObject.wrap(image.stdinAtEnd);
+        }
+
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"isStdioFileDescriptor(fd)", "!isStdinFileDescriptor(fd)"})
         protected static final Object doAtEndStdio(final Object receiver, final PointersObject fd) {
             throw PrimitiveFailed.GENERIC_ERROR;
         }
@@ -397,13 +484,11 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "nativeFileName.isByteType()")
         protected static final Object doDelete(final Object receiver, final NativeObject nativeFileName,
                         @Bind final SqueakImageContext image) {
-            final TruffleFile file = asPublicTruffleFile(image, nativeFileName);
-            if (!file.exists()) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
             try {
-                file.delete();
-            } catch (final IOException e) {
+                asPublicTruffleFile(image, nativeFileName).delete();
+            } catch (final NoSuchFileException e) {
+                throw PrimitiveFailed.andTransferToInterpreter(); // the file does not exist
+            } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to delete file", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
@@ -442,8 +527,21 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = "!isStdioFileDescriptor(fd)")
-        protected static final Object doFlush(final Object receiver, @SuppressWarnings("unused") final PointersObject fd) {
+        protected static final Object doFlush(final Object receiver, final PointersObject fd) {
+            if (getChannelOrNil(fd) instanceof final BufferedFileChannel channel) {
+                flushChannelOrFail(channel);
+            }
             return receiver;
+        }
+
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        private static void flushChannelOrFail(final BufferedFileChannel channel) {
+            try {
+                channel.flush();
+            } catch (final IOException e) {
+                log("Failed to flush file", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
         }
     }
 
@@ -502,40 +600,61 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "target.isIntType()", "inBounds(startIndex, count, target.getIntLength())"})
         protected static final long doReadInts(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final NativeObject target, final long startIndex, final long count) {
-            final ByteBuffer dst = allocate((int) count * Integer.BYTES);
-            final long readBytes = readFrom(getChannelOrPrimFail(fd), dst);
-            final long actualReadBytes = Math.max(readBytes, 0L);
-            final byte[] bytes = getBytes(dst);
-            final long readInts = actualReadBytes / Integer.BYTES;
-            // TODO: could use UnsafeUtils.copyMemory here?
-            for (int index = 0; index < readInts; index++) {
-                target.setInt(startIndex - 1 + index, VarHandleUtils.getInt(bytes, index));
-            }
-            return readInts;
-        }
-
-        @TruffleBoundary
-        private static ByteBuffer allocate(final int count) {
-            return ByteBuffer.allocate(count);
+            return readInts(getChannelOrPrimFail(fd), target.getIntStorage(), (int) startIndex - 1, (int) count);
         }
 
         @TruffleBoundary(transferToInterpreterOnException = false)
-        private static int readFrom(final SeekableByteChannel channel, final ByteBuffer dst) {
+        private static long readInts(final SeekableByteChannel channel, final int[] ints, final int startIndex, final int count) {
+            final ByteBuffer buffer = allocateIntTransferBuffer(count);
+            int readInts = 0;
             try {
-                return channel.read(dst);
+                while (readInts < count) {
+                    buffer.clear().limit(Math.min(count - readInts, MAX_INTS_PER_TRANSFER) * Integer.BYTES);
+                    while (buffer.hasRemaining() && channel.read(buffer) > 0) {
+                        // Continue after short reads, an int may otherwise be read only in part.
+                    }
+                    final int numInts = buffer.position() / Integer.BYTES;
+                    buffer.flip().asIntBuffer().get(ints, startIndex + readInts, numInts);
+                    readInts += numInts;
+                    if (buffer.limit() < buffer.capacity() || numInts == 0) {
+                        break; // end of file
+                    }
+                }
             } catch (final IOException e) {
                 log("Failed to read from channel", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
             }
+            return readInts;
         }
 
-        @TruffleBoundary
-        private static byte[] getBytes(final ByteBuffer dst) {
-            return dst.array();
+        @Specialization(guards = {"isStdinFileDescriptor(fd)", "target.isByteType()", "inBounds(startIndex, count, target.getByteLength())"})
+        protected static final long doReadBytesFromStdin(@SuppressWarnings("unused") final Object receiver, @SuppressWarnings("unused") final PointersObject fd, final NativeObject target,
+                        final long startIndex, final long count,
+                        @Bind final SqueakImageContext image) {
+            return readFromStdin(image, target.getByteStorage(), (int) startIndex - 1, (int) count);
+        }
+
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        private static long readFromStdin(final SqueakImageContext image, final byte[] bytes, final int startIndex, final int count) {
+            if (count == 0) {
+                return 0L;
+            }
+            final InputStream in = image.env.in();
+            try {
+                final int read = in.read(bytes, startIndex, count);
+                if (read < 0) {
+                    image.stdinAtEnd = true;
+                    return 0L;
+                }
+                return read;
+            } catch (final IOException e) {
+                log("Failed to read from stdin", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
         }
 
         @SuppressWarnings("unused")
-        @Specialization(guards = {"isStdioFileDescriptor(fd)"})
+        @Specialization(guards = {"isStdioFileDescriptor(fd)", "!isStdinFileDescriptor(fd)"})
         protected static final Object doReadStdio(final Object receiver, final PointersObject fd, final NativeObject target, final long startIndex, final long longCount) {
             throw PrimitiveFailed.GENERIC_ERROR;
         }
@@ -550,7 +669,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
                         @Bind final SqueakImageContext image) {
             try {
                 asPublicTruffleFile(image, oldName).move(asPublicTruffleFile(image, newName));
-            } catch (final IOException e) {
+            } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to move file", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
@@ -638,7 +757,17 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary(transferToInterpreterOnException = false)
         private static void truncate(final SeekableByteChannel channel, final long to) {
             try {
-                channel.truncate(to);
+                if (to > channel.size()) {
+                    /* Channels cannot be extended by truncating, write the new last byte instead. */
+                    final long position = channel.position();
+                    channel.position(to - 1);
+                    channel.write(ByteBuffer.allocate(1));
+                    channel.position(position);
+                } else {
+                    channel.truncate(to);
+                }
+            } catch (final NonWritableChannelException e) {
+                throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
             } catch (IllegalArgumentException | IOException e) {
                 log("Failed to truncate file", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
@@ -679,25 +808,48 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "content.isIntType()", "inBounds(startIndex, count, content.getIntLength())"})
-        @TruffleBoundary(transferToInterpreterOnException = false)
         protected static final long doWriteInt(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final NativeObject content, final long startIndex, final long count) {
-            // TODO: use ByteBuffer or UnsafeUtils here?
-            final int[] ints = content.getIntStorage();
-            final byte[] bytes = new byte[(int) count * Integer.BYTES];
-            for (int i = 0; i < count; i++) {
-                VarHandleUtils.putInt(bytes, i, ints[(int) (startIndex - 1 + i)]);
+            return writeInts(getChannelOrPrimFail(fd), content.getIntStorage(), (int) startIndex - 1, (int) count);
+        }
+
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        private static long writeInts(final SeekableByteChannel channel, final int[] ints, final int startIndex, final int count) {
+            final ByteBuffer buffer = allocateIntTransferBuffer(count);
+            int writtenInts = 0;
+            try {
+                while (writtenInts < count) {
+                    final int numInts = Math.min(count - writtenInts, MAX_INTS_PER_TRANSFER);
+                    buffer.clear().limit(numInts * Integer.BYTES);
+                    buffer.asIntBuffer().put(ints, startIndex + writtenInts, numInts);
+                    while (buffer.hasRemaining()) {
+                        channel.write(buffer);
+                    }
+                    writtenInts += numInts;
+                }
+            } catch (final NonWritableChannelException e) {
+                throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
+            } catch (final IOException e) {
+                log("Failed to write to file", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
             }
-            return fileWriteFromAt(fd, count, bytes, 1, 4);
+            return writtenInts;
         }
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "inBounds(startIndex, count, WORD_LENGTH)"})
         protected static final long doWriteDouble(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final double content, final long startIndex, final long count) {
-            return fileWriteFromAt(fd, count, FloatObject.getBytes(content), startIndex, 8);
+            return fileWriteFromAt(fd, count, toWords(content), startIndex, Integer.BYTES);
         }
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "inBounds(startIndex, count, WORD_LENGTH)"})
         protected static final long doWriteFloatObject(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final FloatObject content, final long startIndex, final long count) {
-            return fileWriteFromAt(fd, count, content.getBytes(), startIndex, 8);
+            return fileWriteFromAt(fd, count, toWords(content.getValue()), startIndex, Integer.BYTES);
+        }
+
+        /* A Float consists of two 32-bit words, which are written in memory order. */
+        private static byte[] toWords(final double value) {
+            final byte[] bytes = new byte[Long.BYTES];
+            VarHandleUtils.putLong(bytes, 0, Double.doubleToRawLongBits(value));
+            return bytes;
         }
 
         private static long fileWriteFromAt(final PointersObject fd, final long count, final byte[] bytes, final long startIndex, final int elementSize) {
@@ -711,6 +863,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         private static int fileWriteFromAtInternal(final SeekableByteChannel channel, final byte[] bytes, final int offset, final int length) {
             try {
                 return channel.write(ByteBuffer.wrap(bytes, offset, length));
+            } catch (final NonWritableChannelException e) {
+                throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
             } catch (final IOException e) {
                 log("Failed to write to file", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
@@ -760,11 +914,17 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
         public static final void setWorkingDirectoryOrFail(final SqueakImageContext image, final NativeObject path) {
             final Env env = image.env;
-            final TruffleFile file = env.getPublicTruffleFile(path.asStringUnsafe());
-            if (!file.exists()) {
+            try {
+                /* The working directory must be an absolute path to a directory. */
+                final TruffleFile file = env.getPublicTruffleFile(path.asStringUnsafe()).getAbsoluteFile();
+                if (!file.isDirectory()) {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
+                env.setCurrentWorkingDirectory(file);
+            } catch (IllegalArgumentException | UnsupportedOperationException | SecurityException e) {
+                log("Failed to set working directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            env.setCurrentWorkingDirectory(file);
         }
     }
 }

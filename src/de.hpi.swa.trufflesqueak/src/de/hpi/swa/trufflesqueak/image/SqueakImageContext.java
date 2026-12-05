@@ -77,6 +77,7 @@ import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsState;
 import de.hpi.swa.trufflesqueak.nodes.plugins.B2D;
 import de.hpi.swa.trufflesqueak.nodes.plugins.BitBlt;
+import de.hpi.swa.trufflesqueak.nodes.plugins.FilePlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.JPEGReader;
 import de.hpi.swa.trufflesqueak.nodes.plugins.Zip;
 import de.hpi.swa.trufflesqueak.nodes.plugins.network.SqueakSocketContext;
@@ -232,12 +233,14 @@ public final class SqueakImageContext {
     /* Plugins (fields sorted alphabetically) */
     public final B2D b2d = new B2D(this);
     public final BitBlt bitblt = new BitBlt(this);
+    public final FilePlugin.DirectoryListing directoryListing = new FilePlugin.DirectoryListing();
     public String[] dropPluginFileList = ArrayUtils.EMPTY_STRINGS_ARRAY;
     public final ArrayList<Object> interpreterProxyObjects = new ArrayList<>();
     public final JPEGReader jpegReader = new JPEGReader();
     public final Map<String, SymbolLookup> loadedLibraries = new HashMap<>();
     @CompilationFinal(dimensions = 1) private final byte[] sessionId = new byte[4];
     public final SqueakSocketContext squeakSocketContext = new SqueakSocketContext();
+    public boolean stdinAtEnd;
     public final Zip zip = new Zip();
 
     public SqueakImageContext(final SqueakLanguage squeakLanguage, final SqueakLanguage.Env environment) {
