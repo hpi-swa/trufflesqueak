@@ -63,6 +63,19 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
     }
 
     @Test
+    public void testPrimSizeInBytesOfInstance() {
+        /* Instances of CompiledMethod have a header word and data words of 8 bytes each. */
+        assertEquals(16L, runPrimitive(181, image.compiledMethodClass, 0L));
+        assertEquals(16L, runPrimitive(181, image.compiledMethodClass, 8L));
+        assertEquals(24L, runPrimitive(181, image.compiledMethodClass, 9L));
+        /* Objects with 255 or more words have a second header word. */
+        assertEquals(8L * (254 + 1), runPrimitive(181, image.compiledMethodClass, 8L * 254));
+        assertEquals(8L * (255 + 2), runPrimitive(181, image.compiledMethodClass, 8L * 255));
+        /* Classes without indexable fields do not accept a size. */
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(181, image.nilClass, 1L));
+    }
+
+    @Test
     public void testPrimPointsToInDoubleArray() {
         final ArrayObject array = ArrayObject.createWithStorage(image.arrayClass, new double[]{1.5, -0.0, ArrayObject.DOUBLE_NIL_TAG});
         assertTrue((boolean) runPrimitive(132, array, NilObject.SINGLETON));
