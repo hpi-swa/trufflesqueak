@@ -411,7 +411,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             }
             try {
                 file.delete();
-            } catch (final IOException e) {
+            } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to delete file", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
