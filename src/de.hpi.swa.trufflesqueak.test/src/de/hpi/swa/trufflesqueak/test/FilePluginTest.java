@@ -135,6 +135,9 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
             assertTrueWithStream("[FileDirectory default primCreateDirectory: 'missing/directory'. false] on: Error do: [:e | true]");
             assertTrue(Files.isDirectory(directory.resolve("relative")));
             assertTrue(Files.isRegularFile(directory.resolve("relative.txt")));
+            assertTrueWithStream("(FileDirectory default primDeleteFileNamed: 'relative.txt') notNil");
+            assertTrueWithStream("(FileDirectory default primDeleteFileNamed: 'missing.txt') isNil");
+            assertFalse(Files.exists(directory.resolve("relative.txt")));
         } finally {
             evaluate("nil tsSetWorkingDirectory: '" + original + "'");
         }
