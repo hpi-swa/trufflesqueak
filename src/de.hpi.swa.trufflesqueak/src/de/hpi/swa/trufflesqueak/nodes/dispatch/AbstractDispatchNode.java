@@ -6,13 +6,14 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 
 public abstract class AbstractDispatchNode extends AbstractNode {
-    protected final NativeObject selector;
+    protected final AbstractSqueakObjectWithClassAndHash selector;
 
-    AbstractDispatchNode(final NativeObject selector) {
+    AbstractDispatchNode(final AbstractSqueakObjectWithClassAndHash selector) {
         this.selector = selector;
     }
 

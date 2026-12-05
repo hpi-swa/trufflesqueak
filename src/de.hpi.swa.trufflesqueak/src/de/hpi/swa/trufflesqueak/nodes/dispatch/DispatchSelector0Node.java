@@ -28,6 +28,7 @@ import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -46,7 +47,7 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
 public final class DispatchSelector0Node extends DispatchSelectorNode {
     public abstract static class Dispatch0Node extends AbstractDispatchNode {
-        Dispatch0Node(final NativeObject selector) {
+        Dispatch0Node(final AbstractSqueakObjectWithClassAndHash selector) {
             super(selector);
         }
 
@@ -77,12 +78,12 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
         public abstract Object execute(VirtualFrame frame, Object receiver);
 
         @NeverDefault
-        protected static final DispatchDirect0Node create(final NativeObject selector, final LookupClassGuard guard) {
+        protected static final DispatchDirect0Node create(final AbstractSqueakObjectWithClassAndHash selector, final LookupClassGuard guard) {
             return create(selector, guard, false);
         }
 
         @NeverDefault
-        public static final DispatchDirect0Node create(final NativeObject selector, final LookupClassGuard guard, final boolean canPrimFail) {
+        public static final DispatchDirect0Node create(final AbstractSqueakObjectWithClassAndHash selector, final LookupClassGuard guard, final boolean canPrimFail) {
             final ClassObject receiverClass = guard.getSqueakClassInternal(null);
             return create(selector, receiverClass, canPrimFail);
         }
@@ -95,7 +96,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
         }
 
         @NeverDefault
-        public static final DispatchDirect0Node create(final NativeObject selector, final ClassObject lookupClass, final boolean canPrimFail) {
+        public static final DispatchDirect0Node create(final AbstractSqueakObjectWithClassAndHash selector, final ClassObject lookupClass, final boolean canPrimFail) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
             final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult);
             if (lookupResult instanceof final CompiledCodeObject lookupMethod) {
@@ -135,7 +136,8 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
             return new DispatchDirectMethod0Node(assumptions, method);
         }
 
-        private static DispatchDirectMessageFallback0Node createMessageFallbackNode(final NativeObject selector, final Assumption[] assumptions, final ClassObject receiverClass) {
+        private static DispatchDirectMessageFallback0Node createMessageFallbackNode(final AbstractSqueakObjectWithClassAndHash selector, final Assumption[] assumptions,
+                        final ClassObject receiverClass) {
             final CompiledCodeObject fallbackMethod = receiverClass.resolveDispatchFailure(selector);
             return new DispatchDirectMessageFallback0Node(assumptions, selector, fallbackMethod);
         }
@@ -208,11 +210,11 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
     }
 
     static final class DispatchDirectMessageFallback0Node extends DispatchDirect0Node {
-        private final NativeObject selector;
+        private final AbstractSqueakObjectWithClassAndHash selector;
         @Child private DirectCallNode callNode;
         @Child private CreateMessageNode createMessageNode = CreateMessageNodeGen.create();
 
-        DispatchDirectMessageFallback0Node(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject dnuMethod) {
+        DispatchDirectMessageFallback0Node(final Assumption[] assumptions, final AbstractSqueakObjectWithClassAndHash selector, final CompiledCodeObject dnuMethod) {
             super(assumptions);
             this.selector = selector;
             callNode = DirectCallNode.create(dnuMethod.getCallTarget());
@@ -226,11 +228,11 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
     }
 
     static final class DispatchDirectObjectAsMethod0Node extends DispatchDirect0Node {
-        private final NativeObject selector;
+        private final AbstractSqueakObjectWithClassAndHash selector;
         private final Object targetObject;
         @Child private DirectCallNode callNode;
 
-        DispatchDirectObjectAsMethod0Node(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject runWithInMethod, final Object targetObject) {
+        DispatchDirectObjectAsMethod0Node(final Assumption[] assumptions, final AbstractSqueakObjectWithClassAndHash selector, final CompiledCodeObject runWithInMethod, final Object targetObject) {
             super(assumptions);
             this.selector = selector;
             callNode = DirectCallNode.create(runWithInMethod.getCallTarget());
@@ -245,10 +247,10 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
 
     @GenerateInline(false)
     public abstract static class DispatchIndirect0Node extends AbstractNode {
-        public abstract Object execute(VirtualFrame frame, boolean canPrimFail, NativeObject selector, Object receiver);
+        public abstract Object execute(VirtualFrame frame, boolean canPrimFail, AbstractSqueakObjectWithClassAndHash selector, Object receiver);
 
         @Specialization
-        protected static final Object doIndirect(final VirtualFrame frame, final boolean canPrimFail, final NativeObject selector, final Object receiver,
+        protected static final Object doIndirect(final VirtualFrame frame, final boolean canPrimFail, final AbstractSqueakObjectWithClassAndHash selector, final Object receiver,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode,
                         @Cached final ResolveMethodNode methodNode,
@@ -320,18 +322,18 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
         @GenerateInline
         @GenerateCached(false)
         protected abstract static class CreateFrameArgumentsForIndirectCall0Node extends AbstractNode {
-            abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, ClassObject receiverClass, Object lookupResult, NativeObject selector);
+            abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, ClassObject receiverClass, Object lookupResult, AbstractSqueakObjectWithClassAndHash selector);
 
             @Specialization
             @SuppressWarnings("unused")
             protected static final Object[] doMethod(final Node node, final VirtualFrame senderFrame, final Object receiver, final ClassObject receiverClass,
-                            final CompiledCodeObject lookupResult, final NativeObject selector) {
+                            final CompiledCodeObject lookupResult, final AbstractSqueakObjectWithClassAndHash selector) {
                 return FrameAccess.newWith(senderFrame, null, receiver);
             }
 
             @Specialization(guards = "lookupResult == null")
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final ClassObject receiverClass,
-                            @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
+                            @SuppressWarnings("unused") final Object lookupResult, final AbstractSqueakObjectWithClassAndHash selector,
                             @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
                 final Object[] arguments = ArrayUtils.EMPTY_ARRAY;
                 final PointersObject message = getContext(node).newMessage(writeNode, selector, receiverClass, arguments);
@@ -341,7 +343,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
             @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
             protected static final Object[] doObjectAsMethod(final Node node, final VirtualFrame senderFrame, final Object receiver,
                             @SuppressWarnings("unused") final ClassObject receiverClass,
-                            final Object targetObject, final NativeObject selector) {
+                            final Object targetObject, final AbstractSqueakObjectWithClassAndHash selector) {
                 final Object[] arguments = ArrayUtils.EMPTY_ARRAY;
                 return FrameAccess.newOAMWith(senderFrame, targetObject, selector, getContext(node).asArrayOfObjects(arguments), receiver);
             }
