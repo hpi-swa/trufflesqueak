@@ -78,6 +78,35 @@ suite = {
                 "<others>": {"<others>": {"optional": True}},
             },
         },
+        # Libraries that Pharo images load through their foreign function interface
+        "PHARO_VM_LIBRARIES": {
+            "baseurl": "https://files.pharo.org/vm/pharo-spur64-headless",
+            "os_arch": {
+                "linux": {
+                    "aarch64": {
+                        "urls": ["{baseurl}/Linux-aarch64/PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip"],
+                        "digest": "sha512:d52111cdb441bb995afcdd8a152623301faa33bd22d01c93b5ed233793fa2058f560645b557d1df9e2001a04da47dd47d987ce17203eb702e0839aa681b22f80",
+                    },
+                    "amd64": {
+                        "urls": ["{baseurl}/Linux-x86_64/PharoVM-10.3.2-b8793dd2-Linux-x86_64-bin.zip"],
+                        "digest": "sha512:f56e10c69e0aab30ee8639e35af3cc4ef0ae034131543d132da7d347010dc1be6dbbdef59529d6dfe421f2f1eacff2deb873cc2a01004585d46a739200bc6d39",
+                    },
+                },
+                "darwin": {
+                    "aarch64": {
+                        "urls": ["{baseurl}/Darwin-arm64/PharoVM-10.3.2-b8793dd2-Darwin-arm64-bin.zip"],
+                        "digest": "sha512:dc6d29280205f5656e123c3ad16af639c03913a09499d307e18b91a18dfdbc8bff9aeba52869df9e9fe0581f75f632606cf12d78f733dd93d8eaed2198635ddd",
+                    },
+                },
+                "windows": {
+                    "amd64": {
+                        "urls": ["{baseurl}/Windows-x86_64/PharoVM-10.3.2-b8793dd2-Windows-x86_64-bin.zip"],
+                        "digest": "sha512:966cfba4c57f86178fc4a861d5453b4f26a4f023ec0ab0fbf809418dc6789a05da7802ba944162845fe58f2f2d22562ceb3935dc190760e87b0b4a2d4420a72d",
+                    },
+                },
+                "<others>": {"<others>": {"optional": True}},
+            },
+        },
         "LWJGL_SDL_PLATFORM": {
             "os_arch": {
                 "linux": {
@@ -471,6 +500,11 @@ suite = {
                                 "extracted-dependency:OSVM_PLUGINS/sqcogspur64linuxht/lib/squeak/*/LocalePlugin.so",
                                 "extracted-dependency:OSVM_PLUGINS/sqcogspur64linuxht/lib/squeak/*/SqueakSSL.so",
                                 "extracted-dependency:LWJGL_SDL_PLATFORM/linux/x64/org/lwjgl/sdl/libSDL3.so",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libSDL2-2.0.so.0",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libcairo.so.2",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libpixman-1.so.0",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libpng16.so.16",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libfreetype.so.6",
                             ],
                         },
                     },
@@ -481,6 +515,12 @@ suite = {
                                 "extracted-dependency:OSVM_PLUGINS/sqcogspur64ARMv8linuxht/lib/squeak/*/LocalePlugin.so",
                                 "extracted-dependency:OSVM_PLUGINS/sqcogspur64ARMv8linuxht/lib/squeak/*/SqueakSSL.so",
                                 "extracted-dependency:LWJGL_SDL_PLATFORM/linux/arm64/org/lwjgl/sdl/libSDL3.so",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libSDL2-2.0.so.0",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libcairo.so.2",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libpixman-1.so.0",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libpng16.so.16",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libfreetype.so.6",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/lib/libz.so.1",
                             ],
                         },
                     },
@@ -493,6 +533,11 @@ suite = {
                                 "extracted-dependency:OSVM_PLUGINS/Squeak.app/Contents/Resources/LocalePlugin.bundle",
                                 "extracted-dependency:OSVM_PLUGINS/Squeak.app/Contents/Resources/SqueakSSL.bundle",
                                 "extracted-dependency:LWJGL_SDL_PLATFORM/macos/arm64/org/lwjgl/sdl/libSDL3.dylib",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/Pharo.app/Contents/MacOS/Plugins/libSDL2-2.0.0.dylib",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/Pharo.app/Contents/MacOS/Plugins/libcairo.2.dylib",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/Pharo.app/Contents/MacOS/Plugins/libpixman-1.0.dylib",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/Pharo.app/Contents/MacOS/Plugins/libpng16.16.dylib",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/Pharo.app/Contents/MacOS/Plugins/libfreetype.6.dylib",
                             ],
                         },
                     },
@@ -505,6 +550,12 @@ suite = {
                                 "extracted-dependency:OSVM_PLUGINS/LocalePlugin.dll",
                                 "extracted-dependency:OSVM_PLUGINS/SqueakSSL.dll",
                                 "extracted-dependency:LWJGL_SDL_PLATFORM/windows/x64/org/lwjgl/sdl/SDL3.dll",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/SDL2.dll",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/libcairo-2.dll",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/libpixman-1-0.dll",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/libpng16.dll",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/libfreetype-6.dll",
+                                "extracted-dependency:PHARO_VM_LIBRARIES/zlib1.dll",
                             ],
                         },
                     },

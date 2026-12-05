@@ -787,6 +787,15 @@ public final class SqueakImageContext {
         return NativeObject.newNativeBytes(byteStringClass, resourcesPathBytes.clone());
     }
 
+    /** The directory of the bundled native libraries, with a trailing file separator. */
+    @TruffleBoundary
+    public NativeObject getLibraryDirectory() {
+        if (getLanguage().getTruffleLanguageHome() == null) {
+            return getResourcesPath();
+        }
+        return NativeObject.newNativeBytes(byteStringClass, MiscUtils.stringToBytes(getLibraryPath().getAbsoluteFile().getPath() + env.getFileNameSeparator()));
+    }
+
     private void ensureResourcesDirectoryAndPathInitialized() {
         if (resourcesDirectoryBytes == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();

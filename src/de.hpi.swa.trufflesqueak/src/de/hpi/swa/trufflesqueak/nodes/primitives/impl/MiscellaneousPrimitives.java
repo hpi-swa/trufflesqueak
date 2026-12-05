@@ -379,7 +379,12 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     protected abstract static class PrimVMPathNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
         protected final NativeObject doGet(@SuppressWarnings("unused") final Object receiver) {
-            return getContext().getResourcesPath(); // Must end with file separator
+            final SqueakImageContext image = getContext();
+            if (image.isPharo()) {
+                /* Pharo looks for libraries in the directory of the VM (see FFILibraryFinder). */
+                return image.getLibraryDirectory();
+            }
+            return image.getResourcesPath(); // Must end with file separator
         }
     }
 

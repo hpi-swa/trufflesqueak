@@ -88,6 +88,13 @@ public final class ThreadedFFI {
 
     private static final long TYPE_HANDLE_BASE = 0x5000_0000_0000_0000L;
     private static final long DEFINITION_HANDLE_BASE = 0x5100_0000_0000_0000L;
+    /* A fragment of the name of a bundled library, followed by the file names of its dependencies in load order. */
+    private static final String[][] BUNDLED_DEPENDENCIES = {
+                    {"png16", "libz.so.1", "zlib1.dll"},
+                    {"cairo", "libz.so.1", "zlib1.dll", "libpng16.so.16", "libpng16.16.dylib", "libpng16.dll", "libfreetype.so.6", "libfreetype.6.dylib", "libfreetype-6.dll", "libpixman-1.so.0",
+                                    "libpixman-1.0.dylib", "libpixman-1-0.dll"},
+    };
+
     private static final long WORKER_TASK_HANDLE_BASE = 0x5400_0000_0000_0000L;
     private static final long HANDLE_ALIGNMENT = 16;
     private static final long VM_SYMBOL_HANDLE = 0x5300_0000_0000_0000L;
@@ -470,7 +477,12 @@ public final class ThreadedFFI {
             if (moduleNameOrNull == null) {
                 symbol = linker.defaultLookup().find(symbolName);
             } else {
-                final Optional<SymbolLookup> library = libraries.computeIfAbsent(moduleNameOrNull, this::loadLibrary);
+                /* Loading a library can add its dependencies to the table. */
+                Optional<SymbolLookup> library = libraries.get(moduleNameOrNull);
+                if (library == null) {
+                    library = loadLibrary(moduleNameOrNull);
+                    libraries.put(moduleNameOrNull, library);
+                }
                 symbol = library.isPresent() ? library.get().find(symbolName) : Optional.empty();
             }
         } catch (final Throwable e) {
@@ -487,6 +499,7 @@ public final class ThreadedFFI {
     private Optional<SymbolLookup> loadLibrary(final String name) {
         for (final String candidate : libraryNameCandidates(name)) {
             try {
+                loadBundledDependencies(candidate);
                 return Optional.of(SymbolLookup.libraryLookup(candidate, Arena.global()));
             } catch (final IllegalArgumentException e) {
                 /* Try the next candidate. */
@@ -496,8 +509,51 @@ public final class ThreadedFFI {
         return Optional.empty();
     }
 
+    /**
+     * The libraries that are bundled with TruffleSqueak for Pharo images (taken from the Pharo VM)
+     * depend on each other, but the dynamic linker does not look for dependencies in the directory
+     * of a library. Load the bundled dependencies of a bundled library first, so that the linker
+     * finds them among the loaded libraries.
+     */
+    private void loadBundledDependencies(final String libraryPath) {
+        final java.io.File library = new java.io.File(libraryPath);
+        final java.io.File directory = library.getParentFile();
+        if (directory == null || !directory.equals(bundledLibraryDirectory()) || !library.isFile()) {
+            return;
+        }
+        for (final String[] entry : BUNDLED_DEPENDENCIES) {
+            if (library.getName().contains(entry[0])) {
+                for (int i = 1; i < entry.length; i++) {
+                    final java.io.File dependency = new java.io.File(directory, entry[i]);
+                    if (dependency.isFile() && libraries.putIfAbsent(dependency.getPath(), Optional.empty()) == null) {
+                        try {
+                            libraries.put(dependency.getPath(), Optional.of(SymbolLookup.libraryLookup(dependency.getPath(), Arena.global())));
+                        } catch (final IllegalArgumentException e) {
+                            LogUtils.FFI.fine(() -> "Unable to load bundled library " + dependency);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private java.io.File bundledLibraryDirectory() {
+        if (image.getLanguage().getTruffleLanguageHome() == null) {
+            return null;
+        }
+        return new java.io.File(image.getLibraryPath().getAbsoluteFile().getPath());
+    }
+
     private List<String> libraryNameCandidates(final String name) {
         final List<String> candidates = new ArrayList<>();
+        if (name.indexOf('/') < 0 && name.indexOf('\\') < 0) {
+            /* Prefer a library that is bundled with TruffleSqueak. */
+            final java.io.File bundledLibraryDirectory = bundledLibraryDirectory();
+            final java.io.File bundledLibrary = bundledLibraryDirectory == null ? null : new java.io.File(bundledLibraryDirectory, name);
+            if (bundledLibrary != null && bundledLibrary.isFile()) {
+                candidates.add(bundledLibrary.getPath());
+            }
+        }
         candidates.add(name);
         if (name.indexOf('/') < 0 && name.indexOf('\\') < 0) {
             /* Also look next to the image. */
