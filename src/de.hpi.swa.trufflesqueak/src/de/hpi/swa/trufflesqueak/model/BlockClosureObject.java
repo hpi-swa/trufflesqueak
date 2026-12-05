@@ -153,6 +153,19 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         return block;
     }
 
+    /** Closures without a block cannot be activated (e.g., while they are being materialized by a serializer). */
+    public boolean hasCompiledBlock() {
+        return block != null;
+    }
+
+    public Object getCompiledBlockOrNil() {
+        return NilObject.nullToNil(block);
+    }
+
+    public Object getNumArgsOrNil() {
+        return numArgs == -1 ? NilObject.SINGLETON : (long) numArgs;
+    }
+
     public long getStartPC() {
         return block.getOuterMethodStartPC();
     }

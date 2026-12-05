@@ -928,7 +928,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         if (!(method instanceof CompiledCodeObject)) {
             return false; // Cannot materialize without a structurally valid method
         }
-        return closureOrNil == NilObject.SINGLETON || closureOrNil instanceof BlockClosureObject; // Structurally invalid closure otherwise
+        /* Structurally invalid closure otherwise, which includes closures that are not completely initialized. */
+        return closureOrNil == NilObject.SINGLETON || closureOrNil instanceof final BlockClosureObject closure && closure.hasCompiledBlock() && closure.getNumArgsOrNil() != NilObject.SINGLETON;
     }
 
     private static Object[] gatherReceiverAndArgs(final NonExecutableContextState state, final int numArgs) {

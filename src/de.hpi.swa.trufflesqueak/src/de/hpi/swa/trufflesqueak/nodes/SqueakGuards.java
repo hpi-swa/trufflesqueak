@@ -74,6 +74,10 @@ public final class SqueakGuards {
         return object instanceof ArrayObject;
     }
 
+    public static boolean isClosureWithBlock(final Object object) {
+        return object instanceof final BlockClosureObject closure && closure.hasCompiledBlock();
+    }
+
     public static boolean isBlockClosureObject(final Object object) {
         return object instanceof BlockClosureObject;
     }

@@ -33,6 +33,7 @@ public abstract class DispatchValueNode extends AbstractNode {
     // --- Block Receivers ---
 
     @Specialization(guards = {
+                    "closure.hasCompiledBlock()",
                     "closure.getCompiledBlock() == cachedBlock",
                     "cachedBlock.getNumArgs() == 0"
     }, limit = "INLINE_BLOCK_CACHE_LIMIT", assumptions = "cachedBlock.getCallTargetStable()")
@@ -46,7 +47,7 @@ public abstract class DispatchValueNode extends AbstractNode {
     }
 
     @ReportPolymorphism.Megamorphic
-    @Specialization(guards = {"closure.getNumArgs() == 0"}, replaces = "doBlock")
+    @Specialization(guards = {"closure.hasCompiledBlock()", "closure.getNumArgs() == 0"}, replaces = "doBlock")
     protected static final Object doBlockMegamorphic(final VirtualFrame frame, final BlockClosureObject closure,
                     @Cached final IndirectCallNode indirectCallNode) {
         final CompiledCodeObject block = closure.getCompiledBlock();
