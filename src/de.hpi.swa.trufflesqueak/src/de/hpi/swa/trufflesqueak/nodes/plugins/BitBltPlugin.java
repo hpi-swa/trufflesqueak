@@ -30,6 +30,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToOb
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive6WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2WithFallback;
@@ -64,6 +65,19 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile resultProfile) {
             final long result = getContext().bitblt.primitiveCopyBits(receiver, factor);
             return resultProfile.profile(node, result == -1) ? receiver : result;
+        }
+    }
+
+    /** copyBitsColor:alpha:gammaTable:ungammaTable: for rule 41 (rgbComponentAlpha), which is used to render text. */
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveCopyBits")
+    protected abstract static class PrimCopyBits5Node extends AbstractPrimitiveNode implements Primitive4WithFallback {
+        @Specialization
+        protected final Object doCopy(final PointersObject receiver, final long color, final long alpha, final Object gammaTable, final Object ungammaTable) {
+            final byte[] gamma = gammaTable instanceof final NativeObject g && g.isByteType() && g.getByteLength() >= 256 ? g.getByteStorage() : null;
+            final byte[] ungamma = ungammaTable instanceof final NativeObject u && u.isByteType() && u.getByteLength() >= 256 ? u.getByteStorage() : null;
+            getContext().bitblt.primitiveCopyBits(receiver, color, alpha, gamma, ungamma, 4);
+            return receiver;
         }
     }
 
