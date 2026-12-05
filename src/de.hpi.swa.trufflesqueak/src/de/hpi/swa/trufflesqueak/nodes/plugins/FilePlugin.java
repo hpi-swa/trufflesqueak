@@ -788,11 +788,17 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
         public static final void setWorkingDirectoryOrFail(final SqueakImageContext image, final NativeObject path) {
             final Env env = image.env;
-            final TruffleFile file = env.getPublicTruffleFile(path.asStringUnsafe());
-            if (!file.exists()) {
+            try {
+                /* The working directory must be an absolute path to a directory. */
+                final TruffleFile file = env.getPublicTruffleFile(path.asStringUnsafe()).getAbsoluteFile();
+                if (!file.isDirectory()) {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
+                env.setCurrentWorkingDirectory(file);
+            } catch (IllegalArgumentException | UnsupportedOperationException | SecurityException e) {
+                log("Failed to set working directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            env.setCurrentWorkingDirectory(file);
         }
     }
 }
