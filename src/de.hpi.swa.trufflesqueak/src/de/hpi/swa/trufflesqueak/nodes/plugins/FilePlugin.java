@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.plugins;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
@@ -641,6 +642,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         private static void truncate(final SeekableByteChannel channel, final long to) {
             try {
                 channel.truncate(to);
+            } catch (final NonWritableChannelException e) {
+                throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
             } catch (IllegalArgumentException | IOException e) {
                 log("Failed to truncate file", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
@@ -727,6 +730,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         private static int fileWriteFromAtInternal(final SeekableByteChannel channel, final byte[] bytes, final int offset, final int length) {
             try {
                 return channel.write(ByteBuffer.wrap(bytes, offset, length));
+            } catch (final NonWritableChannelException e) {
+                throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
             } catch (final IOException e) {
                 log("Failed to write to file", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
