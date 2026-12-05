@@ -738,6 +738,60 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveSocketSendUDPDataBufCount")
+    protected abstract static class PrimSocketSendUDPDataBufCountNode extends AbstractNetworkPrimitiveNode implements Primitive6WithFallback {
+        /** Send data to the given host and port through the given connectionless socket. Return the number of bytes sent. */
+        @Specialization(guards = {"buffer.isByteType()", "hostAddress.isByteType()", "startIndex >= 1", "count >= 0", "port >= 0", "port <= 65535"})
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        protected static final long doSend(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject buffer, final NativeObject hostAddress, final long port,
+                        final long startIndex, final long count) {
+            if (startIndex - 1 + count > buffer.getByteLength()) {
+                throw PrimitiveFailed.BAD_INDEX;
+            }
+            final SqueakSocket socket = getSocketOrPrimFail(sd);
+            try {
+                socket.setRemoteSocketAddress(new InetSocketAddress(InetAddress.getByAddress(hostAddress.getByteStorage()), (int) port));
+            } catch (final IOException e) {
+                LogUtils.SOCKET.log(Level.FINE, "Setting the address of a datagram failed", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
+            return socket.sendData(buffer.getByteStorage(), (int) startIndex - 1, (int) count);
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveSocketReceiveUDPDataBufCount")
+    protected abstract static class PrimSocketReceiveUDPDataBufCountNode extends AbstractNetworkPrimitiveNode implements Primitive4WithFallback {
+        /**
+         * Receive a datagram from the given socket into the given array starting at the given
+         * index. Return an array with the number of bytes read, the address and the port of the
+         * sender, and a flag that tells whether more datagrams are available.
+         */
+        @Specialization(guards = {"buffer.isByteType()", "startIndex >= 1", "count >= 0"})
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        protected static final ArrayObject doReceive(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject buffer, final long startIndex, final long count,
+                        @Bind final SqueakImageContext image) {
+            if (startIndex - 1 + count > buffer.getByteLength()) {
+                throw PrimitiveFailed.BAD_INDEX;
+            }
+            final SqueakSocket socket = getSocketOrPrimFail(sd);
+            final long bytesReceived = socket.receiveData(buffer.getByteStorage(), (int) startIndex - 1, (int) count);
+            byte[] address = new byte[4];
+            long port = 0;
+            try {
+                final InetSocketAddress remoteAddress = socket.getRemoteSocketAddress();
+                if (bytesReceived > 0 && remoteAddress != null) {
+                    address = remoteAddress.getAddress().getAddress();
+                    port = remoteAddress.getPort();
+                }
+            } catch (final IOException e) {
+                LogUtils.SOCKET.log(Level.FINE, "Retrieving the address of a datagram failed", e);
+            }
+            return image.asArrayOfObjects(bytesReceived, image.asByteArray(address), port, BooleanObject.FALSE);
+        }
+    }
+
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSocketCloseConnection")
     protected abstract static class PrimSocketCloseConnectionNode extends AbstractNetworkPrimitiveNode implements Primitive1WithFallback {
         /** Close the connection on the given port. The remote end is informed that this end has closed and will do no more sends. */
