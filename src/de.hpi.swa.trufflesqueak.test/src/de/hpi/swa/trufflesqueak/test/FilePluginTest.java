@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.test;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
 import java.io.IOException;
@@ -55,5 +56,17 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         "[([f primWrite: id from: 'xyz' startingAt: 1 count: 3. false] on: Error do: [:e | true]) and: [" +
                         "[f primTruncate: id to: 0. false] on: Error do: [:e | true]]] ensure: [f primClose: id]");
         assertEquals("abc", Files.readString(file));
+    }
+
+    /** A Float has two 32-bit words; the OpenSmalltalk VM writes them in memory order. */
+    @Test
+    public void testWriteFloat() throws IOException {
+        assertEquals(4L, evaluateWithStream("| id | id := f primOpen: " + path("float.bin") + " writable: true. " +
+                        "[(f primWrite: id from: 1.0e300 startingAt: 1 count: 2) + (f primWrite: id from: 1.0e300 startingAt: 2 count: 1) + " +
+                        "(f primWrite: id from: 1.5 startingAt: 1 count: 1)] ensure: [f primClose: id]"));
+        assertArrayEquals(new byte[]{(byte) 0x9c, 0x75, 0x00, (byte) 0x88, 0x3c, (byte) 0xe4, 0x37, 0x7e, 0x3c, (byte) 0xe4, 0x37, 0x7e, 0, 0, 0, 0},
+                        Files.readAllBytes(directory.resolve("float.bin")));
+        assertEquals(true, evaluateWithStream("| id | id := f primOpen: " + path("float.bin") + " writable: true. " +
+                        "[[f primWrite: id from: 1.0e300 startingAt: 2 count: 2. false] on: Error do: [:e | true]] ensure: [f primClose: id]"));
     }
 }
