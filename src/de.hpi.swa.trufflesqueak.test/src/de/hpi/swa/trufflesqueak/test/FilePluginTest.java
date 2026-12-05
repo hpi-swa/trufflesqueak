@@ -19,6 +19,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import de.hpi.swa.trufflesqueak.model.NativeObject;
+
 public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
     private Path directory;
 
@@ -68,5 +70,24 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         Files.readAllBytes(directory.resolve("float.bin")));
         assertEquals(true, evaluateWithStream("| id | id := f primOpen: " + path("float.bin") + " writable: true. " +
                         "[[f primWrite: id from: 1.0e300 startingAt: 2 count: 2. false] on: Error do: [:e | true]] ensure: [f primClose: id]"));
+    }
+
+    @Test
+    public void testSetWorkingDirectory() throws IOException {
+        Files.createDirectory(directory.resolve("sub"));
+        Files.createFile(directory.resolve("file.txt"));
+        patchMethod("Object", "tsSetWorkingDirectory:", "tsSetWorkingDirectory: aPath <primitive: ''primitiveSetWorkingDirectory'' module: ''FilePlugin''> ^ #failed");
+        patchMethod("Object", "tsGetWorkingDirectory", "tsGetWorkingDirectory <primitive: ''primitiveGetWorkingDirectory'' module: ''FilePlugin''> ^ #failed");
+        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
+        try {
+            assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("file.txt") + ") == #failed"));
+            assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("missing") + ") == #failed"));
+            assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("") + ") isNil"));
+            /* Relative paths are resolved against the current working directory. */
+            assertEquals(true, evaluate("(nil tsSetWorkingDirectory: 'sub') isNil"));
+            assertEquals(directory.resolve("sub").toString(), ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe());
+        } finally {
+            evaluate("nil tsSetWorkingDirectory: '" + original + "'");
+        }
     }
 }
