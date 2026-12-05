@@ -25,6 +25,7 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin.ManualSurface;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
@@ -202,7 +203,8 @@ public final class BitBlt {
     private int skew;
     private long sourceAlpha;
     private Object sourceBits;
-    private int sourceBitsBaseOffset;
+    private long sourceBitsBaseOffset;
+    private boolean sourceIsSurface;
     private int sourceDelta;
     private int sourceDepth;
     private PointersObject sourceForm;
@@ -1670,9 +1672,24 @@ public final class BitBlt {
             destDepth = -destDepth;
         }
         final Object destBitsValue = fetchPointerofObject(FORM.BITS, destForm);
+        destIsSurface = false;
         if (!(destBitsValue instanceof final NativeObject destBitsNative)) {
-            if (destBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
+            if (destBitsValue instanceof final Long surfaceID) {
+                /* The bits are in the memory of a surface (see BitBltSimulation>>#queryDestSurface). */
+                final ManualSurface surface = image.getSurfaces().getOrNull(surfaceID);
+                if (surface == null || surface.getPointer() == 0) {
+                    return false;
+                }
+                destWidth = surface.getWidth();
+                destHeight = surface.getHeight();
+                destDepth = surface.getDepth();
+                destMSB = surface.isMSB();
+                destPPW = div(32, destDepth);
+                destPitch = surface.getRowPitch();
+                destBits = null;
+                destBitsBaseOffset = surface.getPointer();
+                destIsSurface = true;
+                return true;
             } else {
                 return false;
             }
@@ -1802,9 +1819,24 @@ public final class BitBlt {
             sourceDepth = -sourceDepth;
         }
         final Object sourceBitsValue = fetchPointerofObject(FORM.BITS, sourceForm);
+        sourceIsSurface = false;
         if (!(sourceBitsValue instanceof final NativeObject sourceBitsNative)) {
-            if (sourceBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
+            if (sourceBitsValue instanceof final Long surfaceID) {
+                /* The bits are in the memory of a surface (see BitBltSimulation>>#querySourceSurface). */
+                final ManualSurface surface = image.getSurfaces().getOrNull(surfaceID);
+                if (surface == null || surface.getPointer() == 0) {
+                    return false;
+                }
+                sourceWidth = surface.getWidth();
+                sourceHeight = surface.getHeight();
+                sourceDepth = surface.getDepth();
+                sourceMSB = surface.isMSB();
+                sourcePPW = div(32, sourceDepth);
+                sourcePitch = surface.getRowPitch();
+                sourceBits = null;
+                sourceBitsBaseOffset = surface.getPointer();
+                sourceIsSurface = true;
+                return true;
             } else {
                 return false;
             }
@@ -1960,12 +1992,12 @@ public final class BitBlt {
     /* BitBltSimulation>>#lockSurfaces */
     private boolean lockSurfaces() {
         // Actual locking code not needed for TruffleSqueak.
-        assert destBits != null : "Unexpected `null` value";
-        assert sourceBits != null || noSource;
+        assert destBits != null || destIsSurface : "Unexpected `null` value";
+        assert sourceBits != null || sourceIsSurface || noSource;
 
-        endOfSource = noSource || sourceBits == null ? 0 : sourcePitch * sourceHeight;
+        endOfSource = noSource || sourceBits == null && !sourceIsSurface ? 0 : sourcePitch * sourceHeight;
         endOfDestination = destPitch * destHeight;
-        return destBits != null && (sourceBits != null || noSource);
+        return (destBits != null || destIsSurface) && (sourceBits != null || sourceIsSurface || noSource);
     }
 
     /* Color map the given source pixel. */

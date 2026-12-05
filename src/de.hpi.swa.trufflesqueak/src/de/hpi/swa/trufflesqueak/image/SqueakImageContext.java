@@ -75,6 +75,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.Abst
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsState;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.ffi.ThreadedFFI;
 import de.hpi.swa.trufflesqueak.nodes.plugins.B2D;
 import de.hpi.swa.trufflesqueak.nodes.plugins.BitBlt;
@@ -185,6 +186,7 @@ public final class SqueakImageContext {
     private int primFailCode = 0;
     private long primFailOSErrorCode = 0;
     private ThreadedFFI threadedFFI;
+    private SurfacePlugin.Surfaces surfaces;
 
     /* System Information */
     public final SqueakImageFlags flags = new SqueakImageFlags();
@@ -1095,6 +1097,13 @@ public final class SqueakImageContext {
     public void setPrimFailCode(final PrimitiveFailed primitiveFailed) {
         primFailCode = primitiveFailed.getPrimFailCode();
         primFailOSErrorCode = primitiveFailed.getOSErrorCode();
+    }
+
+    public SurfacePlugin.Surfaces getSurfaces() {
+        if (surfaces == null) {
+            surfaces = new SurfacePlugin.Surfaces();
+        }
+        return surfaces;
     }
 
     public boolean hasThreadedFFI() {

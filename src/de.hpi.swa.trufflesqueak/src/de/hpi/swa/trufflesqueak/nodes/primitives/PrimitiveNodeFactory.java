@@ -42,6 +42,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.PolyglotPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.SecurityPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.SoundCodecPrims;
 import de.hpi.swa.trufflesqueak.nodes.plugins.SqueakFFIPrims;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.TruffleSqueakPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.UUIDPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.UnixOSProcessPlugin;
@@ -113,6 +114,7 @@ public final class PrimitiveNodeFactory {
                         new SecurityPlugin(),
                         new SocketPlugin(),
                         new SoundCodecPrims(),
+                        new SurfacePlugin(),
                         new SqueakFFIPrims(),
                         new UUIDPlugin(),
                         new ZipPlugin(),
