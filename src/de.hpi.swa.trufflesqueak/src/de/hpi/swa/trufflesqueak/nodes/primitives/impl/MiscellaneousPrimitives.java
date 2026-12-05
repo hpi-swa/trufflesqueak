@@ -880,6 +880,8 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                 image.interrupt.setInterruptCheckMilliseconds(parameter);
             } else if (index == 48) {
                 image.flags.setHeaderFlagsEncoded(parameter);
+            } else if (index == 49) {
+                image.flags.setMaxExternalSemaphoreTableSize(parameter);
             }
         }
     }
