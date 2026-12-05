@@ -557,14 +557,32 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
                 frameArguments = currentFrame.getArguments();
             }
             assert currentFrame.getFrameDescriptor().getNumberOfSlots() > 0;
-            instructionPointer = FrameAccess.getInstructionPointer(currentFrame);
+            final int currentInstructionPointer = FrameAccess.getInstructionPointer(currentFrame);
+            final CompiledCodeObject currentCode = FrameAccess.getCodeObject(currentFrame);
+            if (currentInstructionPointer >= 0 && currentCode != null && currentCode != method) {
+                /* The pc is stored relative to the initial pc, which depends on the number of literals. */
+                instructionPointer = Math.max(0, currentInstructionPointer + currentCode.getInitialPC() - method.getInitialPC());
+            } else {
+                instructionPointer = currentInstructionPointer;
+            }
             stackPointer = FrameAccess.getStackPointer(currentFrame);
         } else {
             frameArguments = FrameAccess.newWith(method.getNumArgs());
             instructionPointer = 0;
             stackPointer = method.getNumTemps();
         }
-        installTruffleFrame(frameArguments, method.getFrameDescriptor(), instructionPointer, stackPointer);
+        final MaterializedFrame oldFrame = hasTruffleFrame() ? getTruffleFrame() : null;
+        final MaterializedFrame newFrame = installTruffleFrame(frameArguments, method.getFrameDescriptor(), instructionPointer, stackPointer);
+        if (oldFrame != null && FrameAccess.getCodeObject(oldFrame) != method) {
+            /* The method of a live context was replaced: keep its temporaries and stack values. */
+            final int numSlots = Math.min(stackPointer, Math.min(FrameAccess.getNumStackSlots(oldFrame), FrameAccess.getNumStackSlots(newFrame)));
+            for (int i = 0; i < numSlots; i++) {
+                final Object value = FrameAccess.getStackValue(oldFrame, i);
+                if (value != null) {
+                    FrameAccess.setStackValue(newFrame, i, value);
+                }
+            }
+        }
     }
 
     public boolean isActuallyActiveOnTruffleStack() {
