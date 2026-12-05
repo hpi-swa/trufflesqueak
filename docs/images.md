@@ -42,3 +42,36 @@ Run the following in a [Cuis-Smalltalk-Dev](https://github.com/Cuis-Smalltalk/Cu
   Smalltalk saveAndQuit.
 "
 ```
+
+## Pharo Images
+
+TruffleSqueak can run [Pharo](https://pharo.org) 14 images (64-bit Spur). Download an image, its
+changes file, and the matching sources file, for example from
+<https://files.pharo.org/get-files/140/pharoImage-x86_64.zip> (despite its name, the image is not
+specific to a CPU architecture), and use Pharo's command line interface:
+
+```bash
+trufflesqueak --headless Pharo.image eval "1 + 2"
+trufflesqueak --headless Pharo.image test --no-xterm "Kernel-Tests"
+trufflesqueak --headless Pharo.image --help
+```
+
+`--code` evaluates code through Pharo's compiler as well:
+
+```bash
+trufflesqueak --headless --code "Smalltalk version" Pharo.image
+```
+
+Notes:
+
+- Pharo calls C libraries through its foreign function interface (`ThreadedFFI`). TruffleSqueak
+  implements it with Java's Foreign Function & Memory API. All calls run on the thread of the
+  image, also those of worker runners, and callbacks are only supported on this thread.
+- Use the JVM standalone for Pharo's user interface and for other code that calls C libraries. In
+  native standalones, only functions with signatures that were registered when the standalone was
+  built can be called (a restriction of Native Image), and callbacks are not available.
+- Libraries that the image looks up by name (for example `libcairo`, `libgit2`, `libSDL2`) must be
+  installed on the system. Pharo's user interface requires `libSDL2`.
+- Pharo images see the usual 61-bit SmallInteger range. Integers between 2^60 and 2^63 are
+  LargeIntegers for the image, but TruffleSqueak represents them as 64-bit values internally, so
+  that code depending on their memory layout (for example serializers) can behave differently.
