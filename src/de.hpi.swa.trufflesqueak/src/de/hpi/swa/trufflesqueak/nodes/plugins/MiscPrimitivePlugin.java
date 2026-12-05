@@ -499,6 +499,12 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"start >= 1", "string.isByteType()", "stop <= string.getByteLength()", "table.isIntType()", "table.getIntLength() >= 256"}, replaces = "doNativeObjectIntTableCached")
         protected static final Object doNativeObjectIntTable(final Object receiver, final NativeObject string, final long start, final long stop,
                         final NativeObject table) {
+            /* Fail before modifying the string if a translated value does not fit into a byte. */
+            for (long i = start - 1; i < stop; i++) {
+                if (Integer.toUnsignedLong(table.getInt(string.getByteUnsigned(i))) > NativeObject.BYTE_MAX) {
+                    throw PrimitiveFailed.GENERIC_ERROR;
+                }
+            }
             for (long i = start - 1; i < stop; i++) {
                 string.setByte(i, table.getInt(string.getByteUnsigned(i)));
             }
