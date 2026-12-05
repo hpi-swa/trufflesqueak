@@ -12,6 +12,7 @@ import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractVariablePointersObject;
@@ -95,6 +96,10 @@ public final class SqueakGuards {
 
     public static boolean isCompiledCodeObject(final Object object) {
         return object instanceof CompiledCodeObject;
+    }
+
+    public static boolean isAbstractSqueakObjectWithHash(final Object object) {
+        return object instanceof AbstractSqueakObjectWithHash;
     }
 
     public static boolean isContextObject(final Object object) {

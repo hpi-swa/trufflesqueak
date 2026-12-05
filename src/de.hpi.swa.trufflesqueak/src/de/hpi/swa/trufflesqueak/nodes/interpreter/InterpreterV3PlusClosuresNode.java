@@ -366,7 +366,8 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         break;
                     }
                     case BC.POP_INTO_RCVR_VAR_0, BC.POP_INTO_RCVR_VAR_1, BC.POP_INTO_RCVR_VAR_2, BC.POP_INTO_RCVR_VAR_3, BC.POP_INTO_RCVR_VAR_4, BC.POP_INTO_RCVR_VAR_5, BC.POP_INTO_RCVR_VAR_6, BC.POP_INTO_RCVR_VAR_7: {
-                        ACCESS.uncheckedCast(getData(currentPC), SqueakObjectAtPut0Node.class).execute(this, FrameAccess.getReceiver(frame), b & 7, pop(frame, --sp));
+                        final Object value = pop(frame, --sp);
+                        storeIntoObject(frame, currentPC, pc, sp, FrameAccess.getReceiver(frame), b & 7, value);
                         break;
                     }
                     case BC.POP_INTO_TEMP_VAR_0, BC.POP_INTO_TEMP_VAR_1, BC.POP_INTO_TEMP_VAR_2, BC.POP_INTO_TEMP_VAR_3, BC.POP_INTO_TEMP_VAR_4, BC.POP_INTO_TEMP_VAR_5, BC.POP_INTO_TEMP_VAR_6, BC.POP_INTO_TEMP_VAR_7: {
@@ -490,7 +491,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         CompilerAsserts.partialEvaluationConstant(variableType);
                         switch (variableType) {
                             case 0: {
-                                doStoreIntoReceiverVariable(frame, currentPC, variableIndex, stackTop);
+                                storeIntoObject(frame, currentPC, pc, sp, FrameAccess.getReceiver(frame), variableIndex, stackTop);
                                 break;
                             }
                             case 1: {
@@ -501,7 +502,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 throw unknownBytecode();
                             }
                             case 3: {
-                                ACCESS.uncheckedCast(getData(currentPC), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(currentPC, variableIndex), ASSOCIATION.VALUE, stackTop);
+                                storeIntoObject(frame, currentPC, pc, sp, getAndResolveLiteral(currentPC, variableIndex), ASSOCIATION.VALUE, stackTop);
                                 break;
                             }
                         }
@@ -515,7 +516,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         CompilerAsserts.partialEvaluationConstant(variableType);
                         switch (variableType) {
                             case 0: {
-                                doStoreIntoReceiverVariable(frame, currentPC, variableIndex, stackValue);
+                                storeIntoObject(frame, currentPC, pc, sp, FrameAccess.getReceiver(frame), variableIndex, stackValue);
                                 break;
                             }
                             case 1: {
@@ -526,7 +527,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 throw unknownBytecode();
                             }
                             case 3: {
-                                ACCESS.uncheckedCast(getData(currentPC), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(currentPC, variableIndex), ASSOCIATION.VALUE, stackValue);
+                                storeIntoObject(frame, currentPC, pc, sp, getAndResolveLiteral(currentPC, variableIndex), ASSOCIATION.VALUE, stackValue);
                                 break;
                             }
                         }
@@ -578,15 +579,16 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 break;
                             }
                             case 5: {
-                                doStoreIntoReceiverVariable(frame, currentPC, byte3, top(frame, sp));
+                                storeIntoObject(frame, currentPC, pc, sp, FrameAccess.getReceiver(frame), byte3, top(frame, sp));
                                 break;
                             }
                             case 6: {
-                                doStoreIntoReceiverVariable(frame, currentPC, byte3, pop(frame, --sp));
+                                final Object value = pop(frame, --sp);
+                                storeIntoObject(frame, currentPC, pc, sp, FrameAccess.getReceiver(frame), byte3, value);
                                 break;
                             }
                             case 7: {
-                                ACCESS.uncheckedCast(getData(currentPC), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(currentPC, byte3), ASSOCIATION.VALUE, top(frame, sp));
+                                storeIntoObject(frame, currentPC, pc, sp, getAndResolveLiteral(currentPC, byte3), ASSOCIATION.VALUE, top(frame, sp));
                                 break;
                             }
                             default: {
@@ -1034,12 +1036,6 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
         } catch (final AbstractStandardSendReturn r) {
             return handleReturnException(frame, currentPC, r);
         }
-    }
-
-    @EarlyInline
-    private void doStoreIntoReceiverVariable(final VirtualFrame frame, final int pc, final int index, final Object value) {
-        final Object receiver = FrameAccess.getReceiver(frame);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, receiver, index, value);
     }
 
     static int longJump(final int b, final int nextByte) {

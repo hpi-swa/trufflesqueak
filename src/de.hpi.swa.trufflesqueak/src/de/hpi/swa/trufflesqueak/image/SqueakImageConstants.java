@@ -111,6 +111,10 @@ public final class SqueakImageConstants {
             return (int) (header >> 56) & 255;
         }
 
+        public static boolean isImmutable(final long header) {
+            return (header >> 23 & 1) == 1;
+        }
+
         public static boolean isPinned(final long header) {
             return (header >> 30 & 1) == 1;
         }
@@ -118,6 +122,10 @@ public final class SqueakImageConstants {
         public static long getHeader(final long numSlots, final long identityHash, final long format, final long classIndex) {
             assert numSlots < 0x100 && identityHash < 0x400000 && format < 0x20 && classIndex < 0x400000;
             return numSlots << 56 | identityHash << 32 | format << 24 | classIndex;
+        }
+
+        public static long withImmutableBit(final long header) {
+            return header | 1L << 23;
         }
 
         public static long getHeader(final long numSlots, final long identityHash, final long format, final long classIndex, final boolean isPinned) {

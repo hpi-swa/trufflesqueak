@@ -305,7 +305,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 105)
     protected abstract static class PrimStringReplaceNode extends AbstractPrimitiveNode implements Primitive4WithFallback {
-        @Specialization
+        @Specialization(guards = "!rcvr.isReadOnly()")
         protected static final NativeObject doNative(final NativeObject rcvr, final long start, final long stop, final Object repl, final long replStart,
                         @Bind final Node node,
                         @Cached final NativeObjectReplaceNode replaceNode) {
@@ -313,7 +313,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             return rcvr;
         }
 
-        @Specialization
+        @Specialization(guards = "!rcvr.isReadOnly()")
         protected static final ArrayObject doArray(final ArrayObject rcvr, final long start, final long stop, final Object repl, final long replStart,
                         @Bind final Node node,
                         @Cached final ArrayObjectReplaceNode replaceNode) {
@@ -321,7 +321,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             return rcvr;
         }
 
-        @Specialization
+        @Specialization(guards = "!rcvr.isReadOnly()")
         protected static final PointersObject doPointers(final PointersObject rcvr, final long start, final long stop, final Object repl, final long replStart,
                         @Bind final Node node,
                         @Cached final PointersObjectReplaceNode replaceNode) {
@@ -345,7 +345,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             return rcvr;
         }
 
-        @Specialization
+        @Specialization(guards = "!rcvr.isReadOnly()")
         protected static final CompiledCodeObject doMethod(final CompiledCodeObject rcvr, final long start, final long stop, final CompiledCodeObject repl, final long replStart,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedBranchProfile errorProfile) {
@@ -367,7 +367,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
 
         /* FloatObject specialization used by Cuis 5.0. */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"repl.isIntType()"})
+        @Specialization(guards = {"!rcvr.isReadOnly()", "repl.isIntType()"})
         protected static final FloatObject doFloat(final FloatObject rcvr, final long start, final long stop, final NativeObject repl, final long replStart,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedBranchProfile errorProfile) {
