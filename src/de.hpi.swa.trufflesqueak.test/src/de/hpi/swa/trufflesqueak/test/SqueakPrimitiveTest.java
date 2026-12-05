@@ -104,6 +104,17 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         assertThrows(PrimitiveFailed.class, () -> runPrimitive(170, NilObject.SINGLETON, 0x40000000L));
     }
 
+    @Test
+    public void testPrimConstantFillChecksRange() {
+        final NativeObject bytes = image.asByteArray(new byte[4]);
+        assertSame(bytes, runPrimitive(145, bytes, 255L));
+        assertArrayEquals(new byte[]{-1, -1, -1, -1}, bytes.getByteStorage());
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, 256L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, -1L));
+        assertArrayEquals(new byte[]{-1, -1, -1, -1}, bytes.getByteStorage());
+    }
+
+    @Test
     public void testPrimCompareString() {
         final byte[] asciiOrder = new byte[256];
         for (int i = 0; i < asciiOrder.length; i++) {
