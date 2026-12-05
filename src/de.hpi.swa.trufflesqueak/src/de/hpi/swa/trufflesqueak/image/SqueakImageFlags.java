@@ -30,6 +30,7 @@ import com.oracle.truffle.api.dsl.Idempotent;
  * </pre>
  */
 public final class SqueakImageFlags {
+    private static final int DEFAULT_MAX_EXTERNAL_SEMAPHORE_TABLE_SIZE = 256;
 
     private static final int PREEMPTION_DOES_NOT_YIELD = 0x010;
     private static final int NUMERIC_PRIMS_MIX_ARITHMETIC = 0x100;
@@ -118,7 +119,16 @@ public final class SqueakImageFlags {
     }
 
     public int getMaxExternalSemaphoreTableSize() {
-        return maxExternalSemaphoreTableSize;
+        /* Zero stands for the default size. */
+        return maxExternalSemaphoreTableSize == 0 ? DEFAULT_MAX_EXTERNAL_SEMAPHORE_TABLE_SIZE : maxExternalSemaphoreTableSize;
+    }
+
+    /** The table can only grow (see ioSetMaxExtSemTableSize). The size is not limited by this VM. */
+    public void setMaxExternalSemaphoreTableSize(final long size) {
+        if (size > getMaxExternalSemaphoreTableSize() && size <= Integer.MAX_VALUE) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            maxExternalSemaphoreTableSize = (int) size;
+        }
     }
 
     private void numericPrimsUpdateOldBehavior() {
