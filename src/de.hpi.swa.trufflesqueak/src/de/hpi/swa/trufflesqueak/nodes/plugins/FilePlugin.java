@@ -7,6 +7,7 @@
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.NonWritableChannelException;
@@ -102,6 +103,10 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
         protected static final boolean isStdioFileDescriptor(final PointersObject fd) {
             return fd.getHiddenObject() instanceof Byte;
+        }
+
+        protected static final boolean isStdinFileDescriptor(final PointersObject fd) {
+            return isStdioFileDescriptor(fd) && (byte) fd.getHiddenObject() == STDIO_HANDLES.IN;
         }
 
         protected static final boolean isStdoutFileDescriptor(final PointersObject fd) {
@@ -361,8 +366,16 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             }
         }
 
+        /* Like feof, stdin is at its end only after reading from it has reached the end. */
         @SuppressWarnings("unused")
-        @Specialization(guards = "isStdioFileDescriptor(fd)")
+        @Specialization(guards = "isStdinFileDescriptor(fd)")
+        protected static final boolean doAtEndStdin(final Object receiver, final PointersObject fd,
+                        @Bind final SqueakImageContext image) {
+            return BooleanObject.wrap(image.stdinAtEnd);
+        }
+
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"isStdioFileDescriptor(fd)", "!isStdinFileDescriptor(fd)"})
         protected static final Object doAtEndStdio(final Object receiver, final PointersObject fd) {
             throw PrimitiveFailed.GENERIC_ERROR;
         }
@@ -542,8 +555,34 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             return dst.array();
         }
 
+        @Specialization(guards = {"isStdinFileDescriptor(fd)", "target.isByteType()", "inBounds(startIndex, count, target.getByteLength())"})
+        protected static final long doReadBytesFromStdin(@SuppressWarnings("unused") final Object receiver, @SuppressWarnings("unused") final PointersObject fd, final NativeObject target,
+                        final long startIndex, final long count,
+                        @Bind final SqueakImageContext image) {
+            return readFromStdin(image, target.getByteStorage(), (int) startIndex - 1, (int) count);
+        }
+
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        private static long readFromStdin(final SqueakImageContext image, final byte[] bytes, final int startIndex, final int count) {
+            if (count == 0) {
+                return 0L;
+            }
+            final InputStream in = image.env.in();
+            try {
+                final int read = in.read(bytes, startIndex, count);
+                if (read < 0) {
+                    image.stdinAtEnd = true;
+                    return 0L;
+                }
+                return read;
+            } catch (final IOException e) {
+                log("Failed to read from stdin", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
+        }
+
         @SuppressWarnings("unused")
-        @Specialization(guards = {"isStdioFileDescriptor(fd)"})
+        @Specialization(guards = {"isStdioFileDescriptor(fd)", "!isStdinFileDescriptor(fd)"})
         protected static final Object doReadStdio(final Object receiver, final PointersObject fd, final NativeObject target, final long startIndex, final long longCount) {
             throw PrimitiveFailed.GENERIC_ERROR;
         }

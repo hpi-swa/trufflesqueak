@@ -238,6 +238,7 @@ public final class SqueakImageContext {
     public final Map<String, SymbolLookup> loadedLibraries = new HashMap<>();
     @CompilationFinal(dimensions = 1) private final byte[] sessionId = new byte[4];
     public final SqueakSocketContext squeakSocketContext = new SqueakSocketContext();
+    public boolean stdinAtEnd;
     public final Zip zip = new Zip();
 
     public SqueakImageContext(final SqueakLanguage squeakLanguage, final SqueakLanguage.Env environment) {
