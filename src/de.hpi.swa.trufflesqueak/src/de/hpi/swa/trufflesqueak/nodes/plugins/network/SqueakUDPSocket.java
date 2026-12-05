@@ -135,6 +135,16 @@ final class SqueakUDPSocket extends SqueakSocket {
     }
 
     @Override
+    protected void setRemoteSocketAddress(final InetSocketAddress address) throws IOException {
+        remoteAddress = address;
+        if (!channel.socket().isBound()) {
+            /* Bind to an ephemeral port and watch the channel, so that replies can be received. */
+            channel.bind(null);
+            context.register(channel, SelectionKey.OP_READ | SelectionKey.OP_WRITE, this);
+        }
+    }
+
+    @Override
     protected long sendDataTo(final ByteBuffer data) throws IOException {
         if (channel.isConnected()) {
             return channel.write(data);

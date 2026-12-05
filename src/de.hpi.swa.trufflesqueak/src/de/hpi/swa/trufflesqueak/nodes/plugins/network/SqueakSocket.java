@@ -219,6 +219,12 @@ public abstract class SqueakSocket {
 
     protected abstract long sendDataTo(ByteBuffer data) throws IOException;
 
+    /** Sets the address that subsequent data is sent to, for connectionless sockets only. */
+    @SuppressWarnings("unused")
+    protected void setRemoteSocketAddress(final InetSocketAddress address) throws IOException {
+        throw new IOException("Not a connectionless socket");
+    }
+
     protected boolean isDataAvailable() {
         return dataAvailable && !isInputShutdown();
     }
