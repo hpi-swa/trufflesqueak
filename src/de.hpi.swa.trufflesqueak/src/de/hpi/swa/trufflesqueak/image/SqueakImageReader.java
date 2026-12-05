@@ -148,14 +148,15 @@ public final class SqueakImageReader {
         // edenBytes
         segmentReader.getInt();
         final short maxExternalSemaphoreTableSize = segmentReader.getShort();
-        // unused, realign to word boundary
-        segmentReader.getShort();
+        // version of the image (written by Pharo), unused otherwise
+        final short imageVersion = segmentReader.getShort();
         assert segmentReader.position() == 72 : "Wrong position";
         final long firstSegmentSize = segmentReader.getLong();
         // freeOldSpace
         segmentReader.getLong();
 
         image.flags.initialize(oldBaseAddress, headerFlags, snapshotScreenSize, maxExternalSemaphoreTableSize);
+        image.flags.setImageVersion(Short.toUnsignedLong(imageVersion));
 
         segmentReader.skip(headerSize - segmentReader.position());
         assert segmentReader.position() == headerSize;

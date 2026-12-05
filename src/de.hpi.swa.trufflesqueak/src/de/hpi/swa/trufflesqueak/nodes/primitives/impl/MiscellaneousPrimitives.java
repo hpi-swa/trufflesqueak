@@ -723,6 +723,11 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
     protected abstract static class AbstractPrimVMParametersNode extends AbstractPrimitiveNode {
         protected static final int PARAMS_ARRAY_SIZE = 76;
+        protected static final int IMAGE_VERSION_INDEX = 79;
+
+        protected static final boolean isParameterIndex(final long index) {
+            return 1 <= index && index < PARAMS_ARRAY_SIZE || index == IMAGE_VERSION_INDEX;
+        }
 
         protected static final Object vmParameterAt(final SqueakImageContext image, final int index) {
             return switch (index) {
@@ -870,6 +875,8 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                 // receiver and argument are of the same type
                 case 75 -> image.flags.numericPrimsMixArithmetic();
                 case 77 -> image.flags.numericPrimsMixComparison();
+                // version of the image as stored in the image header (Pharo)
+                case IMAGE_VERSION_INDEX -> (long) image.flags.getImageVersion();
                 default -> NilObject.SINGLETON;
             };
         }
@@ -882,6 +889,8 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                 image.flags.setHeaderFlagsEncoded(parameter);
             } else if (index == 49) {
                 image.flags.setMaxExternalSemaphoreTableSize(parameter);
+            } else if (index == IMAGE_VERSION_INDEX) {
+                image.flags.setImageVersion(parameter);
             }
         }
     }
@@ -915,14 +924,14 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 254)
     protected abstract static class PrimVMParameters2Node extends AbstractPrimVMParametersNode implements Primitive1WithFallback {
         @SuppressWarnings("unused")
-        @Specialization(guards = {"index == cachedIndex", "index >= 1", "index < PARAMS_ARRAY_SIZE"}, limit = "1")
+        @Specialization(guards = {"index == cachedIndex", "isParameterIndex(index)"}, limit = "1")
         protected final Object getVMParametersCached(final Object receiver, final long index,
                         @Cached("toIntExact(index)") final int cachedIndex) {
             return vmParameterAt(getContext(), cachedIndex);
         }
 
         @TruffleBoundary
-        @Specialization(guards = {"index >= 1", "index < PARAMS_ARRAY_SIZE"}, replaces = "getVMParametersCached")
+        @Specialization(guards = {"isParameterIndex(index)"}, replaces = "getVMParametersCached")
         protected final Object getVMParameters(@SuppressWarnings("unused") final Object receiver, final long index) {
             return vmParameterAt(getContext(), MiscUtils.toIntExact(index));
         }

@@ -46,6 +46,7 @@ public final class SqueakImageFlags {
     @CompilationFinal private boolean numericPrimsMixArithmetic;
     @CompilationFinal private boolean numericPrimsMixComparison;
     @CompilationFinal private boolean preemptionYields;
+    private int imageVersion;
 
     public void initialize(final long oldBaseAddressValue, final long flags, final long snapshotScreenSize, final int lastMaxExternalSemaphoreTableSize) {
         CompilerAsserts.neverPartOfCompilation();
@@ -116,6 +117,15 @@ public final class SqueakImageFlags {
 
     public int getScreenHeight() {
         return (int) screenSize & 0xffff;
+    }
+
+    /** The version that Pharo images store in their header (VM parameter 79). */
+    public int getImageVersion() {
+        return imageVersion;
+    }
+
+    public void setImageVersion(final long version) {
+        imageVersion = (int) (version & 0xFFFF);
     }
 
     public int getMaxExternalSemaphoreTableSize() {

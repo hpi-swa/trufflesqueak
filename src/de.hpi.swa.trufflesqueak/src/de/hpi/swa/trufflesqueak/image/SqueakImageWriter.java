@@ -122,7 +122,7 @@ public final class SqueakImageWriter {
         /* Continue with Spur header. */
         writeInt(0); // (num stack pages << 16) | cog code size
         writeInt(0); // eden bytes
-        writeInt(0); // max ext semaphore size << 16
+        writeInt(image.flags.getImageVersion() << 16); // max ext semaphore size | image version << 16
         assert position == SqueakImageConstants.IMAGE_HEADER_FIRST_FRAGMENT_SIZE_POSITION;
         writeLong(0); // first segment size (yet unknown, see finalizeFileHeader)
         writeLong(0); // free old space in image
