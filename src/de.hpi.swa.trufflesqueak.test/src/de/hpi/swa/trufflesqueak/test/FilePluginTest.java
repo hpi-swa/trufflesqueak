@@ -144,4 +144,16 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         assertTrue(Files.exists(file));
         assertFalse(Files.exists(subdirectory));
     }
+
+    /** Like ftruncate in the OpenSmalltalk VM, truncating to a larger size extends the file. */
+    @Test
+    public void testTruncate() throws IOException {
+        final Path file = Files.writeString(directory.resolve("truncate.txt"), "abcdef");
+        assertTrueWithStream("| id | id := f primOpen: " + path("truncate.txt") + " writable: true. [f primSetPosition: id to: 2. f primTruncate: id to: 4. " +
+                        "(f primSize: id) = 4 and: [(f primGetPosition: id) = 2]] ensure: [f primClose: id]");
+        assertEquals("abcd", Files.readString(file));
+        assertTrueWithStream("| id | id := f primOpen: " + path("truncate.txt") + " writable: true. [f primSetPosition: id to: 2. f primTruncate: id to: 8. " +
+                        "(f primSize: id) = 8 and: [(f primGetPosition: id) = 2]] ensure: [f primClose: id]");
+        assertArrayEquals(new byte[]{'a', 'b', 'c', 'd', 0, 0, 0, 0}, Files.readAllBytes(file));
+    }
 }
