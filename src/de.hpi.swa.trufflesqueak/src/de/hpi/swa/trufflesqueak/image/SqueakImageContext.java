@@ -1070,7 +1070,8 @@ public final class SqueakImageContext {
     }
 
     public void attachDisplayIfNecessary() {
-        if (!isHeadless) {
+        /* Pharo images open their windows themselves (through SDL), there is no display of the VM. */
+        if (!isHeadless && !isPharo) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             display = SqueakDisplay.create(this);
         }
