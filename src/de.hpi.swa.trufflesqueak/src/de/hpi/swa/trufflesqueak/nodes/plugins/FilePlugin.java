@@ -59,7 +59,7 @@ import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 
 public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     private static final List<AttributeDescriptor<? extends Comparable<?>>> ENTRY_ATTRIBUTES = List.of(
-                    TruffleFile.LAST_MODIFIED_TIME, TruffleFile.CREATION_TIME, TruffleFile.IS_DIRECTORY, TruffleFile.SIZE);
+                    TruffleFile.LAST_MODIFIED_TIME, TruffleFile.CREATION_TIME, TruffleFile.IS_DIRECTORY, TruffleFile.SIZE, TruffleFile.IS_SYMBOLIC_LINK);
     private static final EnumSet<StandardOpenOption> OPTIONS_DEFAULT = EnumSet.of(StandardOpenOption.READ);
     private static final EnumSet<StandardOpenOption> OPTIONS_WRITEABLE = EnumSet.of(StandardOpenOption.WRITE, StandardOpenOption.READ, StandardOpenOption.CREATE);
 
@@ -153,21 +153,34 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     private static Object newFileEntry(final SqueakImageContext image, final TruffleFile file, final String fileName) {
-        Attributes attributes;
-        try {
-            attributes = file.getAttributes(ENTRY_ATTRIBUTES);
-        } catch (final IOException e) {
-            try {
-                /* Describe a symbolic link itself if its target does not exist. */
-                attributes = file.getAttributes(ENTRY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
-            } catch (final IOException e2) {
-                // TODO: make this better
-                if (LogUtils.IO.isLoggable(Level.WARNING)) {
-                    LogUtils.IO.warning("File must exist: " + file + " (" + e2 + "). Falling back to nil...");
-                }
-                return NilObject.SINGLETON;
-            }
+        final Attributes attributes = readEntryAttributes(file);
+        if (attributes == null) {
+            return NilObject.SINGLETON;
         }
+        return newFileEntry(image, attributes, fileName);
+    }
+
+    /**
+     * Reads the attributes of a file with a single lookup, unless it is a symbolic link. Answers
+     * null if the file does not exist. Symbolic links are followed if their target exists.
+     */
+    private static Attributes readEntryAttributes(final TruffleFile file) {
+        try {
+            final Attributes attributes = file.getAttributes(ENTRY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+            if (attributes.get(TruffleFile.IS_SYMBOLIC_LINK)) {
+                try {
+                    return file.getAttributes(ENTRY_ATTRIBUTES);
+                } catch (final IOException e) {
+                    return attributes; // describe the link itself if its target does not exist
+                }
+            }
+            return attributes;
+        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+            return null;
+        }
+    }
+
+    private static Object newFileEntry(final SqueakImageContext image, final Attributes attributes, final String fileName) {
         final Long creationTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.CREATION_TIME).to(TimeUnit.SECONDS));
         final Long lastModifiedTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.LAST_MODIFIED_TIME).to(TimeUnit.SECONDS));
         final Boolean isDirectory = attributes.get(TruffleFile.IS_DIRECTORY);
@@ -258,11 +271,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             } catch (final InvalidPathException e) {
                 return NilObject.SINGLETON;
             }
-            if (file.exists(LinkOption.NOFOLLOW_LINKS)) {
-                return newFileEntry(image, file, fileName);
-            } else {
-                return NilObject.SINGLETON;
-            }
+            return newFileEntry(image, file, fileName);
         }
     }
 
