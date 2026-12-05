@@ -133,4 +133,15 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
             evaluate("nil tsSetWorkingDirectory: '" + original + "'");
         }
     }
+
+    @Test
+    public void testDirectoryDelete() throws IOException {
+        final Path file = Files.createFile(directory.resolve("file.txt"));
+        final Path subdirectory = Files.createDirectory(directory.resolve("sub"));
+        assertTrueWithStream("[FileDirectory default primDeleteDirectory: " + path("file.txt") + ". false] on: Error do: [:e | true]");
+        assertTrueWithStream("[FileDirectory default primDeleteDirectory: " + path("missing") + ". false] on: Error do: [:e | true]");
+        assertTrueWithStream("FileDirectory default primDeleteDirectory: " + path("sub") + ". true");
+        assertTrue(Files.exists(file));
+        assertFalse(Files.exists(subdirectory));
+    }
 }

@@ -196,8 +196,12 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "fullPath.isByteType()")
         protected static final Object doDelete(final Object receiver, final NativeObject fullPath,
                         @Bind final SqueakImageContext image) {
+            final TruffleFile file = asPublicTruffleFile(image, fullPath);
+            if (!file.isDirectory(LinkOption.NOFOLLOW_LINKS)) {
+                throw PrimitiveFailed.andTransferToInterpreter();
+            }
             try {
-                asPublicTruffleFile(image, fullPath).delete();
+                file.delete();
             } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to delete directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
