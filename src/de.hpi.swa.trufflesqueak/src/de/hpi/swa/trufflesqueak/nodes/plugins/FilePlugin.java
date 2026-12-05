@@ -39,6 +39,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.io.BufferedFileChannel;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -156,7 +157,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     @TruffleBoundary(transferToInterpreterOnException = false)
     private static SeekableByteChannel createChannelOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
         try {
-            final SeekableByteChannel channel = truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT);
+            final SeekableByteChannel channel = new BufferedFileChannel(truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT), writableFlag);
+            /* Buffered bytes are written to the file when the channel is closed. */
             image.env.registerOnDispose(channel);
             return channel;
         } catch (final NoSuchFileException e) {
@@ -527,8 +529,21 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = "!isStdioFileDescriptor(fd)")
-        protected static final Object doFlush(final Object receiver, @SuppressWarnings("unused") final PointersObject fd) {
+        protected static final Object doFlush(final Object receiver, final PointersObject fd) {
+            if (getChannelOrNil(fd) instanceof final BufferedFileChannel channel) {
+                flushChannelOrFail(channel);
+            }
             return receiver;
+        }
+
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        private static void flushChannelOrFail(final BufferedFileChannel channel) {
+            try {
+                channel.flush();
+            } catch (final IOException e) {
+                log("Failed to flush file", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
         }
     }
 
