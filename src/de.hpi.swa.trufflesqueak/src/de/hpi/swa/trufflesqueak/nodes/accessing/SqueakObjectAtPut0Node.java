@@ -17,6 +17,8 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
@@ -46,6 +48,14 @@ public abstract class SqueakObjectAtPut0Node extends AbstractNode {
     public final void execute(final Node node, final Object object, final long index, final Object value) {
         assert assertNotForwarded(object);
         executeSpecialized(node, object, index, value);
+    }
+
+    /** Like {@link #execute}, but fails if the object is read-only. To be used for stores that are requested through primitives. */
+    public final void executeWithWriteBarrier(final Node node, final Object object, final long index, final Object value) {
+        if (AbstractSqueakObjectWithHash.isReadOnly(getContext(node), object)) {
+            throw PrimitiveFailed.NO_MODIFICATION;
+        }
+        execute(node, object, index, value);
     }
 
     protected abstract void executeSpecialized(Node node, Object obj, long index, Object value);

@@ -24,7 +24,6 @@ import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
-import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
@@ -572,7 +571,7 @@ public final class FrameAccess {
         return newWith(senderFrame, null, receiver, message);
     }
 
-    public static Object[] newOAMWith(final VirtualFrame senderFrame, final Object object, final NativeObject selector, final ArrayObject arguments, final Object receiver) {
+    public static Object[] newOAMWith(final VirtualFrame senderFrame, final Object object, final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject arguments, final Object receiver) {
         return newWith(senderFrame, null, object, selector, arguments, receiver);
     }
 
@@ -652,8 +651,9 @@ public final class FrameAccess {
         assert getReceiver(frame) != null : "Receiver should not be null";
     }
 
+    /** Answers the frame of a context that has not been materialized yet, or null if the frame does not exist anymore. */
     @TruffleBoundary
-    public static MaterializedFrame findFrameForContext(final ContextObject context) {
+    public static MaterializedFrame findFrameForContextOrNull(final ContextObject context) {
         CompilerDirectives.bailout("Finding materializable frames should never be part of compiled code as it triggers deopts");
         LogUtils.ITERATE_FRAMES.fine("Iterating frames to find a ContextObject...");
         final MaterializedFrame frame = Truffle.getRuntime().iterateFrames(frameInstance -> {
@@ -670,10 +670,6 @@ public final class FrameAccess {
             }
             return null; // continue with next frame
         });
-        if (frame != null) {
-            return frame;
-        } else {
-            throw SqueakException.create("Could not find frame for:", context);
-        }
+        return frame;
     }
 }

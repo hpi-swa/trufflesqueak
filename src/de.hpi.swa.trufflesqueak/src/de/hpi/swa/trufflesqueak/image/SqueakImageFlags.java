@@ -30,6 +30,7 @@ import com.oracle.truffle.api.dsl.Idempotent;
  * </pre>
  */
 public final class SqueakImageFlags {
+    private static final int DEFAULT_MAX_EXTERNAL_SEMAPHORE_TABLE_SIZE = 256;
 
     private static final int PREEMPTION_DOES_NOT_YIELD = 0x010;
     private static final int NUMERIC_PRIMS_MIX_ARITHMETIC = 0x100;
@@ -45,6 +46,7 @@ public final class SqueakImageFlags {
     @CompilationFinal private boolean numericPrimsMixArithmetic;
     @CompilationFinal private boolean numericPrimsMixComparison;
     @CompilationFinal private boolean preemptionYields;
+    private int imageVersion;
 
     public void initialize(final long oldBaseAddressValue, final long flags, final long snapshotScreenSize, final int lastMaxExternalSemaphoreTableSize) {
         CompilerAsserts.neverPartOfCompilation();
@@ -117,8 +119,26 @@ public final class SqueakImageFlags {
         return (int) screenSize & 0xffff;
     }
 
+    /** The version that Pharo images store in their header (VM parameter 79). */
+    public int getImageVersion() {
+        return imageVersion;
+    }
+
+    public void setImageVersion(final long version) {
+        imageVersion = (int) (version & 0xFFFF);
+    }
+
     public int getMaxExternalSemaphoreTableSize() {
-        return maxExternalSemaphoreTableSize;
+        /* Zero stands for the default size. */
+        return maxExternalSemaphoreTableSize == 0 ? DEFAULT_MAX_EXTERNAL_SEMAPHORE_TABLE_SIZE : maxExternalSemaphoreTableSize;
+    }
+
+    /** The table can only grow (see ioSetMaxExtSemTableSize). The size is not limited by this VM. */
+    public void setMaxExternalSemaphoreTableSize(final long size) {
+        if (size > getMaxExternalSemaphoreTableSize() && size <= Integer.MAX_VALUE) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            maxExternalSemaphoreTableSize = (int) size;
+        }
     }
 
     private void numericPrimsUpdateOldBehavior() {

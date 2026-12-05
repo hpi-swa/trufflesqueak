@@ -22,6 +22,7 @@ public final class LogUtils {
 
     public static final TruffleLogger ARRAY_STATEGIES = TruffleLogger.getLogger(SqueakLanguageConfig.ID, "array-strategies");
     public static final TruffleLogger DEBUG = TruffleLogger.getLogger(SqueakLanguageConfig.ID, "debug");
+    public static final TruffleLogger FFI = TruffleLogger.getLogger(SqueakLanguageConfig.ID, "ffi");
     public static final TruffleLogger GC = TruffleLogger.getLogger(SqueakLanguageConfig.ID, "gc");
     public static final TruffleLogger IMAGE = TruffleLogger.getLogger(SqueakLanguageConfig.ID, "image");
     public static final TruffleLogger INTEROP = TruffleLogger.getLogger(SqueakLanguageConfig.ID, "interop");

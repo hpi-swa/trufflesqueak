@@ -92,13 +92,18 @@ public abstract class SqueakObjectClassNode extends AbstractNode {
         return image.methodContextClass;
     }
 
-    @Specialization(guards = "value.isAFullBlockClosure()")
+    @Specialization(guards = "value.hasCustomClass()")
+    protected static final ClassObject doBlockClosureSubclass(final BlockClosureObject value) {
+        return value.getCustomClass();
+    }
+
+    @Specialization(guards = {"!value.hasCustomClass()", "value.isAFullBlockClosure()"})
     protected static final ClassObject doFullBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value,
                     @Bind final SqueakImageContext image) {
         return image.getFullBlockClosureClass();
     }
 
-    @Specialization(guards = "value.isABlockClosure()")
+    @Specialization(guards = {"!value.hasCustomClass()", "value.isABlockClosure()"})
     protected static final ClassObject doBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value,
                     @Bind final SqueakImageContext image) {
         return image.blockClosureClass;

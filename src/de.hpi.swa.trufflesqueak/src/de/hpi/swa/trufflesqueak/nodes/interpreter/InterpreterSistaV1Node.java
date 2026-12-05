@@ -33,6 +33,7 @@ import com.oracle.truffle.api.profiles.CountingConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.AbstractStandardSendReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
@@ -46,6 +47,9 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0NodeGen;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectReadNodeGen;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS_SCHEDULER;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNodeGen;
@@ -218,6 +222,11 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 case BC.EXT_PUSH_PSEUDO_VARIABLE: {
                     if (vstate.getExtB() == 0) {
                         break;
+                    } else if (vstate.getExtB() == 1) {
+                        /* thisProcess (Pharo) */
+                        setData(currentPC, insert(AbstractPointersObjectReadNodeGen.create()));
+                        vstate.resetExtAB();
+                        break;
                     } else {
                         throw unknownBytecode();
                     }
@@ -257,19 +266,19 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 }
                 case BC.SEND_LIT_SEL0_0, BC.SEND_LIT_SEL0_1, BC.SEND_LIT_SEL0_2, BC.SEND_LIT_SEL0_3, BC.SEND_LIT_SEL0_4, BC.SEND_LIT_SEL0_5, BC.SEND_LIT_SEL0_6, BC.SEND_LIT_SEL0_7, //
                     BC.SEND_LIT_SEL0_8, BC.SEND_LIT_SEL0_9, BC.SEND_LIT_SEL0_A, BC.SEND_LIT_SEL0_B, BC.SEND_LIT_SEL0_C, BC.SEND_LIT_SEL0_D, BC.SEND_LIT_SEL0_E, BC.SEND_LIT_SEL0_F: {
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(b & 0xF);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(b & 0xF);
                     setData(currentPC, insert(Dispatch0NodeGen.create(selector)));
                     break;
                 }
                 case BC.SEND_LIT_SEL1_0, BC.SEND_LIT_SEL1_1, BC.SEND_LIT_SEL1_2, BC.SEND_LIT_SEL1_3, BC.SEND_LIT_SEL1_4, BC.SEND_LIT_SEL1_5, BC.SEND_LIT_SEL1_6, BC.SEND_LIT_SEL1_7, //
                     BC.SEND_LIT_SEL1_8, BC.SEND_LIT_SEL1_9, BC.SEND_LIT_SEL1_A, BC.SEND_LIT_SEL1_B, BC.SEND_LIT_SEL1_C, BC.SEND_LIT_SEL1_D, BC.SEND_LIT_SEL1_E, BC.SEND_LIT_SEL1_F: {
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(b & 0xF);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(b & 0xF);
                     setData(currentPC, insert(Dispatch1NodeGen.create(selector)));
                     break;
                 }
                 case BC.SEND_LIT_SEL2_0, BC.SEND_LIT_SEL2_1, BC.SEND_LIT_SEL2_2, BC.SEND_LIT_SEL2_3, BC.SEND_LIT_SEL2_4, BC.SEND_LIT_SEL2_5, BC.SEND_LIT_SEL2_6, BC.SEND_LIT_SEL2_7, //
                     BC.SEND_LIT_SEL2_8, BC.SEND_LIT_SEL2_9, BC.SEND_LIT_SEL2_A, BC.SEND_LIT_SEL2_B, BC.SEND_LIT_SEL2_C, BC.SEND_LIT_SEL2_D, BC.SEND_LIT_SEL2_E, BC.SEND_LIT_SEL2_F: {
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(b & 0xF);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(b & 0xF);
                     setData(currentPC, insert(Dispatch2NodeGen.create(selector)));
                     break;
                 }
@@ -327,7 +336,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 case BC.EXT_SEND: {
                     final int byte1 = getUnsignedInt(bc, pc++);
                     final int literalIndex = (byte1 >> 3) + (vstate.getExtA() << 5);
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(literalIndex);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(literalIndex);
                     setData(currentPC, insert(DispatchNaryNodeGen.create(selector)));
                     vstate.resetExtAB();
                     break;
@@ -336,7 +345,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                     final boolean isDirected = vstate.getExtB() >= 64;
                     final int byte1 = getUnsignedInt(bc, pc++);
                     final int literalIndex = (byte1 >> 3) + (vstate.getExtA() << 5);
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(literalIndex);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(literalIndex);
                     final Node node;
                     if (isDirected) {
                         node = DispatchDirectedSuperNaryNodeGen.create(selector);
@@ -1779,10 +1788,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     private int handlePushPseudoVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         if (vstate.getExtB() == 0) {
             push(frame, vstate.sp++, FrameAccess.getOrCreateContextWithFrame(frame));
+        } else if (vstate.getExtB() == 1) {
+            /* thisProcess (Pharo) */
+            push(frame, vstate.sp++, ACCESS.uncheckedCast(getData(pc), AbstractPointersObjectReadNode.class).executePointers(getContext().getScheduler(), PROCESS_SCHEDULER.ACTIVE_PROCESS));
         } else {
             throw unknownBytecode(pc, getByte(state.bytecode, pc));
         }
         assert vstate.getExtA() == 0;
+        vstate.resetExtAB();
         return pc + 1;
     }
 
@@ -1961,14 +1974,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     private int handlePopIntoReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final int index) {
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, FrameAccess.getReceiver(frame), index, pop(frame, --vstate.sp));
+        final Object value = pop(frame, --vstate.sp);
+        storeIntoObject(frame, pc, pc + 1, vstate.sp, FrameAccess.getReceiver(frame), index, value);
         return pc + 1;
     }
 
     @EarlyInline
-    private int doStoreIntoReceiverVariable(final VirtualFrame frame, final int pc, final int index, final Object value, final int nextPC) {
-        final Object receiver = FrameAccess.getReceiver(frame);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, receiver, index, value);
+    private int doStoreIntoReceiverVariable(final VirtualFrame frame, final int pc, final int sp, final int index, final Object value, final int nextPC) {
+        storeIntoObject(frame, pc, nextPC, sp, FrameAccess.getReceiver(frame), index, value);
         return nextPC;
     }
 
@@ -2043,14 +2056,16 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_AND_POP_RECEIVER_VARIABLE, safepoint = false)
     private int handleExtendedStoreAndPopReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        return doStoreIntoReceiverVariable(frame, pc, index, pop(frame, --vstate.sp), pc + 2);
+        final Object value = pop(frame, --vstate.sp);
+        return doStoreIntoReceiverVariable(frame, pc, vstate.sp, index, value, pc + 2);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_AND_POP_LITERAL_VARIABLE, safepoint = false)
     private int handleExtendedStoreAndPopLiteralVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, pop(frame, --vstate.sp));
+        final Object value = pop(frame, --vstate.sp);
+        storeIntoObject(frame, pc, pc + 2, vstate.sp, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, value);
         return pc + 2;
     }
 
@@ -2066,14 +2081,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_RECEIVER_VARIABLE, safepoint = false)
     private int handleExtendedStoreReceiverVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        return doStoreIntoReceiverVariable(frame, pc, index, top(frame, vstate.sp), pc + 2);
+        return doStoreIntoReceiverVariable(frame, pc, vstate.sp, index, top(frame, vstate.sp), pc + 2);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.EXT_STORE_LITERAL_VARIABLE, safepoint = false)
     private int handleExtendedStoreLiteralVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final int index = getByteExtendedWithExtA(pc, vstate, state);
-        ACCESS.uncheckedCast(getData(pc), SqueakObjectAtPut0Node.class).execute(this, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, top(frame, vstate.sp));
+        storeIntoObject(frame, pc, pc + 2, vstate.sp, getAndResolveLiteral(pc, index), ASSOCIATION.VALUE, top(frame, vstate.sp));
         return pc + 2;
     }
 

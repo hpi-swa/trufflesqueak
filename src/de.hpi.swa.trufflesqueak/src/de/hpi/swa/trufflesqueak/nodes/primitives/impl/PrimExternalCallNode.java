@@ -139,6 +139,8 @@ public final class PrimExternalCallNode extends AbstractPrimitiveNode
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter((int) failReason);
             }
+        } catch (final PrimitiveFailed e) {
+            throw e;
         } catch (Throwable e) {
             throw CompilerDirectives.shouldNotReachHere(e);
         }

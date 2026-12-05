@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -41,6 +42,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSize
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectBecomeNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectInstSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
@@ -55,6 +57,16 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 
 public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
 
+    @TruffleBoundary
+    protected static boolean containsReadOnlyObject(final Object[] objects) {
+        for (final Object object : objects) {
+            if (object instanceof final AbstractSqueakObjectWithHash o && o.isReadOnly()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     protected abstract static class AbstractArrayBecomeOneWayPrimitiveNode extends AbstractPrimitiveNode {
 
         protected final Object performPointersBecomeOneWay(final ArrayObject fromArray, final ArrayObject toArray, final boolean copyHash) {
@@ -66,6 +78,11 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
             final Object[] fromPointers = fromArray.getObjectStorage().clone();
             final Object[] toPointers = toArray.getObjectStorage();
             final SqueakImageContext image = getContext();
+            if (image.hasReadOnlyObjects() && (containsReadOnlyObject(fromPointers) || copyHash && containsReadOnlyObject(toPointers))) {
+                /* Read-only objects cannot become other objects (see SpurMemoryManager>>containOnlyValidBecomeObjects:and:twoWay:copyHash:). */
+                CompilerDirectives.transferToInterpreter();
+                throw PrimitiveFailed.NO_MODIFICATION;
+            }
             final Object result = image.objectGraphUtils.pointersBecomeOneWay(fromArray, fromPointers, toPointers, copyHash);
             image.flushMethodCacheAfterBecome();
             return result;
@@ -90,13 +107,13 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 69)
     protected abstract static class PrimCompiledMethodObjectAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = "index == 1")
+        @Specialization(guards = {"!receiver.isReadOnly()", "index == 1"})
         protected static final long setHeader(final CompiledCodeObject receiver, @SuppressWarnings("unused") final long index, final long value) {
             receiver.setHeader(value);
             return value;
         }
 
-        @Specialization(guards = {"index > 1", "literalIndex < receiver.getNumLiterals()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "index > 1", "literalIndex < receiver.getNumLiterals()"})
         protected static final Object setLiteral(final CompiledCodeObject receiver, @SuppressWarnings("unused") final long index, final Object value,
                         @Bind("minus2(index)") final long literalIndex) {
             receiver.setLiteralAndInvalidate(literalIndex, value);
@@ -105,7 +122,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @SqueakPrimitive(indices = 70)
+    @SqueakPrimitive(indices = {70, 596 /* Pharo: primitiveNewOldSpace */})
     public abstract static class PrimNewNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization(guards = {"receiver == cachedReceiver"}, assumptions = {"cachedReceiver.getClassFormatStable()"}, limit = "NEW_CACHE_LIMIT")
         protected static final AbstractSqueakObjectWithHash newDirect(@SuppressWarnings("unused") final ClassObject receiver,
@@ -136,7 +153,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @SqueakPrimitive(indices = 71)
+    @SqueakPrimitive(indices = {71, 597 /* Pharo: primitiveNewWithArgOldSpace */})
     protected abstract static class PrimNewWithArgNode extends AbstractPrimitiveNode implements Primitive1 {
         @Specialization(guards = {"receiver == cachedReceiver", "isInstantiable(cachedReceiver, size)"}, assumptions = {"cachedReceiver.getClassFormatStable()"}, limit = "NEW_CACHE_LIMIT")
         protected static final AbstractSqueakObjectWithHash newWithArgDirect(@SuppressWarnings("unused") final ClassObject receiver, final long size,
@@ -173,6 +190,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Fallback
         protected static final Object doBadArgument(final Object receiver, final Object value) {
+            if (receiver instanceof final ClassObject classObject && classObject.isVariable() && value instanceof final Long size && size > Integer.MAX_VALUE) {
+                /* The image retries after a garbage collection and then signals that it is out of memory. */
+                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            }
             throw PrimitiveFailed.BAD_ARGUMENT;
         }
     }
@@ -215,10 +236,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 73)
     /* Context>>#object:instVarAt: */
     protected abstract static class PrimInstVarAt3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = "inBounds1(index, sizeNode.execute(node, target))", limit = "1")
+        @Specialization(guards = "inBounds1(index, instSizeNode.execute(node, target))", limit = "1")
         protected static final Object doAt(@SuppressWarnings("unused") final Object receiver, final AbstractSqueakObject target, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
+                        @SuppressWarnings("unused") @Cached final SqueakObjectInstSizeNode instSizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
             return at0Node.execute(node, target, index - 1);
         }
@@ -232,7 +253,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, receiver, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, receiver, index - 1, value);
             return value;
         }
     }
@@ -241,12 +262,12 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 74)
     /* Context>>#object:instVarAt:put: */
     protected abstract static class PrimInstVarAtPut4Node extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = "inBounds1(index, sizeNode.execute(node, target))", limit = "1")
+        @Specialization(guards = "inBounds1(index, instSizeNode.execute(node, target))", limit = "1")
         protected static final Object doAtPut(@SuppressWarnings("unused") final Object receiver, final AbstractSqueakObject target, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
+                        @SuppressWarnings("unused") @Cached final SqueakObjectInstSizeNode instSizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, target, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, target, index - 1, value);
             return value;
         }
     }
@@ -275,6 +296,50 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         }
     }
 
+    /** Pharo: primitiveNewPinned. */
+    @GenerateNodeFactory
+    @SqueakPrimitive(indices = 598)
+    protected abstract static class PrimNewPinnedNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
+        @Specialization
+        protected static final AbstractSqueakObjectWithHash doNew(final ClassObject receiver,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final SqueakObjectNewNode newNode) {
+            receiver.ensureBehaviorHash();
+            final AbstractSqueakObjectWithHash object = newNode.execute(node, receiver);
+            pin(image, object);
+            return object;
+        }
+
+        @TruffleBoundary
+        protected static final void pin(final SqueakImageContext image, final AbstractSqueakObjectWithHash object) {
+            image.getThreadedFFI().setPinned(object, true);
+        }
+    }
+
+    /** Pharo: primitiveNewWithArgPinned. */
+    @GenerateNodeFactory
+    @ImportStatic(Integer.class)
+    @SqueakPrimitive(indices = 599)
+    protected abstract static class PrimNewWithArgPinnedNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization(guards = {"receiver.isVariable()", "0 <= size", "size <= MAX_VALUE"})
+        protected static final AbstractSqueakObjectWithHash doNew(final ClassObject receiver, final long size,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final SqueakObjectNewNode newNode) {
+            receiver.ensureBehaviorHash();
+            final AbstractSqueakObjectWithHash object;
+            try {
+                object = newNode.execute(node, receiver, (int) size);
+            } catch (final OutOfMemoryError e) {
+                CompilerDirectives.transferToInterpreter();
+                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            }
+            PrimNewPinnedNode.pin(image, object);
+            return object;
+        }
+    }
+
     /* primitiveNextInstance (#78) deprecated in favor of primitiveAllInstances (#177). */
 
     @GenerateNodeFactory
@@ -285,7 +350,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         protected final CompiledCodeObject newMethod(final ClassObject receiver, final long bytecodeCount, final long header) {
             final SqueakImageContext image = getContext();
             assert receiver.getBasicInstanceSize() == 0;
-            assert receiver.getSuperclassOrNull() == image.compiledMethodClass.getSuperclassOrNull() : "Receiver must be subclass of CompiledCode";
+            assert receiver.includesBehavior(image.compiledMethodClass.getSuperclassOrNull()) : "Receiver must be subclass of CompiledCode";
             try {
                 final CompiledCodeObject newMethod = CompiledCodeObject.newOfSize((int) bytecodeCount, receiver);
                 newMethod.initializeHeader(header);
@@ -308,6 +373,11 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final ArrayObjectReadNode readNode,
                         @Cached final InlinedBranchProfile failProfile) {
             final int receiverSize = sizeNode.execute(node, receiver);
+            if (getContext().hasReadOnlyObjects() && receiver.isObjectType() && other.isObjectType() &&
+                            (containsReadOnlyObject(receiver.getObjectStorage()) || containsReadOnlyObject(other.getObjectStorage()))) {
+                failProfile.enter(node);
+                throw PrimitiveFailed.NO_MODIFICATION;
+            }
             int numBecomes = 0;
             final Object[] lefts = new Object[receiverSize];
             final Object[] rights = new Object[receiverSize];
@@ -380,15 +450,15 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @ImportStatic(Integer.class)
+    @ImportStatic(CharacterObject.class)
     @SqueakPrimitive(indices = 170)
     protected abstract static class PrimCharacterValue1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_VALUE"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_CODE_POINT"}, rewriteOn = RespecializeException.class)
         protected static final char doLongExact(final long receiver) throws RespecializeException {
             return CharacterObject.valueExactOf(receiver);
         }
 
-        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_VALUE"}, replaces = "doLongExact")
+        @Specialization(guards = {"0 <= receiver", "receiver <= MAX_CODE_POINT"}, replaces = "doLongExact")
         protected static final Object doLong(final long receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {
@@ -397,15 +467,15 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @ImportStatic(Integer.class)
+    @ImportStatic(CharacterObject.class)
     @SqueakPrimitive(indices = 170)
     protected abstract static class PrimCharacterValue2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
-        @Specialization(guards = {"0 <= target", "target <= MAX_VALUE"}, rewriteOn = RespecializeException.class)
+        @Specialization(guards = {"0 <= target", "target <= MAX_CODE_POINT"}, rewriteOn = RespecializeException.class)
         protected static final char doClassLongExact(@SuppressWarnings("unused") final Object receiver, final long target) throws RespecializeException {
             return CharacterObject.valueExactOf(target);
         }
 
-        @Specialization(guards = {"0 <= target", "target <= MAX_VALUE"}, replaces = "doClassLongExact")
+        @Specialization(guards = {"0 <= target", "target <= MAX_CODE_POINT"}, replaces = "doClassLongExact")
         protected static final Object doClassLong(@SuppressWarnings("unused") final Object receiver, final long target,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {
@@ -465,7 +535,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, receiver, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, receiver, index - 1, value);
             return value;
         }
     }
@@ -478,7 +548,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
-            atPut0Node.execute(node, target, index - 1, value);
+            atPut0Node.executeWithWriteBarrier(node, target, index - 1, value);
             return value;
         }
     }
@@ -515,14 +585,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     private abstract static class AbstractPrimSizeInBytesOfInstance1Node extends AbstractPrimitiveNode {
-        protected static final long postProcessSize(final long originalSize) {
-            long size = originalSize;
-            size += size & 1;             // align to 64 bits
-            size += size >= 255 ? 4 : 2;  // header words
-            if (size < 4) {
-                size = 4;                 // minimum object size
-            }
-            return size;
+        /* See SpurMemoryManager>>#objectBytesForSlots: (64-bit). */
+        protected static final long byteSizeForSlots(final long numSlots) {
+            final long headerSlots = numSlots >= 255 ? 2 : 1; // objects with many slots have an overflow header
+            return (Math.max(numSlots, 1) + headerSlots) * Long.BYTES;
         }
     }
 
@@ -531,31 +597,31 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimSizeInBytesOfInstance1Node extends AbstractPrimSizeInBytesOfInstance1Node implements Primitive0WithFallback {
         @Specialization
         protected static final long doBasicSize(final ClassObject receiver) {
-            return postProcessSize(receiver.getBasicInstanceSize());
+            return byteSizeForSlots(receiver.getBasicInstanceSize());
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 181)
     protected abstract static class PrimSizeInBytesOfInstance2Node extends AbstractPrimSizeInBytesOfInstance1Node implements Primitive1WithFallback {
-        @Specialization(guards = "receiver.getInstanceSpecification() == 9")
+        @Specialization(guards = {"numElements >= 0", "between(receiver.getInstanceSpecification(), 2, 4) || receiver.getInstanceSpecification() == 9"})
         protected static final long doSize64bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + numElements * 2);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + numElements);
         }
 
-        @Specialization(guards = {"receiver.getInstanceSpecification() != 9", "receiver.getInstanceSpecification() < 12"})
+        @Specialization(guards = {"numElements >= 0", "between(receiver.getInstanceSpecification(), 10, 11)"})
         protected static final long doSize32bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + numElements);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + (numElements + 1) / 2);
         }
 
-        @Specialization(guards = "between(receiver.getInstanceSpecification(), 12, 15)")
+        @Specialization(guards = {"numElements >= 0", "between(receiver.getInstanceSpecification(), 12, 15)"})
         protected static final long doSize16bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + (numElements + 1) / 2);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + (numElements + 3) / 4);
         }
 
-        @Specialization(guards = "receiver.getInstanceSpecification() >= 16")
+        @Specialization(guards = {"numElements >= 0", "receiver.getInstanceSpecification() >= 16"})
         protected static final long doSize8bit(final ClassObject receiver, final long numElements) {
-            return postProcessSize(receiver.getBasicInstanceSize() + (numElements + 3) / 4);
+            return byteSizeForSlots(receiver.getBasicInstanceSize() + (numElements + 7) / 8);
         }
     }
 

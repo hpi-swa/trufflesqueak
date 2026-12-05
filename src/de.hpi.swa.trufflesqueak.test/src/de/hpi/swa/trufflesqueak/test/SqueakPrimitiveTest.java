@@ -24,8 +24,11 @@ import de.hpi.swa.trufflesqueak.io.SqueakIOConstants;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_DESCRIPTION;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 
@@ -47,6 +50,29 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         final ArrayObject array = image.asArrayOfObjects(image.characterClass);
         assertSame(image.characterClass, runPrimitive(60, array, 1L));
         assertSame(image.characterClass, runPrimitive(60, NilObject.SINGLETON, array, 1L));
+    }
+
+    @Test
+    public void testPrimObjectInstVarAtOnlyAccessesFixedFields() {
+        assertSame(image.nilClass, runPrimitive(73, NilObject.SINGLETON, nilClassBinding, 2L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(73, NilObject.SINGLETON, nilClassBinding, 3L));
+        final ArrayObject array = image.asArrayOfObjects(image.characterClass);
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(73, NilObject.SINGLETON, array, 1L));
+        /* All fields of a class are fixed fields. */
+        assertTrue(runPrimitive(73, NilObject.SINGLETON, image.nilClass, CLASS_DESCRIPTION.INLINE_POINTERS + CLASS.NAME + 1L) instanceof NativeObject);
+    }
+
+    @Test
+    public void testPrimSizeInBytesOfInstance() {
+        /* Instances of CompiledMethod have a header word and data words of 8 bytes each. */
+        assertEquals(16L, runPrimitive(181, image.compiledMethodClass, 0L));
+        assertEquals(16L, runPrimitive(181, image.compiledMethodClass, 8L));
+        assertEquals(24L, runPrimitive(181, image.compiledMethodClass, 9L));
+        /* Objects with 255 or more words have a second header word. */
+        assertEquals(8L * (254 + 1), runPrimitive(181, image.compiledMethodClass, 8L * 254));
+        assertEquals(8L * (255 + 2), runPrimitive(181, image.compiledMethodClass, 8L * 255));
+        /* Classes without indexable fields do not accept a size. */
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(181, image.nilClass, 1L));
     }
 
     @Test
@@ -94,6 +120,55 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         for (int i = 7; i < 8; i++) {
             assertNotSame(NilObject.SINGLETON, rcvr.getObject(i));
         }
+    }
+
+    @Test
+    public void testPrimCharacterValueIsLimitedTo30Bits() {
+        assertEquals('a', runPrimitive(170, 97L));
+        assertEquals(0x3FFFFFFFL, ((CharacterObject) runPrimitive(170, 0x3FFFFFFFL)).getValue());
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(170, 0x40000000L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(170, NilObject.SINGLETON, 0x40000000L));
+    }
+
+    @Test
+    public void testPrimConstantFillChecksRange() {
+        final NativeObject bytes = image.asByteArray(new byte[4]);
+        assertSame(bytes, runPrimitive(145, bytes, 255L));
+        assertArrayEquals(new byte[]{-1, -1, -1, -1}, bytes.getByteStorage());
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, 256L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, -1L));
+        assertArrayEquals(new byte[]{-1, -1, -1, -1}, bytes.getByteStorage());
+    }
+
+    @Test
+    public void testReadOnlyObjects() {
+        final ArrayObject array = image.asArrayOfObjects(1L, 2L, 3L);
+        assertFalse((boolean) runPrimitive(163, array));
+        assertSame(2L, runPrimitive(61, array, 1L, 2L));
+
+        /* Primitive 164 answers the previous state. */
+        assertFalse((boolean) runPrimitive(164, array, BooleanObject.TRUE));
+        assertTrue((boolean) runPrimitive(163, array));
+        assertSame(PrimitiveFailed.NO_MODIFICATION, assertThrows(PrimitiveFailed.class, () -> runPrimitive(61, array, 1L, 42L)));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(105, array, 1L, 3L, image.asArrayOfObjects(7L, 8L, 9L), 1L));
+        assertEquals(2L, runPrimitive(60, array, 1L));
+
+        /* Copies of read-only objects are writable. */
+        final Object copy = runPrimitive(148, array);
+        assertFalse((boolean) runPrimitive(163, copy));
+
+        assertTrue((boolean) runPrimitive(164, array, BooleanObject.FALSE));
+        assertFalse((boolean) runPrimitive(163, array));
+        assertEquals(42L, runPrimitive(61, array, 1L, 42L));
+    }
+
+    @Test
+    public void testReadOnlyBytes() {
+        final NativeObject bytes = image.asByteArray(new byte[]{1, 2, 3});
+        runPrimitive(164, bytes, BooleanObject.TRUE);
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(61, bytes, 1L, 42L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(145, bytes, 0L));
+        assertArrayEquals(new byte[]{1, 2, 3}, bytes.getByteStorage());
     }
 
     @Test

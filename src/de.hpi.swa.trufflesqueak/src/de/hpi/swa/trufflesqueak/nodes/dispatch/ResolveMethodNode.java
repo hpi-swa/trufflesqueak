@@ -16,6 +16,7 @@ import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -27,11 +28,12 @@ import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 @GenerateCached(false)
 public abstract class ResolveMethodNode extends AbstractNode {
 
-    public abstract CompiledCodeObject execute(Node node, SqueakImageContext image, int expectedNumArgs, boolean canPrimFail, NativeObject selector, ClassObject receiverClass, Object lookupResult);
+    public abstract CompiledCodeObject execute(Node node, SqueakImageContext image, int expectedNumArgs, boolean canPrimFail, AbstractSqueakObjectWithClassAndHash selector, ClassObject receiverClass,
+                    Object lookupResult);
 
     @Specialization
     @SuppressWarnings("unused")
-    protected static final CompiledCodeObject doMethod(final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
+    protected static final CompiledCodeObject doMethod(final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final AbstractSqueakObjectWithClassAndHash selector,
                     final ClassObject receiverClass,
                     final CompiledCodeObject method) {
         CompilerAsserts.partialEvaluationConstant(canPrimFail);
@@ -48,7 +50,8 @@ public abstract class ResolveMethodNode extends AbstractNode {
 
     @SuppressWarnings("unused")
     @Specialization(guards = "lookupResult == null")
-    protected static final CompiledCodeObject doDispatchFailure(final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
+    protected static final CompiledCodeObject doDispatchFailure(final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail,
+                    final AbstractSqueakObjectWithClassAndHash selector,
                     final ClassObject receiverClass,
                     final Object lookupResult) {
         final MethodCacheEntry cacheEntry = image.findMethodCacheEntry(receiverClass, selector);
@@ -59,7 +62,8 @@ public abstract class ResolveMethodNode extends AbstractNode {
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
-    protected static final CompiledCodeObject doObjectAsMethod(final Node node, final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
+    protected static final CompiledCodeObject doObjectAsMethod(final Node node, final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail,
+                    final AbstractSqueakObjectWithClassAndHash selector,
                     final ClassObject receiverClass,
                     final Object targetObject,
                     @Cached final SqueakObjectClassNode classNode) {

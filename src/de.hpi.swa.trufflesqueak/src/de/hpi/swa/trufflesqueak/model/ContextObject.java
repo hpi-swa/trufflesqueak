@@ -350,7 +350,17 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
     @TruffleBoundary
     public void materializeFromFrames() {
-        senderOrFrameOrState = FrameAccess.findFrameForContext(this);
+        final MaterializedFrame frame = FrameAccess.findFrameForContextOrNull(this);
+        if (frame == null) {
+            /*
+             * The method of this context has returned before the context was materialized (e.g., the
+             * context was only referenced as the sender of another context). Its state is gone, so
+             * it is a terminated context without sender, method and receiver.
+             */
+            senderOrFrameOrState = new NonExecutableContextState(CONTEXT.SMALL_FRAMESIZE);
+            return;
+        }
+        senderOrFrameOrState = frame;
         setMarkedCodeFlags();
         getCodeObject().getDoesNotNeedThisContextAssumption().invalidate();
     }
@@ -547,14 +557,32 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
                 frameArguments = currentFrame.getArguments();
             }
             assert currentFrame.getFrameDescriptor().getNumberOfSlots() > 0;
-            instructionPointer = FrameAccess.getInstructionPointer(currentFrame);
+            final int currentInstructionPointer = FrameAccess.getInstructionPointer(currentFrame);
+            final CompiledCodeObject currentCode = FrameAccess.getCodeObject(currentFrame);
+            if (currentInstructionPointer >= 0 && currentCode != null && currentCode != method) {
+                /* The pc is stored relative to the initial pc, which depends on the number of literals. */
+                instructionPointer = Math.max(0, currentInstructionPointer + currentCode.getInitialPC() - method.getInitialPC());
+            } else {
+                instructionPointer = currentInstructionPointer;
+            }
             stackPointer = FrameAccess.getStackPointer(currentFrame);
         } else {
             frameArguments = FrameAccess.newWith(method.getNumArgs());
             instructionPointer = 0;
             stackPointer = method.getNumTemps();
         }
-        installTruffleFrame(frameArguments, method.getFrameDescriptor(), instructionPointer, stackPointer);
+        final MaterializedFrame oldFrame = hasTruffleFrame() ? getTruffleFrame() : null;
+        final MaterializedFrame newFrame = installTruffleFrame(frameArguments, method.getFrameDescriptor(), instructionPointer, stackPointer);
+        if (oldFrame != null && FrameAccess.getCodeObject(oldFrame) != method) {
+            /* The method of a live context was replaced: keep its temporaries and stack values. */
+            final int numSlots = Math.min(stackPointer, Math.min(FrameAccess.getNumStackSlots(oldFrame), FrameAccess.getNumStackSlots(newFrame)));
+            for (int i = 0; i < numSlots; i++) {
+                final Object value = FrameAccess.getStackValue(oldFrame, i);
+                if (value != null) {
+                    FrameAccess.setStackValue(newFrame, i, value);
+                }
+            }
+        }
     }
 
     public boolean isActuallyActiveOnTruffleStack() {
@@ -918,7 +946,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         if (!(method instanceof CompiledCodeObject)) {
             return false; // Cannot materialize without a structurally valid method
         }
-        return closureOrNil == NilObject.SINGLETON || closureOrNil instanceof BlockClosureObject; // Structurally invalid closure otherwise
+        /* Structurally invalid closure otherwise, which includes closures that are not completely initialized. */
+        return closureOrNil == NilObject.SINGLETON || closureOrNil instanceof final BlockClosureObject closure && closure.hasCompiledBlock() && closure.getNumArgsOrNil() != NilObject.SINGLETON;
     }
 
     private static Object[] gatherReceiverAndArgs(final NonExecutableContextState state, final int numArgs) {

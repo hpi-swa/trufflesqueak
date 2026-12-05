@@ -114,6 +114,31 @@ public abstract class AbstractSqueakObject implements TruffleObject {
             return receiverClass.lookupMethodInMethodDictSlow(SqueakImageContext.get(null).toInteropSelector(message));
         }
 
+        /**
+         * Minimal support for strings and display strings in images that do not provide the
+         * interop methods of the TruffleSqueak packages (e.g., Pharo), so that results of
+         * evaluations can be printed.
+         */
+        private static Object sendWithoutImageSupport(final SqueakImageContext image, final AbstractSqueakObject receiver, final String messageName) {
+            final boolean isString = receiver instanceof final NativeObject n && n.isByteType() && (image.isByteString(n) || image.isByteSymbol(n));
+            switch (messageName) {
+                case "isString":
+                    return isString;
+                case "asString":
+                    return isString ? ((NativeObject) receiver).asStringUnsafe() : null;
+                case "toDisplayString":
+                    if (isString) {
+                        return ((NativeObject) receiver).asStringUnsafe();
+                    } else if (receiver instanceof final AbstractSqueakObjectWithHash o && o.send(image, "printString") instanceof final NativeObject n && n.isByteType()) {
+                        return n.asStringUnsafe();
+                    } else {
+                        return null;
+                    }
+                default:
+                    return null;
+            }
+        }
+
         // TODO: Add Specialization for non-InteropLibrary messages to avoid slowing down other
         // Truffle libraries?
 
@@ -144,6 +169,10 @@ public abstract class AbstractSqueakObject implements TruffleObject {
                         return callNode.call(method.getCallTarget(), FrameAccess.newWith(NilObject.SINGLETON, null, receiver, arguments));
                     }
                 } else {
+                    final Object fallbackResult = sendWithoutImageSupport(image, receiver, message.getSimpleName());
+                    if (fallbackResult != null) {
+                        return fallbackResult;
+                    }
                     if (LogUtils.INTEROP.isLoggable(Level.WARNING)) {
                         LogUtils.INTEROP.warning("InteropSend failed for " + selector + ". Lookup result: " + methodObject);
                     }

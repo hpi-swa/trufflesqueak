@@ -918,20 +918,20 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 39)
     protected abstract static class PrimFloatAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = {"index == 1", "value >= 0", "value <= INTEGER_MAX"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "index == 1", "value >= 0", "value <= INTEGER_MAX"})
         protected static final long doFloatHigh(final FloatObject receiver, @SuppressWarnings("unused") final long index, final long value) {
             receiver.setHigh(value);
             return value;
         }
 
-        @Specialization(guards = {"index == 2", "value >= 0", "value <= INTEGER_MAX"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "index == 2", "value >= 0", "value <= INTEGER_MAX"})
         protected static final long doFloatLow(final FloatObject receiver, @SuppressWarnings("unused") final long index, final long value) {
             receiver.setLow(value);
             return value;
         }
 
         @SuppressWarnings("unused")
-        @Specialization(guards = {"index != 1", "index != 2"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "index != 1", "index != 2"})
         protected static final long doFloatFail(final FloatObject receiver, final long index, final long value) {
             throw PrimitiveFailed.BAD_INDEX;
         }

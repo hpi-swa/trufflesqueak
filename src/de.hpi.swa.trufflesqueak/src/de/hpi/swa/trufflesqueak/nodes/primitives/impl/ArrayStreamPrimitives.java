@@ -69,7 +69,7 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
                         final SqueakObjectInstSizeNode instSizeNode, final SqueakObjectAtPut0Node atput0Node, final InlinedBranchProfile outOfBounceProfile, final Node node) {
             final int instSize = instSizeNode.execute(node, receiver);
             if (inBoundsOfSqueakObject(receiver, instSize, index, sizeNode, node)) {
-                atput0Node.execute(node, receiver, index - 1 + instSize, value);
+                atput0Node.executeWithWriteBarrier(node, receiver, index - 1 + instSize, value);
                 return value;
             } else {
                 outOfBounceProfile.enter(node);
@@ -189,19 +189,19 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
     @SqueakPrimitive(indices = 64)
     protected abstract static class PrimStringAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
 
-        @Specialization(guards = {"obj.isByteType()", "inBounds1(index, obj.getByteLength())", "inByteRange(value)"})
+        @Specialization(guards = {"!obj.isReadOnly()", "obj.isByteType()", "inBounds1(index, obj.getByteLength())", "inByteRange(value)"})
         protected static final char doNativeObjectBytes(final NativeObject obj, final long index, final char value) {
             obj.setByte(index - 1, (byte) value);
             return value;
         }
 
-        @Specialization(guards = {"obj.isIntType()", "inBounds1(index, obj.getIntLength())"})
+        @Specialization(guards = {"!obj.isReadOnly()", "obj.isIntType()", "inBounds1(index, obj.getIntLength())"})
         protected static final char doNativeObjectInts(final NativeObject obj, final long index, final char value) {
             obj.setInt(index - 1, value);
             return value;
         }
 
-        @Specialization(guards = {"obj.isIntType()", "inBounds1(index, obj.getIntLength())"})
+        @Specialization(guards = {"!obj.isReadOnly()", "obj.isIntType()", "inBounds1(index, obj.getIntLength())"})
         protected static final CharacterObject doNativeObjectInts(final NativeObject obj, final long index, final CharacterObject value) {
             obj.setInt(index - 1, (int) value.getValue());
             return value;
@@ -231,13 +231,13 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
     @SqueakPrimitive(indices = 144)
     protected abstract static class PrimShortAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
 
-        @Specialization(guards = {"receiver.isShortType()", "inBounds1(index, receiver.getShortLength())", "inShortRange(value)"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isShortType()", "inBounds1(index, receiver.getShortLength())", "inShortRange(value)"})
         protected static final long doNativeShorts(final NativeObject receiver, final long index, final long value) {
             UnsafeUtils.putShort(receiver.getShortStorage(), index - 1, (short) value);
             return value;
         }
 
-        @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength(), 2)", "inShortRange(value)"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()", "inBounds1(index, receiver.getIntLength(), 2)", "inShortRange(value)"})
         protected static final long doNativeInts(final NativeObject receiver, final long index, final long value) {
             UnsafeUtils.putShort(receiver.getIntStorage(), index - 1, (short) value);
             return value;
@@ -262,7 +262,7 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
     @SqueakPrimitive(indices = 166)
     protected abstract static class PrimIntegerAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
 
-        @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())", "fitsIntoInt(value)"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()", "inBounds1(index, receiver.getIntLength())", "fitsIntoInt(value)"})
         protected static final long doNativeInt(final NativeObject receiver, final long index, final long value) {
             receiver.setInt(index - 1, (int) value);
             return value;

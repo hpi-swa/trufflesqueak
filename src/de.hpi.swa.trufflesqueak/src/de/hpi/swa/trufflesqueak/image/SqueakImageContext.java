@@ -75,6 +75,8 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.Abst
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsState;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin;
+import de.hpi.swa.trufflesqueak.nodes.plugins.ffi.ThreadedFFI;
 import de.hpi.swa.trufflesqueak.nodes.plugins.B2D;
 import de.hpi.swa.trufflesqueak.nodes.plugins.BitBlt;
 import de.hpi.swa.trufflesqueak.nodes.plugins.JPEGReader;
@@ -120,6 +122,8 @@ public final class SqueakImageContext {
     public final PointersObject smalltalk = new PointersObject();
     public final ClassObject floatClass = new ClassObject(this);
     public final ClassObject methodContextClass = new ClassObject(this);
+    @CompilationFinal private boolean isPharo;
+    @CompilationFinal private boolean hasReadOnlyObjects;
     @CompilationFinal private ClassObject wideStringClass;
     public final ClassObject pointClass = new ClassObject(this);
     public final ClassObject largePositiveIntegerClass = new ClassObject(this);
@@ -131,6 +135,7 @@ public final class SqueakImageContext {
     public final NativeObject cannotReturn = new NativeObject();
     public final ArrayObject specialSelectors = new ArrayObject();
     public final NativeObject mustBeBooleanSelector = new NativeObject();
+    public final NativeObject attemptToAssignSelector = new NativeObject();
     public final ClassObject byteArrayClass = new ClassObject(this);
     public final ClassObject processClass = new ClassObject(this);
     @CompilationFinal private ClassObject doubleByteArrayClass;
@@ -179,6 +184,9 @@ public final class SqueakImageContext {
 
     /* Interpreter state */
     private int primFailCode = 0;
+    private long primFailOSErrorCode = 0;
+    private ThreadedFFI threadedFFI;
+    private SurfacePlugin.Surfaces surfaces;
 
     /* System Information */
     public final SqueakImageFlags flags = new SqueakImageFlags();
@@ -277,6 +285,10 @@ public final class SqueakImageContext {
             SqueakImageReader.load(this);
             if (options.disableStartup()) {
                 LogUtils.IMAGE.info("Skipping startup routine...");
+                return;
+            }
+            if (isPharo) {
+                /* The startup routine below is specific to Squeak. Pharo starts its session when its active process is resumed. */
                 return;
             }
 
@@ -401,7 +413,13 @@ public final class SqueakImageContext {
             blockBody = source.getCharacters().toString();
         }
 
-        final String sourceCode = "[" + argsPrefix + " [ " + blockBody + " ] on: Error do: [ :e | Interop throwException: e ]]";
+        final String sourceCode;
+        if (isPharo) {
+            /* Pharo images do not provide the Interop class. */
+            sourceCode = "[" + argsPrefix + " " + blockBody + " ]";
+        } else {
+            sourceCode = "[" + argsPrefix + " [ " + blockBody + " ] on: Error do: [ :e | Interop throwException: e ]]";
+        }
         return DoItRootNode.create(this, language, (BlockClosureObject) evaluateUninterruptably(sourceCode));
     }
 
@@ -418,6 +436,9 @@ public final class SqueakImageContext {
          * ifFail: [^nil]) generate
          */
 
+        if (isPharo) {
+            return getPharoDoItContextNode(source);
+        }
         if (parserSharedInstance == null) {
             parserSharedInstance = (PointersObject) ((ClassObject) lookup("Parser")).send(this, "new");
             final Object polyglotRequestorClassOrNil = lookup("PolyglotRequestor");
@@ -451,6 +472,27 @@ public final class SqueakImageContext {
         final ContextObject doItContext = new ContextObject(doItMethod.getSqueakContextSize());
         // Code object must be set before any other field in a new Context to ensure the Truffle frame
         // descriptor and initial frame state are allocated.
+        doItContext.setCodeObject(doItMethod);
+        doItContext.setReceiver(NilObject.SINGLETON);
+        doItContext.setInstructionPointer(0);
+        doItContext.setStackPointer(doItMethod.getNumTemps());
+        doItContext.setSenderUnsafe(NilObject.SINGLETON);
+        return ExecuteTopLevelContextNode.create(this, getLanguage(), doItContext, false);
+    }
+
+    private ExecuteTopLevelContextNode getPharoDoItContextNode(final String source) {
+        /* OpalCompiler new source: '1 + 2 * 3'; isScripting: true; compileOrFail */
+        final NativeObject smalltalkSource = NativeObject.needsWideString(source) ? asWideString(source) : asByteString(source.getBytes(StandardCharsets.ISO_8859_1));
+        final AbstractSqueakObjectWithClassAndHash compiler = (AbstractSqueakObjectWithClassAndHash) ((ClassObject) lookup("OpalCompiler")).send(this, "new");
+        compiler.send(this, "source:", smalltalkSource);
+        compiler.send(this, "isScripting:", BooleanObject.TRUE);
+        final CompiledCodeObject doItMethod;
+        try {
+            doItMethod = (CompiledCodeObject) compiler.send(this, "compileOrFail");
+        } catch (final ProcessSwitch e) {
+            throw new SqueakSyntaxError("Syntax error", 1, source);
+        }
+        final ContextObject doItContext = new ContextObject(doItMethod.getSqueakContextSize());
         doItContext.setCodeObject(doItMethod);
         doItContext.setReceiver(NilObject.SINGLETON);
         doItContext.setInstructionPointer(0);
@@ -590,6 +632,10 @@ public final class SqueakImageContext {
     @TruffleBoundary
     public void enterIntoClassTable(final ClassObject clazz) {
         assert clazz.assertNotForwarded();
+        if (!hiddenRoots.isObjectType()) {
+            assert isTesting(); // Ignore dummy images for testing
+            return;
+        }
         int majorIndex = SqueakImageConstants.majorClassIndexOf(classTableIndex);
         final int initialMajorIndex = majorIndex;
         assert initialMajorIndex > 0 : "classTableIndex should never index the first page; it's reserved for known classes";
@@ -685,7 +731,7 @@ public final class SqueakImageContext {
         }
     }
 
-    private void flushCachesForSelectorInClassTable(final NativeObject selector) {
+    private void flushCachesForSelectorInClassTable(final AbstractSqueakObjectWithClassAndHash selector) {
         for (final Object classTablePageOrNil : hiddenRoots.getObjectStorage()) {
             if (classTablePageOrNil instanceof final ArrayObject page) {
                 if (page.isObjectType()) {
@@ -711,7 +757,7 @@ public final class SqueakImageContext {
         }
     }
 
-    public void flushCachesForSelector(final NativeObject selector) {
+    public void flushCachesForSelector(final AbstractSqueakObjectWithClassAndHash selector) {
         flushCachesForSelectorInClassTable(selector);
         flushMethodCacheForSelector(selector);
     }
@@ -736,6 +782,20 @@ public final class SqueakImageContext {
         return NativeObject.newNativeBytes(byteStringClass, resourcesPathBytes.clone());
     }
 
+    /** A frame like {@link #externalSenderFrame} for a send that needs a sender of its own. */
+    public VirtualFrame newExternalSenderFrame() {
+        return Truffle.getRuntime().createVirtualFrame(FrameAccess.newWith(NilObject.SINGLETON, null, NilObject.SINGLETON), dummyMethod.getFrameDescriptor());
+    }
+
+    /** The directory of the bundled native libraries, with a trailing file separator. */
+    @TruffleBoundary
+    public NativeObject getLibraryDirectory() {
+        if (getLanguage().getTruffleLanguageHome() == null) {
+            return getResourcesPath();
+        }
+        return NativeObject.newNativeBytes(byteStringClass, MiscUtils.stringToBytes(getLibraryPath().getAbsoluteFile().getPath() + env.getFileNameSeparator()));
+    }
+
     private void ensureResourcesDirectoryAndPathInitialized() {
         if (resourcesDirectoryBytes == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -755,6 +815,26 @@ public final class SqueakImageContext {
 
     public ClassObject getByteSymbolClass() {
         return byteSymbolClass;
+    }
+
+    /** Whether any object has ever been made read-only, so that images without such objects do not pay for write barriers. */
+    public boolean hasReadOnlyObjects() {
+        return hasReadOnlyObjects;
+    }
+
+    public void noteReadOnlyObject() {
+        if (!hasReadOnlyObjects) {
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            hasReadOnlyObjects = true;
+        }
+    }
+
+    public boolean isPharo() {
+        return isPharo;
+    }
+
+    public void setPharo() {
+        isPharo = true;
     }
 
     public void setByteSymbolClass(final ClassObject classObject) {
@@ -945,7 +1025,7 @@ public final class SqueakImageContext {
     }
 
     public void setSemaphore(final int index, final AbstractSqueakObject semaphore) {
-        assert semaphore == NilObject.SINGLETON || isSemaphoreClass(((AbstractSqueakObjectWithClassAndHash) semaphore).getSqueakClass());
+        assert semaphore == NilObject.SINGLETON || ((AbstractSqueakObjectWithClassAndHash) semaphore).getSqueakClass().instancesAreSemaphores();
         setSpecialObject(index, semaphore);
     }
 
@@ -992,11 +1072,12 @@ public final class SqueakImageContext {
     }
 
     public String[] getImageArguments() {
-        if (options.imageArguments().length > 0) {
-            return options.imageArguments();
-        } else {
-            return env.getApplicationArguments();
+        final String[] arguments = options.imageArguments().length > 0 ? options.imageArguments() : env.getApplicationArguments();
+        if (isPharo && !isHeadless && arguments.length == 0) {
+            /* Pharo only opens its user interface when asked for it (see SmalltalkImage>>isInteractive). */
+            return new String[]{"--interactive"};
         }
+        return arguments;
     }
 
     public AbstractSqueakObject getSystemAttribute(final int index) {
@@ -1008,7 +1089,8 @@ public final class SqueakImageContext {
     }
 
     public void attachDisplayIfNecessary() {
-        if (!isHeadless) {
+        /* Pharo images open their windows themselves (through SDL), there is no display of the VM. */
+        if (!isHeadless && !isPharo) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             display = SqueakDisplay.create(this);
         }
@@ -1034,6 +1116,29 @@ public final class SqueakImageContext {
 
     public void setPrimFailCode(final PrimitiveFailed primitiveFailed) {
         primFailCode = primitiveFailed.getPrimFailCode();
+        primFailOSErrorCode = primitiveFailed.getOSErrorCode();
+    }
+
+    public SurfacePlugin.Surfaces getSurfaces() {
+        if (surfaces == null) {
+            surfaces = new SurfacePlugin.Surfaces();
+        }
+        return surfaces;
+    }
+
+    public boolean hasThreadedFFI() {
+        return threadedFFI != null;
+    }
+
+    public ThreadedFFI getThreadedFFI() {
+        if (threadedFFI == null) {
+            threadedFFI = new ThreadedFFI(this);
+        }
+        return threadedFFI;
+    }
+
+    public long getPrimFailOSErrorCode() {
+        return primFailOSErrorCode;
     }
 
     @TruffleBoundary
@@ -1064,7 +1169,7 @@ public final class SqueakImageContext {
      * entries will not keep dislodging each other.
      */
     @ExplodeLoop
-    public MethodCacheEntry findMethodCacheEntry(final ClassObject classObject, final NativeObject selector) {
+    public MethodCacheEntry findMethodCacheEntry(final ClassObject classObject, final AbstractSqueakObjectWithClassAndHash selector) {
         methodCacheRandomish = methodCacheRandomish + 1 & 3;
         final int selectorHash = System.identityHashCode(selector);
         int firstProbe = (System.identityHashCode(classObject) ^ selectorHash) & METHOD_CACHE_MASK;
@@ -1085,7 +1190,7 @@ public final class SqueakImageContext {
         return AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[firstProbe], MethodCacheEntry.class).reuseFor(classObject, selector);
     }
 
-    public Object lookup(final ClassObject receiverClass, final NativeObject selector) {
+    public Object lookup(final ClassObject receiverClass, final AbstractSqueakObjectWithClassAndHash selector) {
         final MethodCacheEntry cachedEntry = findMethodCacheEntry(receiverClass, selector);
         if (cachedEntry.getResult() == null) {
             cachedEntry.setResult(receiverClass.lookupInMethodDictSlow(selector));
@@ -1126,7 +1231,7 @@ public final class SqueakImageContext {
     }
 
     /* Clear cache entries for selector (prim 119). */
-    private void flushMethodCacheForSelector(final NativeObject selector) {
+    private void flushMethodCacheForSelector(final AbstractSqueakObjectWithClassAndHash selector) {
         if (selector == doesNotUnderstand || selector == cannotInterpretSelector) {
             flushMethodCache();
             return;
@@ -1333,7 +1438,7 @@ public final class SqueakImageContext {
         return ArrayObject.createWithStorage(arrayClass, ArrayUtils.EMPTY_ARRAY);
     }
 
-    public PointersObject newMessage(final AbstractPointersObjectWriteNode writeNode, final NativeObject selector, final ClassObject lookupClass, final Object[] arguments) {
+    public PointersObject newMessage(final AbstractPointersObjectWriteNode writeNode, final AbstractSqueakObjectWithClassAndHash selector, final ClassObject lookupClass, final Object[] arguments) {
         final PointersObject message = new PointersObject(messageClass);
         writeNode.execute(message, MESSAGE.SELECTOR, selector);
         writeNode.execute(message, MESSAGE.ARGUMENTS, asArrayOfObjects(arguments));

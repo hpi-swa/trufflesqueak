@@ -27,6 +27,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
@@ -41,6 +42,7 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS_SCHEDULER;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SPECIAL_OBJECT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
@@ -377,7 +379,12 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     protected abstract static class PrimVMPathNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
         protected final NativeObject doGet(@SuppressWarnings("unused") final Object receiver) {
-            return getContext().getResourcesPath(); // Must end with file separator
+            final SqueakImageContext image = getContext();
+            if (image.isPharo()) {
+                /* Pharo looks for libraries in the directory of the VM (see FFILibraryFinder). */
+                return image.getLibraryDirectory();
+            }
+            return image.getResourcesPath(); // Must end with file separator
         }
     }
 
@@ -386,51 +393,53 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 145)
     protected abstract static class PrimConstantFillNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization(guards = "receiver.isByteType()")
+        /* The value must be a non-negative integer that fits into an element (see primitiveConstantFill). */
+
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isByteType()", "0 <= value", "value <= BYTE_MAX"})
         protected static final NativeObject doNativeBytes(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getByteStorage(), (byte) value);
             return receiver;
         }
 
-        @Specialization(guards = "receiver.isShortType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isShortType()", "0 <= value", "value <= SHORT_MAX"})
         protected static final NativeObject doNativeShorts(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getShortStorage(), (short) value);
             return receiver;
         }
 
-        @Specialization(guards = "receiver.isIntType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()", "0 <= value", "value <= INTEGER_MAX"})
         protected static final NativeObject doNativeInts(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getIntStorage(), (int) value);
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isIntType()"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()"}, rewriteOn = ArithmeticException.class)
         protected static final NativeObject doNativeInts(final NativeObject receiver, final NativeObject value,
                         @Bind final SqueakImageContext image) {
             ArrayUtils.fill(receiver.getIntStorage(), LargeIntegers.intValueExact(image, value));
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isIntType()", "compareTo(image, value, INTEGER_MAX) <= 0"}, replaces = "doNativeInts")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isIntType()", "compareTo(image, value, INTEGER_MAX) <= 0"}, replaces = "doNativeInts")
         protected static final NativeObject doNativeIntsFallback(final NativeObject receiver, final NativeObject value,
                         @Bind final SqueakImageContext image) {
             ArrayUtils.fill(receiver.getIntStorage(), LargeIntegers.intValue(image, value));
             return receiver;
         }
 
-        @Specialization(guards = "receiver.isLongType()")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()", "0 <= value"})
         protected static final NativeObject doNativeLongs(final NativeObject receiver, final long value) {
             ArrayUtils.fill(receiver.getLongStorage(), value);
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isLongType()"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()"}, rewriteOn = ArithmeticException.class)
         protected static final NativeObject doNativeLongs(final NativeObject receiver, final NativeObject value) {
             ArrayUtils.fill(receiver.getLongStorage(), LargeIntegers.longValueExact(value));
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.isLongType()", "fitsIntoLong(value)"}, replaces = "doNativeLongs")
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.isLongType()", "fitsIntoLong(value)"}, replaces = "doNativeLongs")
         protected static final NativeObject doNativeLongsFallback(final NativeObject receiver, final NativeObject value) {
             ArrayUtils.fill(receiver.getLongStorage(), LargeIntegers.longValue(value));
             return receiver;
@@ -498,11 +507,42 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         }
     }
 
+    /** Pharo: primitiveCompareBytes, which compares two bytes or words objects of the same format for equality. */
+    @GenerateNodeFactory
+    @SqueakPrimitive(indices = 156)
+    protected abstract static class PrimCompareBytesNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization(guards = {"receiver.isByteType()", "other.isByteType()", "receiver.getSqueakClass().getFormat() == other.getSqueakClass().getFormat()"})
+        protected static final boolean doBytes(final NativeObject receiver, final NativeObject other) {
+            return BooleanObject.wrap(receiver == other || equalBytes(receiver.getByteStorage(), other.getByteStorage()));
+        }
+
+        @TruffleBoundary
+        private static boolean equalBytes(final byte[] a, final byte[] b) {
+            return java.util.Arrays.equals(a, b);
+        }
+
+        @Specialization(guards = {"receiver.isIntType()", "other.isIntType()", "receiver.getSqueakClass().getFormat() == other.getSqueakClass().getFormat()"})
+        protected static final boolean doInts(final NativeObject receiver, final NativeObject other) {
+            return BooleanObject.wrap(receiver == other || equalInts(receiver.getIntStorage(), other.getIntStorage()));
+        }
+
+        @TruffleBoundary
+        private static boolean equalInts(final int[] a, final int[] b) {
+            return java.util.Arrays.equals(a, b);
+        }
+    }
+
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 163)
     protected abstract static class PrimGetImmutabilityNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
-        protected static final boolean doGet(final Object receiver,
+        protected static final boolean doGet(final AbstractSqueakObjectWithHash receiver) {
+            return BooleanObject.wrap(receiver.isReadOnly());
+        }
+
+        /* Immediate objects are read-only by nature. */
+        @Specialization(guards = "!isAbstractSqueakObjectWithHash(receiver)")
+        protected static final boolean doGetOther(final Object receiver,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
             return BooleanObject.wrap(classNode.executeLookup(node, receiver).isImmediateClassType());
@@ -512,11 +552,49 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 164)
     protected abstract static class PrimSetImmutabilityNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doGet(final Object receiver, @SuppressWarnings("unused") final boolean value,
+        /* Contexts cannot be read-only (see SpurMemoryManager>>canBeImmutable:). */
+        @Specialization(guards = "!isContextObject(receiver)")
+        protected static final boolean doSet(final AbstractSqueakObjectWithHash receiver, final boolean value,
+                        @Bind final SqueakImageContext image) {
+            final boolean wasReadOnly = receiver.isReadOnly();
+            if (value) {
+                if (!canBeReadOnly(image, receiver)) {
+                    throw PrimitiveFailed.BAD_RECEIVER;
+                }
+                image.noteReadOnlyObject();
+            }
+            receiver.setReadOnly(value);
+            return BooleanObject.wrap(wasReadOnly);
+        }
+
+        /* Weak objects and the objects of process management cannot be read-only (see InterpreterPrimitives>>canBeImmutable:). */
+        @TruffleBoundary
+        private static boolean canBeReadOnly(final SqueakImageContext image, final AbstractSqueakObjectWithHash receiver) {
+            if (receiver instanceof EphemeronObject || receiver instanceof WeakVariablePointersObject) {
+                return false;
+            }
+            if (receiver instanceof final AbstractSqueakObjectWithClassAndHash object) {
+                final ClassObject receiverClass = object.getSqueakClass();
+                if (receiverClass.instancesAreSemaphores()) {
+                    return false;
+                }
+                if (!(image.getSpecialObject(SPECIAL_OBJECT.SCHEDULER_ASSOCIATION) instanceof PointersObject)) {
+                    return true; // no scheduler (yet)
+                }
+                if (receiverClass == image.getLinkedListClass() || receiverClass == image.getActiveProcessSlow().getSqueakClass()) {
+                    return false;
+                }
+                final PointersObject scheduler = image.getScheduler();
+                return receiver != scheduler && receiver != scheduler.instVarAt0Slow(PROCESS_SCHEDULER.PROCESS_LISTS);
+            }
+            return true;
+        }
+
+        /* Immediate objects are read-only by nature. */
+        @Specialization(guards = "!isAbstractSqueakObjectWithHash(receiver)")
+        protected static final boolean doSetOther(final Object receiver, @SuppressWarnings("unused") final boolean value,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
-            // FIXME: implement immutability
             return BooleanObject.wrap(classNode.executeLookup(node, receiver).isImmediateClassType());
         }
     }
@@ -525,7 +603,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 168)
     protected abstract static class PrimCopyObjectNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()", "receiver.size() == anotherObject.size()"})
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()", "receiver.size() == anotherObject.size()"})
         protected static final AbstractPointersObject doCopyAbstractPointers(final PointersObject receiver, final PointersObject anotherObject) {
             receiver.copyLayoutValuesFrom(anotherObject);
             return receiver;
@@ -545,7 +623,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isByteType()", "anotherObject.isByteType()", "receiver.getByteLength() == anotherObject.getByteLength()"})
         protected static final NativeObject doCopyNativeByte(final NativeObject receiver, final NativeObject anotherObject) {
             final byte[] destStorage = receiver.getByteStorage();
@@ -553,7 +631,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isShortType()", "anotherObject.isShortType()", "receiver.getShortLength() == anotherObject.getShortLength()"})
         protected static final NativeObject doCopyNativeShort(final NativeObject receiver, final NativeObject anotherObject) {
             final short[] destStorage = receiver.getShortStorage();
@@ -561,7 +639,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isIntType()", "anotherObject.isIntType()", "receiver.getIntLength() == anotherObject.getIntLength()"})
         protected static final NativeObject doCopyNativeInt(final NativeObject receiver, final NativeObject anotherObject) {
             final int[] destStorage = receiver.getIntStorage();
@@ -569,7 +647,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "receiver.isLongType()", "anotherObject.isLongType()", "receiver.getLongLength() == anotherObject.getLongLength()"})
         protected static final NativeObject doCopyNativeLong(final NativeObject receiver, final NativeObject anotherObject) {
             final long[] destStorage = receiver.getLongStorage();
@@ -577,7 +655,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return receiver;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == anotherObject.getSqueakClass()",
+        @Specialization(guards = {"!receiver.isReadOnly()", "receiver.getSqueakClass() == anotherObject.getSqueakClass()",
                         "!isNativeObject(receiver)", "!isAbstractPointersObject(receiver)", "!isContextObject(receiver)",
                         "receiverSize == sizeNode.execute(node, anotherObject)"}, limit = "1")
         protected static final AbstractSqueakObject doCopy(final AbstractSqueakObjectWithClassAndHash receiver, final AbstractSqueakObjectWithClassAndHash anotherObject,
@@ -677,6 +755,11 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
     protected abstract static class AbstractPrimVMParametersNode extends AbstractPrimitiveNode {
         protected static final int PARAMS_ARRAY_SIZE = 76;
+        protected static final int IMAGE_VERSION_INDEX = 79;
+
+        protected static final boolean isParameterIndex(final long index) {
+            return 1 <= index && index < PARAMS_ARRAY_SIZE || index == IMAGE_VERSION_INDEX;
+        }
 
         protected static final Object vmParameterAt(final SqueakImageContext image, final int index) {
             return switch (index) {
@@ -824,6 +907,8 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                 // receiver and argument are of the same type
                 case 75 -> image.flags.numericPrimsMixArithmetic();
                 case 77 -> image.flags.numericPrimsMixComparison();
+                // version of the image as stored in the image header (Pharo)
+                case IMAGE_VERSION_INDEX -> (long) image.flags.getImageVersion();
                 default -> NilObject.SINGLETON;
             };
         }
@@ -834,6 +919,10 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                 image.interrupt.setInterruptCheckMilliseconds(parameter);
             } else if (index == 48) {
                 image.flags.setHeaderFlagsEncoded(parameter);
+            } else if (index == 49) {
+                image.flags.setMaxExternalSemaphoreTableSize(parameter);
+            } else if (index == IMAGE_VERSION_INDEX) {
+                image.flags.setImageVersion(parameter);
             }
         }
     }
@@ -867,14 +956,14 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 254)
     protected abstract static class PrimVMParameters2Node extends AbstractPrimVMParametersNode implements Primitive1WithFallback {
         @SuppressWarnings("unused")
-        @Specialization(guards = {"index == cachedIndex", "index >= 1", "index < PARAMS_ARRAY_SIZE"}, limit = "1")
+        @Specialization(guards = {"index == cachedIndex", "isParameterIndex(index)"}, limit = "1")
         protected final Object getVMParametersCached(final Object receiver, final long index,
                         @Cached("toIntExact(index)") final int cachedIndex) {
             return vmParameterAt(getContext(), cachedIndex);
         }
 
         @TruffleBoundary
-        @Specialization(guards = {"index >= 1", "index < PARAMS_ARRAY_SIZE"}, replaces = "getVMParametersCached")
+        @Specialization(guards = {"isParameterIndex(index)"}, replaces = "getVMParametersCached")
         protected final Object getVMParameters(@SuppressWarnings("unused") final Object receiver, final long index) {
             return vmParameterAt(getContext(), MiscUtils.toIntExact(index));
         }

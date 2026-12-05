@@ -23,18 +23,34 @@ import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     @CompilationFinal private ContextObject outerContext;
     @CompilationFinal private CompiledCodeObject block;
+    /**
+     * The compiled block of a full closure whose number of arguments does not match the closure's.
+     * Such a closure cannot be activated: block value primitives fail as if there was no block.
+     */
+    private CompiledCodeObject mismatchedBlock;
     @CompilationFinal private int numArgs = -1;
     @CompilationFinal private Object receiver;
     @CompilationFinal(dimensions = 0) private Object[] copiedValues;
+    /**
+     * The class of this closure if it is an instance of a subclass of BlockClosure or
+     * FullBlockClosure (e.g., CleanBlockClosure in Pharo), null otherwise.
+     */
+    @CompilationFinal private ClassObject customClass;
 
     public BlockClosureObject(final SqueakImageChunk chunk) {
         super(chunk);
         assert chunk.getWordSize() >= BLOCK_CLOSURE.FIRST_COPIED_VALUE;
-        if (chunk.getSqueakClass().isBlockClosureClass()) {
-            setIsABlockClosure();
-        }
-        outerContext = (ContextObject) chunk.getPointer(BLOCK_CLOSURE.OUTER_CONTEXT);
+        final ClassObject chunkClass = chunk.getSqueakClass();
         final Object startPCOrMethod = chunk.getPointer(BLOCK_CLOSURE.START_PC_OR_METHOD);
+        if (chunkClass.isBlockClosureClass()) {
+            setIsABlockClosure();
+        } else if (!chunk.getImage().isFullBlockClosureClass(chunkClass)) {
+            setCustomClass(chunkClass);
+            if (startPCOrMethod instanceof Long) {
+                setIsABlockClosure();
+            }
+        }
+        outerContext = chunk.getPointer(BLOCK_CLOSURE.OUTER_CONTEXT) instanceof final ContextObject c ? c : null;
         numArgs = (int) (long) chunk.getPointer(BLOCK_CLOSURE.ARGUMENT_COUNT);
         if (startPCOrMethod instanceof final CompiledCodeObject code) {
             block = code;
@@ -54,6 +70,13 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         copiedValues = extraSize == 0 ? ArrayUtils.EMPTY_ARRAY : new Object[extraSize];
     }
 
+    public BlockClosureObject(final ClassObject customClass, final boolean hasBlockClosureLayout, final int extraSize) {
+        this(hasBlockClosureLayout, extraSize);
+        setCustomClass(customClass);
+        /* Clean blocks do not have a receiver and their receiver slot is not necessarily initialized. */
+        receiver = NilObject.SINGLETON;
+    }
+
     public BlockClosureObject(final boolean hasBlockClosureClass, final CompiledCodeObject block, final int numArgs, final Object[] copied, final Object receiver, final ContextObject outerContext) {
         super();
         if (hasBlockClosureClass) {
@@ -69,10 +92,12 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     public BlockClosureObject(final BlockClosureObject original) {
         super(original);
         block = original.block;
+        mismatchedBlock = original.mismatchedBlock;
         outerContext = original.outerContext;
         copiedValues = ArrayUtils.clone(original.copiedValues);
         numArgs = original.numArgs;
         receiver = original.receiver;
+        customClass = original.customClass;
     }
 
     @Override
@@ -100,7 +125,25 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
 
     @Override
     public ClassObject getSqueakClass(final SqueakImageContext image) {
+        if (hasCustomClass()) {
+            return customClass;
+        }
         return isABlockClosure() ? image.blockClosureClass : image.getFullBlockClosureClass();
+    }
+
+    private void setCustomClass(final ClassObject classObject) {
+        customClass = classObject;
+        setBooleanBBit();
+    }
+
+    /** Answers true for instances of subclasses of the closure classes known to the VM. */
+    public boolean hasCustomClass() {
+        return isBooleanBSet();
+    }
+
+    public ClassObject getCustomClass() {
+        assert hasCustomClass();
+        return customClass;
     }
 
     public AbstractSqueakObject getOuterContext() {
@@ -114,6 +157,23 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     public CompiledCodeObject getCompiledBlock() {
         assert block != null;
         return block;
+    }
+
+    /** Closures without a block cannot be activated (e.g., while they are being materialized by a serializer). */
+    public boolean hasCompiledBlock() {
+        return block != null;
+    }
+
+    public Object getCompiledBlockOrNil() {
+        return NilObject.nullToNil(getCompiledBlockOrMismatched());
+    }
+
+    private CompiledCodeObject getCompiledBlockOrMismatched() {
+        return block != null ? block : mismatchedBlock;
+    }
+
+    public Object getNumArgsOrNil() {
+        return numArgs == -1 ? NilObject.SINGLETON : (long) numArgs;
     }
 
     public long getStartPC() {
@@ -163,11 +223,22 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     }
 
     public void setBlock(final CompiledCodeObject value) {
-        block = value;
+        updateBlockAndNumArgs(value, numArgs);
     }
 
     public void setNumArgs(final int numArgs) {
-        this.numArgs = numArgs;
+        updateBlockAndNumArgs(getCompiledBlockOrMismatched(), numArgs);
+    }
+
+    private void updateBlockAndNumArgs(final CompiledCodeObject newBlock, final int newNumArgs) {
+        numArgs = newNumArgs;
+        if (newBlock != null && newNumArgs != -1 && !newBlock.isShadowBlock() && newBlock.getNumArgs() != newNumArgs) {
+            block = null;
+            mismatchedBlock = newBlock;
+        } else {
+            block = newBlock;
+            mismatchedBlock = null;
+        }
     }
 
     public void setCopiedValue(final int index, final Object value) {
@@ -180,20 +251,18 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
 
     public void become(final BlockClosureObject other) {
         final ContextObject otherOuterContext = other.outerContext;
-        final CompiledCodeObject otherBlock = other.block;
+        final CompiledCodeObject otherBlock = other.getCompiledBlockOrMismatched();
         final int otherNumArgs = other.numArgs;
         final Object otherReceiver = other.receiver;
         final Object[] otherCopied = other.copiedValues;
 
         other.setOuterContext(outerContext);
-        other.setBlock(block);
-        other.setNumArgs(numArgs);
+        other.updateBlockAndNumArgs(getCompiledBlockOrMismatched(), numArgs);
         other.setReceiver(receiver);
         other.setCopiedValues(copiedValues);
 
         setOuterContext(otherOuterContext);
-        setBlock(otherBlock);
-        setNumArgs(otherNumArgs);
+        updateBlockAndNumArgs(otherBlock, otherNumArgs);
         setReceiver(otherReceiver);
         setCopiedValues(otherCopied);
     }
@@ -257,8 +326,9 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
                 receiver = toReceiver;
             }
         }
-        if (block != null && fromToMap.get(block) instanceof final CompiledCodeObject b) {
-            block = b;
+        final CompiledCodeObject currentBlock = getCompiledBlockOrMismatched();
+        if (currentBlock != null && fromToMap.get(currentBlock) instanceof final CompiledCodeObject b) {
+            updateBlockAndNumArgs(b, numArgs);
         }
         if (outerContext != null && fromToMap.get(outerContext) instanceof final ContextObject c && c != outerContext) {
             setOuterContext(c);
@@ -270,7 +340,7 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     public void tracePointers(final ObjectTracer tracer) {
         super.tracePointers(tracer);
         tracer.addIfUnmarked(receiver);
-        tracer.addIfUnmarked(block);
+        tracer.addIfUnmarked(getCompiledBlockOrMismatched());
         tracer.addIfUnmarked(outerContext);
         tracer.addAllIfUnmarked(copiedValues);
     }
@@ -280,7 +350,7 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         super.trace(writer);
         writer.traceIfNecessary(outerContext);
         if (isAFullBlockClosure()) {
-            writer.traceIfNecessary(block);
+            writer.traceIfNecessary(getCompiledBlockOrMismatched());
             writer.traceIfNecessary(receiver);
         }
         writer.traceAllIfNecessary(copiedValues);
@@ -293,8 +363,8 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         }
         writer.writeObject(getOuterContext());
         if (isAFullBlockClosure()) {
-            assert block != null || receiver != null;
-            writer.writeObject(block);
+            assert getCompiledBlockOrMismatched() != null || receiver != null;
+            writer.writeObject(getCompiledBlockOrMismatched());
             writer.writeSmallInteger(getNumArgs());
             writer.writeObject(receiver);
         } else {

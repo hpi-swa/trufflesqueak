@@ -26,6 +26,7 @@ import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4;
@@ -80,6 +81,10 @@ public abstract class AbstractSqueakTestCase {
 
     protected static final Object runMethod(final Object receiver, final Object[] arguments, final int... intbytes) {
         return runMethod(makeMethod(intbytes), receiver, arguments);
+    }
+
+    protected static final Object runPrimitive(final int primCode, final Object rcvr) {
+        return ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(primCode, 1)).execute(null, rcvr);
     }
 
     protected static final Object runPrimitive(final int primCode, final Object rcvr, final Object arg1) {

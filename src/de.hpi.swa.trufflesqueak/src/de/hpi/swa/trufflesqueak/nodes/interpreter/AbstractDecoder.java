@@ -12,6 +12,9 @@ import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 
 public abstract class AbstractDecoder {
+    /** Pharo methods end with a source pointer of fixed size (see CompiledMethod>>#trailerSize). */
+    private static final int PHARO_TRAILER_SIZE = 5;
+
     protected static final byte NEEDS_EXTENSION = -128;
     protected static final byte NEEDS_SWITCH = -127;
     protected static final byte NEEDS_SPECIAL_SELECTORS = -126;
@@ -91,7 +94,13 @@ public abstract class AbstractDecoder {
     }
 
     public static final int trailerPosition(final CompiledCodeObject code) {
-        return code.isCompiledBlock() ? code.getBytes().length : trailerPosition(code.getBytes());
+        if (code.isCompiledBlock()) {
+            return code.getBytes().length;
+        } else if (code.getSqueakClass().getImage().isPharo()) {
+            return code.getBytes().length - PHARO_TRAILER_SIZE;
+        } else {
+            return trailerPosition(code.getBytes());
+        }
     }
 
     private static int trailerPosition(final byte[] bytecode) {

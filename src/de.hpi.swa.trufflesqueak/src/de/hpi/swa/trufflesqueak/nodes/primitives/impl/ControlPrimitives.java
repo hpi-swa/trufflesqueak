@@ -41,6 +41,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakQuit;
+import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
@@ -51,6 +52,7 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
@@ -131,8 +133,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerform0Node extends AbstractPrimitiveWithFrameNode implements Primitive1WithFallback {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object perform0Cached(final VirtualFrame frame, final Object receiver, final NativeObject selector,
-                        @Cached("selector") final NativeObject cachedSelector,
+        protected static final Object perform0Cached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard, true)") final DispatchDirect0Node dispatchDirectNode) {
             return dispatchDirectNode.execute(frame, receiver);
@@ -141,7 +143,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Megamorphic
         @Specialization(replaces = "perform0Cached")
-        protected static final Object perform0(final VirtualFrame frame, final Object receiver, final NativeObject selector,
+        protected static final Object perform0(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector,
                         @Cached final DispatchIndirect0Node dispatchNode) {
             return dispatchNode.execute(frame, true, selector, receiver);
         }
@@ -152,8 +154,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerform1Node extends AbstractPrimitiveWithFrameNode implements Primitive2WithFallback {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object perform1Cached(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1,
-                        @Cached("selector") final NativeObject cachedSelector,
+        protected static final Object perform1Cached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard, true)") final DispatchDirect1Node dispatchDirectNode) {
             return dispatchDirectNode.execute(frame, receiver, arg1);
@@ -162,7 +164,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Megamorphic
         @Specialization(replaces = "perform1Cached")
-        protected static final Object perform1(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1,
+        protected static final Object perform1(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1,
                         @Cached final DispatchIndirect1Node dispatchNode) {
             return dispatchNode.execute(frame, true, selector, receiver, arg1);
         }
@@ -173,8 +175,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerform2Node extends AbstractPrimitiveWithFrameNode implements Primitive3WithFallback {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object perform2Cached(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2,
-                        @Cached("selector") final NativeObject cachedSelector,
+        protected static final Object perform2Cached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard, true)") final DispatchDirect2Node dispatchDirectNode) {
             return dispatchDirectNode.execute(frame, receiver, arg1, arg2);
@@ -183,7 +185,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Megamorphic
         @Specialization(replaces = "perform2Cached")
-        protected static final Object perform2(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2,
+        protected static final Object perform2(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
                         @Cached final DispatchIndirect2Node dispatchNode) {
             return dispatchNode.execute(frame, true, selector, receiver, arg1, arg2);
         }
@@ -194,8 +196,9 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerform3Node extends AbstractPrimitiveWithFrameNode implements Primitive4WithFallback {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object perform3Cached(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2, final Object arg3,
-                        @Cached("selector") final NativeObject cachedSelector,
+        protected static final Object perform3Cached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        final Object arg3,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard, true)") final DispatchDirect3Node dispatchDirectNode) {
             return dispatchDirectNode.execute(frame, receiver, arg1, arg2, arg3);
@@ -204,7 +207,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Megamorphic
         @Specialization(replaces = "perform3Cached")
-        protected static final Object perform3(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2, final Object arg3,
+        protected static final Object perform3(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        final Object arg3,
                         @Cached final DispatchIndirect3Node dispatchNode) {
             return dispatchNode.execute(frame, true, selector, receiver, arg1, arg2, arg3);
         }
@@ -215,9 +219,10 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerform4Node extends AbstractPrimitiveWithFrameNode implements Primitive5WithFallback {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object perform4Cached(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2, final Object arg3,
+        protected static final Object perform4Cached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        final Object arg3,
                         final Object arg4,
-                        @Cached("selector") final NativeObject cachedSelector,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard, true)") final DispatchDirect4Node dispatchDirectNode) {
             return dispatchDirectNode.execute(frame, receiver, arg1, arg2, arg3, arg4);
@@ -226,7 +231,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Megamorphic
         @Specialization(replaces = "perform4Cached")
-        protected static final Object perform4(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2, final Object arg3,
+        protected static final Object perform4(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        final Object arg3,
                         final Object arg4,
                         @Cached final DispatchIndirect4Node dispatchNode) {
             return dispatchNode.execute(frame, true, selector, receiver, arg1, arg2, arg3, arg4);
@@ -238,9 +244,10 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerform5Node extends AbstractPrimitiveWithFrameNode implements Primitive6WithFallback {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object perform5Cached(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2, final Object arg3,
+        protected static final Object perform5Cached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        final Object arg3,
                         final Object arg4, final Object arg5,
-                        @Cached("selector") final NativeObject cachedSelector,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard, true)") final DispatchDirect5Node dispatchDirectNode) {
             return dispatchDirectNode.execute(frame, receiver, arg1, arg2, arg3, arg4, arg5);
@@ -249,7 +256,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Megamorphic
         @Specialization(replaces = "perform5Cached")
-        protected static final Object perform5(final VirtualFrame frame, final Object receiver, final NativeObject selector, final Object arg1, final Object arg2, final Object arg3,
+        protected static final Object perform5(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final Object arg1, final Object arg2,
+                        final Object arg3,
                         final Object arg4, final Object arg5,
                         @Cached final DispatchIndirect5Node dispatchNode) {
             return dispatchNode.execute(frame, true, selector, receiver, arg1, arg2, arg3, arg4, arg5);
@@ -271,9 +279,9 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerformWithArguments2Node extends AbstractPrimitiveWithFrameNode implements Primitive2 {
         @SuppressWarnings("unused")
         @Specialization(guards = {"selector == cachedSelector", "guard.check(receiver)"}, assumptions = "dispatchDirectNode.getAssumptions()", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object performCached(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject argumentsArray,
+        protected static final Object performCached(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject argumentsArray,
                         @Bind final Node node,
-                        @Cached("selector") final NativeObject cachedSelector,
+                        @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Cached("create(receiver)") final LookupClassGuard guard,
                         @Cached("create(cachedSelector, guard)") final DispatchDirectNaryNode dispatchDirectNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode) {
@@ -283,7 +291,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @Megamorphic
         @Specialization(replaces = "performCached")
-        protected static final Object perform(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject argumentsArray,
+        protected static final Object perform(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject argumentsArray,
                         @Bind final Node node,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached final DispatchIndirectNaryNode dispatchNode) {
@@ -317,8 +325,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 86)
     protected abstract static class PrimWaitNode extends AbstractPrimitiveWithFrameNode implements Primitive0WithFallback {
         @Specialization
-        @SuppressWarnings("truffle-static-method")
-        protected final PointersObject doWaitExcessSignals(final VirtualFrame frame, final PointersObject receiver,
+        protected static final PointersObject doWaitExcessSignals(final VirtualFrame frame, final PointersObject receiver,
                         @Bind final Node node,
                         @Cached final AbstractPointersObjectReadNode pointersReadNode,
                         @Cached final AbstractPointersObjectWriteNode writeNode,
@@ -474,7 +481,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        protected static final Object performGeneric(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject arguments, final ClassObject lookupClass,
+        protected static final Object performGeneric(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject arguments,
+                        final ClassObject lookupClass,
                         final InheritsFromNode inheritsFromNode, final ResolveMethodNode methodNode, final ArrayObjectSizeNode sizeNode, final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         final TryPrimitiveNaryNode tryPrimitiveNode, final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
                         final IndirectCallNode callNode, final Node node) {
@@ -502,9 +510,9 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
      * DispatchDirectedSuperNaryNode} but with an additional argument length check.
      */
     protected abstract static class DirectedSuperDispatchNaryPrimNode extends AbstractNode {
-        protected final NativeObject selector;
+        protected final AbstractSqueakObjectWithClassAndHash selector;
 
-        DirectedSuperDispatchNaryPrimNode(final NativeObject selector) {
+        DirectedSuperDispatchNaryPrimNode(final AbstractSqueakObjectWithClassAndHash selector) {
             this.selector = selector;
         }
 
@@ -524,10 +532,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     /* Object>>#perform:withArguments:inSuperclass: */
     protected abstract static class PrimPerformWithArgumentsInSuperclass4Node extends AbstractPrimPerformWithArgumentsInSuperclassNode implements Primitive3WithFallback {
         @Specialization(guards = "selector == cachedSelector", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
-        protected static final Object performCached(final VirtualFrame frame, final Object receiver, @SuppressWarnings("unused") final NativeObject selector, final ArrayObject arguments,
+        protected static final Object performCached(final VirtualFrame frame, final Object receiver, @SuppressWarnings("unused") final AbstractSqueakObjectWithClassAndHash selector,
+                        final ArrayObject arguments,
                         final ClassObject lookupClass,
                         @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached("selector") final NativeObject cachedSelector,
+                        @SuppressWarnings("unused") @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Exclusive @Cached final InheritsFromNode inheritsFromNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached("create(cachedSelector)") final DirectedSuperDispatchNaryPrimNode dispatchNode) {
@@ -536,7 +545,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @Megamorphic
         @Specialization(replaces = "performCached")
-        protected static final Object perform(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject arguments, final ClassObject lookupClass,
+        protected static final Object perform(final VirtualFrame frame, final Object receiver, final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject arguments,
+                        final ClassObject lookupClass,
                         @Bind final Node node,
                         @Exclusive @Cached final InheritsFromNode inheritsFromNode,
                         @Cached final ResolveMethodNode methodNode,
@@ -555,10 +565,10 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimPerformWithArgumentsInSuperclass5Node extends AbstractPrimPerformWithArgumentsInSuperclassNode implements Primitive4WithFallback {
         @Specialization(guards = "selector == cachedSelector", limit = "PERFORM_SELECTOR_CACHE_LIMIT")
         protected static final Object performContextCached(final VirtualFrame frame, @SuppressWarnings("unused") final Object receiver, final Object target,
-                        @SuppressWarnings("unused") final NativeObject selector, final ArrayObject arguments,
+                        @SuppressWarnings("unused") final AbstractSqueakObjectWithClassAndHash selector, final ArrayObject arguments,
                         final ClassObject lookupClass,
                         @Bind final Node node,
-                        @SuppressWarnings("unused") @Cached("selector") final NativeObject cachedSelector,
+                        @SuppressWarnings("unused") @Cached("selector") final AbstractSqueakObjectWithClassAndHash cachedSelector,
                         @Exclusive @Cached final InheritsFromNode inheritsFromNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached("create(cachedSelector)") final DirectedSuperDispatchNaryPrimNode dispatchNode) {
@@ -567,7 +577,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @Megamorphic
         @Specialization(replaces = "performContextCached")
-        protected static final Object performContext(final VirtualFrame frame, @SuppressWarnings("unused") final Object receiver, final Object target, final NativeObject selector,
+        protected static final Object performContext(final VirtualFrame frame, @SuppressWarnings("unused") final Object receiver, final Object target,
+                        final AbstractSqueakObjectWithClassAndHash selector,
                         final ArrayObject arguments, final ClassObject lookupClass,
                         @Bind final Node node,
                         @Exclusive @Cached final InheritsFromNode inheritsFromNode,
@@ -610,6 +621,26 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 111)
     protected abstract static class PrimClass1Node extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
+        protected static final ClassObject doLong(final long receiver,
+                        @Bind final SqueakImageContext image) {
+            return classOfLong(image, receiver);
+        }
+
+        /**
+         * All integers that fit into a long are represented as longs and behave like SmallIntegers.
+         * Pharo determines the range of SmallIntegers at startup by checking the class of the
+         * results of additions, and parts of the image rely on this range (61 bits). Therefore,
+         * answer the LargeInteger classes for integers beyond this range in Pharo images.
+         */
+        protected static final ClassObject classOfLong(final SqueakImageContext image, final long value) {
+            if (image.isPharo() && (value > SqueakImageConstants.SMALL_INTEGER_MAX_VAL || value < SqueakImageConstants.SMALL_INTEGER_MIN_VAL)) {
+                return value < 0 ? image.largeNegativeIntegerClass : image.largePositiveIntegerClass;
+            } else {
+                return image.smallIntegerClass;
+            }
+        }
+
+        @Specialization(guards = "!isLong(receiver)")
         protected static final ClassObject doClass(final Object receiver,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
@@ -621,6 +652,12 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 111)
     protected abstract static class PrimClass2Node extends AbstractPrimitiveNode implements Primitive1 {
         @Specialization
+        protected static final ClassObject doLong(@SuppressWarnings("unused") final Object receiver, final long object,
+                        @Bind final SqueakImageContext image) {
+            return PrimClass1Node.classOfLong(image, object);
+        }
+
+        @Specialization(guards = "!isLong(object)")
         protected static final ClassObject doClass(@SuppressWarnings("unused") final Object receiver, final Object object,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode) {
@@ -671,7 +708,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 115)
     protected abstract static class PrimChangeClassNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization
+        @Specialization(guards = "!receiver.isReadOnly()")
         protected static final AbstractSqueakObject doPrimChangeClass(final AbstractSqueakObjectWithClassAndHash receiver, final AbstractSqueakObjectWithClassAndHash argument,
                         @Bind final Node node,
                         @Cached final SqueakObjectChangeClassOfToNode changeClassOfToNode) {
@@ -778,7 +815,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 119)
     protected abstract static class PrimFlushCacheBySelectorNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
-        protected final NativeObject doFlush(final NativeObject receiver) {
+        protected final AbstractSqueakObjectWithClassAndHash doFlush(final AbstractSqueakObjectWithClassAndHash receiver) {
             getContext().flushCachesForSelector(receiver);
             return receiver;
         }
@@ -894,7 +931,24 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 160)
     protected abstract static class PrimAdoptInstanceNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization
+        /**
+         * Floats are not represented as words objects, so that a float that adopts a words class
+         * must be replaced with a words object (e.g., to detect the endianness in Pharo).
+         */
+        @Specialization(guards = {"!argument.isReadOnly()", "receiver.isWords()", "receiver.getBasicInstanceSize() == 0"})
+        @TruffleBoundary
+        protected static final ClassObject doPrimAdoptFloat(final ClassObject receiver, final FloatObject argument,
+                        @Bind final SqueakImageContext image) {
+            /* Words are in memory order, the least significant word comes first on little-endian platforms. */
+            final boolean isLittleEndian = java.nio.ByteOrder.nativeOrder() == java.nio.ByteOrder.LITTLE_ENDIAN;
+            final int high = (int) argument.getHigh();
+            final int low = (int) argument.getLow();
+            final NativeObject words = NativeObject.newNativeInts(receiver, isLittleEndian ? new int[]{low, high} : new int[]{high, low});
+            image.objectGraphUtils.pointersBecomeOneWay(new Object[]{argument}, new Object[]{words}, true);
+            return receiver;
+        }
+
+        @Specialization(guards = "!argument.isReadOnly()")
         protected static final ClassObject doPrimAdoptInstance(final ClassObject receiver, final AbstractSqueakObjectWithClassAndHash argument,
                         @Bind final Node node,
                         @Cached final SqueakObjectChangeClassOfToNode changeClassOfToNode) {
@@ -1120,7 +1174,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 188)
     protected abstract static class PrimExecuteMethodArgsArray4Node extends AbstractPrimExecuteMethodNode implements Primitive3WithFallback {
         @Specialization(guards = {"method == cachedMethod", "guard.check(receiver)"}, assumptions = "dispatchNode.getAssumptions()", limit = "EXECUTE_METHOD_CACHE_LIMIT")
-        protected static final Object doCached(final VirtualFrame frame, @SuppressWarnings("unused") final ClassObject compiledMethodClass, final Object receiver, final ArrayObject argArray,
+        protected static final Object doCached(final VirtualFrame frame, @SuppressWarnings("unused") final Object mirror, final Object receiver, final ArrayObject argArray,
                         @SuppressWarnings("unused") final CompiledCodeObject method,
                         @SuppressWarnings("unused") @Cached("method") final CompiledCodeObject cachedMethod,
                         @SuppressWarnings("unused") @Cached("create(receiver)") final LookupClassGuard guard,
@@ -1132,7 +1186,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @Megamorphic
         @Specialization(replaces = "doCached")
-        protected static final Object doExecute(final VirtualFrame frame, @SuppressWarnings("unused") final ClassObject compiledMethodClass, final Object receiver, final ArrayObject argArray,
+        protected static final Object doExecute(final VirtualFrame frame, @SuppressWarnings("unused") final Object mirror, final Object receiver, final ArrayObject argArray,
                         final CompiledCodeObject method,
                         @Bind final Node node,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode arrayNode,

@@ -25,6 +25,7 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin.Surface;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
@@ -140,10 +141,19 @@ public final class BitBlt {
     private int[] cmMaskTable;
     private int[] cmShiftTable;
     private int combinationRule;
+    /* Arguments of primitiveCopyBits for rule 41 (see BitBltSimulation>>#copyBitsRule41Test). */
+    private int rule41NumArguments;
+    private long rule41Color;
+    private long rule41Alpha;
+    private byte[] rule41GammaTable;
+    private byte[] rule41UngammaTable;
     private long componentAlphaModeAlpha;
     private long componentAlphaModeColor;
     private Object destBits;
-    private int destBitsBaseOffset;
+    private long destBitsBaseOffset;
+    private boolean destIsSurface;
+    private Surface destSurface;
+    private Surface sourceSurface;
     private int destDelta;
     private int destDepth;
     private PointersObject destForm;
@@ -173,7 +183,7 @@ public final class BitBlt {
     private int dy;
     private long endOfDestination;
     private long endOfSource;
-    // private long[] gammaLookupTable;
+    private byte[] gammaLookupTable;
     private AbstractSqueakObject halftoneForm;
     private int[] halftoneBits;
     private int halftoneHeight;
@@ -195,7 +205,8 @@ public final class BitBlt {
     private int skew;
     private long sourceAlpha;
     private Object sourceBits;
-    private int sourceBitsBaseOffset;
+    private long sourceBitsBaseOffset;
+    private boolean sourceIsSurface;
     private int sourceDelta;
     private int sourceDepth;
     private PointersObject sourceForm;
@@ -210,7 +221,7 @@ public final class BitBlt {
     private int srcBitShift;
     private int sx;
     private int sy;
-    // private long[] ungammaLookupTable;
+    private byte[] ungammaLookupTable;
     private int vDir;
     private int warpAlignMask;
     private int warpAlignShift;
@@ -833,40 +844,20 @@ public final class BitBlt {
             /* fetch the forecolor into componentAlphaModeColor. */
             componentAlphaModeAlpha = 0xFF;
             componentAlphaModeColor = 0xFFFFFF;
-            // gammaLookupTable = null;
-            // ungammaLookupTable = null;
-
-            throw SqueakException.create("Not implemented");
-            // TODO: uncomment:
-            // if ((methodArgumentCount()) >= 2) {
-            // componentAlphaModeAlpha = stackIntegerValue((methodArgumentCount()) - 2);
-            // if (failed()) {
-            // throw new PrimitiveFailed();
-            // }
-            // componentAlphaModeColor = stackIntegerValue((methodArgumentCount()) - 1);
-            // if (failed()) {
-            // throw new PrimitiveFailed();
-            // }
-            // if ((methodArgumentCount()) == 4) {
-            // gammaLookupTableOop = stackObjectValue(1);
-            // if (isBytes(gammaLookupTableOop)) {
-            // gammaLookupTable = firstIndexableField(gammaLookupTableOop);
-            // }
-            // ungammaLookupTableOop = stackObjectValue(0);
-            // if (isBytes(ungammaLookupTableOop)) {
-            // ungammaLookupTable = firstIndexableField(ungammaLookupTableOop);
-            // }
-            // }
-            // } else {
-            // if ((methodArgumentCount()) == 1) {
-            // componentAlphaModeColor = stackIntegerValue(0);
-            // if (failed()) {
-            // throw new PrimitiveFailed();
-            // }
-            // } else {
-            // throw new PrimitiveFailed();
-            // }
-            // }
+            gammaLookupTable = null;
+            ungammaLookupTable = null;
+            if (rule41NumArguments >= 2) {
+                componentAlphaModeAlpha = rule41Alpha;
+                componentAlphaModeColor = rule41Color;
+                if (rule41NumArguments == 4) {
+                    gammaLookupTable = rule41GammaTable;
+                    ungammaLookupTable = rule41UngammaTable;
+                }
+            } else if (rule41NumArguments == 1) {
+                componentAlphaModeColor = rule41Color;
+            } else {
+                throw PrimitiveFailed.andTransferToInterpreter();
+            }
         }
     }
 
@@ -1683,9 +1674,25 @@ public final class BitBlt {
             destDepth = -destDepth;
         }
         final Object destBitsValue = fetchPointerofObject(FORM.BITS, destForm);
+        destIsSurface = false;
         if (!(destBitsValue instanceof final NativeObject destBitsNative)) {
-            if (destBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
+            if (destBitsValue instanceof final Long surfaceID) {
+                /* The bits are in the memory of a surface (see BitBltSimulation>>#queryDestSurface). */
+                final Surface surface = image.getSurfaces().getOrNull(surfaceID);
+                if (surface == null || !surface.lock(image)) {
+                    return false;
+                }
+                destSurface = surface;
+                destWidth = surface.getWidth();
+                destHeight = surface.getHeight();
+                destDepth = surface.getDepth();
+                destMSB = surface.isMSB();
+                destPPW = div(32, destDepth);
+                destPitch = surface.getRowPitch();
+                destBits = null;
+                destBitsBaseOffset = surface.getPointer();
+                destIsSurface = true;
+                return true;
             } else {
                 return false;
             }
@@ -1815,9 +1822,25 @@ public final class BitBlt {
             sourceDepth = -sourceDepth;
         }
         final Object sourceBitsValue = fetchPointerofObject(FORM.BITS, sourceForm);
+        sourceIsSurface = false;
         if (!(sourceBitsValue instanceof final NativeObject sourceBitsNative)) {
-            if (sourceBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
+            if (sourceBitsValue instanceof final Long surfaceID) {
+                /* The bits are in the memory of a surface (see BitBltSimulation>>#querySourceSurface). */
+                final Surface surface = image.getSurfaces().getOrNull(surfaceID);
+                if (surface == null || !surface.lock(image)) {
+                    return false;
+                }
+                sourceSurface = surface;
+                sourceWidth = surface.getWidth();
+                sourceHeight = surface.getHeight();
+                sourceDepth = surface.getDepth();
+                sourceMSB = surface.isMSB();
+                sourcePPW = div(32, sourceDepth);
+                sourcePitch = surface.getRowPitch();
+                sourceBits = null;
+                sourceBitsBaseOffset = surface.getPointer();
+                sourceIsSurface = true;
+                return true;
             } else {
                 return false;
             }
@@ -1973,12 +1996,12 @@ public final class BitBlt {
     /* BitBltSimulation>>#lockSurfaces */
     private boolean lockSurfaces() {
         // Actual locking code not needed for TruffleSqueak.
-        assert destBits != null : "Unexpected `null` value";
-        assert sourceBits != null || noSource;
+        assert destBits != null || destIsSurface : "Unexpected `null` value";
+        assert sourceBits != null || sourceIsSurface || noSource;
 
-        endOfSource = noSource || sourceBits == null ? 0 : sourcePitch * sourceHeight;
+        endOfSource = noSource || sourceBits == null && !sourceIsSurface ? 0 : sourcePitch * sourceHeight;
         endOfDestination = destPitch * destHeight;
-        return destBits != null && (sourceBits != null || noSource);
+        return (destBits != null || destIsSurface) && (sourceBits != null || sourceIsSurface || noSource);
     }
 
     /* Color map the given source pixel. */
@@ -2455,6 +2478,28 @@ public final class BitBlt {
     /* BitBltSimulation>>#primitiveCopyBits */
     @TruffleBoundary(transferToInterpreterOnException = false)
     public long primitiveCopyBits(final PointersObject bbObj, final long factor) {
+        rule41NumArguments = factor == -1 ? 0 : 1;
+        rule41Color = factor;
+        return primitiveCopyBitsInternal(bbObj, factor);
+    }
+
+    /** primitiveCopyBits with a color and an alpha value, and optionally gamma tables, for rule 41 (rgbComponentAlpha). */
+    @TruffleBoundary(transferToInterpreterOnException = false)
+    public long primitiveCopyBits(final PointersObject bbObj, final long color, final long alpha, final byte[] gammaTableOrNull, final byte[] ungammaTableOrNull, final int numArguments) {
+        rule41NumArguments = numArguments;
+        rule41Color = color;
+        rule41Alpha = alpha;
+        rule41GammaTable = gammaTableOrNull;
+        rule41UngammaTable = ungammaTableOrNull;
+        try {
+            return primitiveCopyBitsInternal(bbObj, -1);
+        } finally {
+            rule41GammaTable = null;
+            rule41UngammaTable = null;
+        }
+    }
+
+    private long primitiveCopyBitsInternal(final PointersObject bbObj, final long factor) {
         if (!loadBitBltFromwarping(bbObj, false)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
@@ -2823,47 +2868,47 @@ public final class BitBlt {
         long dstMask = destinationWord;
         long d = dstMask & 0xFF;
         long s = srcColor & 0xFF;
-        // if (ungammaLookupTable != null) {
-        // d = ungammaLookupTable[(int) d];
-        // s = ungammaLookupTable[(int) s];
-        // }
+        if (ungammaLookupTable != null) {
+            d = ungammaLookupTable[(int) d] & 0xFF;
+            s = ungammaLookupTable[(int) s] & 0xFF;
+        }
         long b = (d * (0xFF - aB) >>> 8) + (s * aB >>> 8);
         if (b > 0xFF) {
             b = 0xFF;
         }
-        // if (gammaLookupTable != null) {
-        // b = gammaLookupTable[(int) b];
-        // }
+        if (gammaLookupTable != null) {
+            b = gammaLookupTable[(int) b] & 0xFF;
+        }
         dstMask = dstMask >>> 8;
         srcColor = srcColor >>> 8;
         d = dstMask & 0xFF;
         s = srcColor & 0xFF;
-        // if (ungammaLookupTable != null) {
-        // d = ungammaLookupTable[(int) d];
-        // s = ungammaLookupTable[(int) s];
-        // }
+        if (ungammaLookupTable != null) {
+            d = ungammaLookupTable[(int) d] & 0xFF;
+            s = ungammaLookupTable[(int) s] & 0xFF;
+        }
         long g = (d * (0xFF - aG) >>> 8) + (s * aG >>> 8);
         if (g > 0xFF) {
             g = 0xFF;
         }
-        // if (gammaLookupTable != null) {
-        // g = gammaLookupTable[(int) g];
-        // }
+        if (gammaLookupTable != null) {
+            g = gammaLookupTable[(int) g] & 0xFF;
+        }
         dstMask = dstMask >>> 8;
         srcColor = srcColor >>> 8;
         d = dstMask & 0xFF;
         s = srcColor & 0xFF;
-        // if (ungammaLookupTable != null) {
-        // d = ungammaLookupTable[(int) d];
-        // s = ungammaLookupTable[(int) s];
-        // }
+        if (ungammaLookupTable != null) {
+            d = ungammaLookupTable[(int) d] & 0xFF;
+            s = ungammaLookupTable[(int) s] & 0xFF;
+        }
         long r = (d * (0xFF - aR) >>> 8) + (s * aR >>> 8);
         if (r > 0xFF) {
             r = 0xFF;
         }
-        // if (gammaLookupTable != null) {
-        // r = gammaLookupTable[(int) r];
-        // }
+        if (gammaLookupTable != null) {
+            r = gammaLookupTable[(int) r] & 0xFF;
+        }
         dstMask = dstMask >>> 8;
         /* no need to gamma correct alpha value ? */
         long a = ((dstMask & 0xFF) * (0xFF - aA) >>> 8) + aA;
@@ -3422,7 +3467,19 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#unlockSurfaces */
     private void unlockSurfaces() {
-        // Actual unlocking code not needed for TruffleSqueak.
+        /* Only the memory of surfaces is locked. */
+        if (destSurface != null) {
+            if (destIsSurface) {
+                destSurface.unlock(image);
+            }
+            destSurface = null;
+        }
+        if (sourceSurface != null) {
+            if (sourceIsSurface && !noSource) {
+                sourceSurface.unlock(image);
+            }
+            sourceSurface = null;
+        }
     }
 
     /* BitBltSimulation>>#warpBits */

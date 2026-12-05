@@ -26,7 +26,9 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.BitBltPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.CroquetPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.DSAPrims;
 import de.hpi.swa.trufflesqueak.nodes.plugins.DropPlugin;
+import de.hpi.swa.trufflesqueak.nodes.plugins.FileAttributesPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FilePlugin;
+import de.hpi.swa.trufflesqueak.nodes.plugins.ffi.ThreadedFFIPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.Float64ArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FloatArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FloatMathPlugin;
@@ -40,6 +42,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.PolyglotPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.SecurityPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.SoundCodecPrims;
 import de.hpi.swa.trufflesqueak.nodes.plugins.SqueakFFIPrims;
+import de.hpi.swa.trufflesqueak.nodes.plugins.SurfacePlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.TruffleSqueakPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.UUIDPlugin;
 import de.hpi.swa.trufflesqueak.nodes.plugins.UnixOSProcessPlugin;
@@ -69,7 +72,7 @@ public final class PrimitiveNodeFactory {
     private static final int NAMED_PRIMITIVE_MODULE_NAME_INDEX = 0;
     private static final int NAMED_PRIMITIVE_FUNCTION_NAME_INDEX = 1;
     private static final int NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX = 3;
-    private static final int MAX_PRIMITIVE_INDEX = 578;
+    private static final int MAX_PRIMITIVE_INDEX = 659;
     private static final String NULL_MODULE_NAME = NullPlugin.class.getSimpleName();
 
     private static final EconomicMap<Integer, EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>>> PRIMITIVE_TABLE = EconomicMap.create(MAX_PRIMITIVE_INDEX);
@@ -94,6 +97,8 @@ public final class PrimitiveNodeFactory {
                         new CroquetPlugin(),
                         new DropPlugin(),
                         new DSAPrims(),
+                        new FileAttributesPlugin(),
+                        new ThreadedFFIPlugin(),
                         new FilePlugin(),
                         new FloatArrayPlugin(),
                         new Float64ArrayPlugin(),
@@ -109,6 +114,7 @@ public final class PrimitiveNodeFactory {
                         new SecurityPlugin(),
                         new SocketPlugin(),
                         new SoundCodecPrims(),
+                        new SurfacePlugin(),
                         new SqueakFFIPrims(),
                         new UUIDPlugin(),
                         new ZipPlugin(),
@@ -141,7 +147,10 @@ public final class PrimitiveNodeFactory {
         if (primitiveIndex == PRIMITIVE_EXTERNAL_CALL_INDEX) {
             return getOrCreateNamed(method, numReceiverAndArguments);
         } else {
-            final AbstractPrimitiveNode primitiveNode = getOrCreateIndexed(primitiveIndex, numReceiverAndArguments);
+            AbstractPrimitiveNode primitiveNode = getOrCreateIndexed(primitiveIndex, numReceiverAndArguments);
+            if (primitiveNode == null && SqueakImageContext.getSlow().isPharo()) {
+                primitiveNode = createMirrorPrimitiveOrNull(primitiveIndex, numReceiverAndArguments);
+            }
             if (primitiveNode != null && primitiveNode.acceptsMethod(method)) {
                 return primitiveNode;
             } else {
@@ -150,11 +159,32 @@ public final class PrimitiveNodeFactory {
         }
     }
 
+    /**
+     * Pharo calls primitives from methods with additional leading arguments. In this case, the
+     * primitive operates on the last arguments (see {@link MirrorPrimitiveNode}).
+     */
+    private static AbstractPrimitiveNode createMirrorPrimitiveOrNull(final int primitiveIndex, final int numReceiverAndArguments) {
+        final EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>> map = PRIMITIVE_TABLE.get(primitiveIndex);
+        if (map == null || numReceiverAndArguments > MirrorPrimitiveNode.MAX_NUM_RECEIVER_AND_ARGUMENTS) {
+            return null;
+        }
+        /* Mirror primitives usually have one additional argument, so prefer the closest variant. */
+        for (int i = numReceiverAndArguments - 1; i >= 1; i--) {
+            final NodeFactory<? extends AbstractPrimitiveNode> nodeFactory = map.get(i);
+            if (nodeFactory != null) {
+                return new MirrorPrimitiveNode(createNode(nodeFactory, i), i);
+            }
+        }
+        return null;
+    }
+
     public static AbstractPrimitiveNode getOrCreateIndexed(final int primitiveIndex, final int numReceiverAndArguments) {
         assert primitiveIndex <= MAX_PRIMITIVE_INDEX;
         if (isLoadInstVar(primitiveIndex)) {
             assert numReceiverAndArguments == 1;
             return ControlPrimitives.PrimLoadInstVarNode.create(primitiveIndex - PRIMITIVE_LOAD_INST_VAR_LOWER_INDEX);
+        } else if (ThreadedFFIPlugin.TYPED_ACCESS_FIRST_INDEX <= primitiveIndex && primitiveIndex <= ThreadedFFIPlugin.TYPED_ACCESS_LAST_INDEX) {
+            return ThreadedFFIPlugin.createTypedAccessNode(primitiveIndex, numReceiverAndArguments);
         } else {
             final EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>> map = PRIMITIVE_TABLE.get(primitiveIndex);
             if (map == null) {
@@ -190,7 +220,8 @@ public final class PrimitiveNodeFactory {
         if (values.length > NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX && values[NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX] instanceof final Long index && index < 0) {
             return null;
         }
-        final String moduleName = values[NAMED_PRIMITIVE_MODULE_NAME_INDEX] instanceof final NativeObject m ? m.asStringUnsafe() : NULL_MODULE_NAME;
+        /* Primitives of the VM itself have no module name or an empty one. */
+        final String moduleName = values[NAMED_PRIMITIVE_MODULE_NAME_INDEX] instanceof final NativeObject m && m.getByteLength() > 0 ? m.asStringUnsafe() : NULL_MODULE_NAME;
         final String functionName = ((NativeObject) values[NAMED_PRIMITIVE_FUNCTION_NAME_INDEX]).asStringUnsafe();
 
         /* Check for plugin primitive. */
@@ -248,6 +279,13 @@ public final class PrimitiveNodeFactory {
                 }
             }
             PLUGIN_MAP.put(pluginName, functionNameToNodeFactory);
+        }
+        /* Primitives of the VM itself are found through the null module. */
+        final EconomicMap<String, EconomicMap<Integer, NodeFactory<? extends AbstractPrimitiveNode>>> vmPrimitives = PLUGIN_MAP.get(NULL_MODULE_NAME);
+        for (final AbstractPrimitiveFactoryHolder plugin : plugins) {
+            if (plugin.isVMPlugin()) {
+                vmPrimitives.putAll(PLUGIN_MAP.get(plugin.getClass().getSimpleName()));
+            }
         }
     }
 
