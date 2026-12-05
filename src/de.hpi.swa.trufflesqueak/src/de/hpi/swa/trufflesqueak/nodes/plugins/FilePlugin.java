@@ -646,7 +646,15 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary(transferToInterpreterOnException = false)
         private static void truncate(final SeekableByteChannel channel, final long to) {
             try {
-                channel.truncate(to);
+                if (to > channel.size()) {
+                    /* Channels cannot be extended by truncating, write the new last byte instead. */
+                    final long position = channel.position();
+                    channel.position(to - 1);
+                    channel.write(ByteBuffer.allocate(1));
+                    channel.position(position);
+                } else {
+                    channel.truncate(to);
+                }
             } catch (final NonWritableChannelException e) {
                 throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
             } catch (IllegalArgumentException | IOException e) {
