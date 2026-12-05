@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
@@ -155,5 +156,23 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         assertTrueWithStream("| id | id := f primOpen: " + path("truncate.txt") + " writable: true. [f primSetPosition: id to: 2. f primTruncate: id to: 8. " +
                         "(f primSize: id) = 8 and: [(f primGetPosition: id) = 2]] ensure: [f primClose: id]");
         assertArrayEquals(new byte[]{'a', 'b', 'c', 'd', 0, 0, 0, 0}, Files.readAllBytes(file));
+    }
+
+    @Test
+    public void testReadAndWriteWords() throws IOException {
+        /* More words than are transferred at once, followed by an incomplete word. */
+        final int numWords = 40_000;
+        assertTrueWithStream("| id words | words := WordArray new: " + (numWords + 2) + ". 1 to: words size do: [:i | words at: i put: i * 16r10001]. " +
+                        "id := f primOpen: " + path("words.bin") + " writable: true. " +
+                        "[(f primWrite: id from: words startingAt: 2 count: " + numWords + ") = " + numWords + " and: [" +
+                        "(f primWrite: id from: #[1 2 3] startingAt: 1 count: 3) = 3]] ensure: [f primClose: id]");
+        final byte[] bytes = Files.readAllBytes(directory.resolve("words.bin"));
+        assertEquals(numWords * 4 + 3, bytes.length);
+        assertArrayEquals(new byte[]{2, 0, 2, 0, 3, 0, 3, 0}, Arrays.copyOf(bytes, 8));
+        assertTrueWithStream("| id words | words := WordArray new: " + (numWords + 3) + ". " +
+                        "id := f primOpen: " + path("words.bin") + " writable: false. " +
+                        "[(f primRead: id into: words startingAt: 2 count: " + (numWords + 2) + ") = " + numWords + " and: [" +
+                        "(words at: 1) = 0 and: [(words at: 2) = 16r20002 and: [(words at: " + (numWords + 1) + ") = (" + (numWords + 1) + " * 16r10001) and: [" +
+                        "(words at: " + (numWords + 2) + ") = 0 and: [f primAtEnd: id]]]]]] ensure: [f primClose: id]");
     }
 }

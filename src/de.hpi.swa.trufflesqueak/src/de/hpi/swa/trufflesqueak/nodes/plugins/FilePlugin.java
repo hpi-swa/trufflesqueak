@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.DirectoryStream;
@@ -61,6 +62,9 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
                     TruffleFile.LAST_MODIFIED_TIME, TruffleFile.CREATION_TIME, TruffleFile.IS_DIRECTORY, TruffleFile.SIZE);
     private static final EnumSet<StandardOpenOption> OPTIONS_DEFAULT = EnumSet.of(StandardOpenOption.READ);
     private static final EnumSet<StandardOpenOption> OPTIONS_WRITEABLE = EnumSet.of(StandardOpenOption.WRITE, StandardOpenOption.READ, StandardOpenOption.CREATE);
+
+    /* Ints are transferred in chunks to bound the size of the intermediate buffer. */
+    private static final int MAX_INTS_PER_TRANSFER = 16 * 1024;
 
     public static final class STDIO_HANDLES {
         public static final byte IN = 0;
@@ -116,6 +120,10 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         protected static final boolean isStderrFileDescriptor(final PointersObject fd) {
             return isStdioFileDescriptor(fd) && (byte) fd.getHiddenObject() == STDIO_HANDLES.ERROR;
         }
+    }
+
+    private static ByteBuffer allocateIntTransferBuffer(final int numInts) {
+        return ByteBuffer.allocate(Math.min(numInts, MAX_INTS_PER_TRANSFER) * Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
     }
 
     protected static PointersObject createFileHandleOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
@@ -523,36 +531,31 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "target.isIntType()", "inBounds(startIndex, count, target.getIntLength())"})
         protected static final long doReadInts(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final NativeObject target, final long startIndex, final long count) {
-            final ByteBuffer dst = allocate((int) count * Integer.BYTES);
-            final long readBytes = readFrom(getChannelOrPrimFail(fd), dst);
-            final long actualReadBytes = Math.max(readBytes, 0L);
-            final byte[] bytes = getBytes(dst);
-            final long readInts = actualReadBytes / Integer.BYTES;
-            // TODO: could use UnsafeUtils.copyMemory here?
-            for (int index = 0; index < readInts; index++) {
-                target.setInt(startIndex - 1 + index, VarHandleUtils.getInt(bytes, index));
-            }
-            return readInts;
-        }
-
-        @TruffleBoundary
-        private static ByteBuffer allocate(final int count) {
-            return ByteBuffer.allocate(count);
+            return readInts(getChannelOrPrimFail(fd), target.getIntStorage(), (int) startIndex - 1, (int) count);
         }
 
         @TruffleBoundary(transferToInterpreterOnException = false)
-        private static int readFrom(final SeekableByteChannel channel, final ByteBuffer dst) {
+        private static long readInts(final SeekableByteChannel channel, final int[] ints, final int startIndex, final int count) {
+            final ByteBuffer buffer = allocateIntTransferBuffer(count);
+            int readInts = 0;
             try {
-                return channel.read(dst);
+                while (readInts < count) {
+                    buffer.clear().limit(Math.min(count - readInts, MAX_INTS_PER_TRANSFER) * Integer.BYTES);
+                    while (buffer.hasRemaining() && channel.read(buffer) > 0) {
+                        // Continue after short reads, an int may otherwise be read only in part.
+                    }
+                    final int numInts = buffer.position() / Integer.BYTES;
+                    buffer.flip().asIntBuffer().get(ints, startIndex + readInts, numInts);
+                    readInts += numInts;
+                    if (buffer.limit() < buffer.capacity() || numInts == 0) {
+                        break; // end of file
+                    }
+                }
             } catch (final IOException e) {
                 log("Failed to read from channel", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
             }
-        }
-
-        @TruffleBoundary
-        private static byte[] getBytes(final ByteBuffer dst) {
-            return dst.array();
+            return readInts;
         }
 
         @Specialization(guards = {"isStdinFileDescriptor(fd)", "target.isByteType()", "inBounds(startIndex, count, target.getByteLength())"})
@@ -736,15 +739,31 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "content.isIntType()", "inBounds(startIndex, count, content.getIntLength())"})
-        @TruffleBoundary(transferToInterpreterOnException = false)
         protected static final long doWriteInt(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final NativeObject content, final long startIndex, final long count) {
-            // TODO: use ByteBuffer or UnsafeUtils here?
-            final int[] ints = content.getIntStorage();
-            final byte[] bytes = new byte[(int) count * Integer.BYTES];
-            for (int i = 0; i < count; i++) {
-                VarHandleUtils.putInt(bytes, i, ints[(int) (startIndex - 1 + i)]);
+            return writeInts(getChannelOrPrimFail(fd), content.getIntStorage(), (int) startIndex - 1, (int) count);
+        }
+
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        private static long writeInts(final SeekableByteChannel channel, final int[] ints, final int startIndex, final int count) {
+            final ByteBuffer buffer = allocateIntTransferBuffer(count);
+            int writtenInts = 0;
+            try {
+                while (writtenInts < count) {
+                    final int numInts = Math.min(count - writtenInts, MAX_INTS_PER_TRANSFER);
+                    buffer.clear().limit(numInts * Integer.BYTES);
+                    buffer.asIntBuffer().put(ints, startIndex + writtenInts, numInts);
+                    while (buffer.hasRemaining()) {
+                        channel.write(buffer);
+                    }
+                    writtenInts += numInts;
+                }
+            } catch (final NonWritableChannelException e) {
+                throw PrimitiveFailed.GENERIC_ERROR; // file was opened read-only
+            } catch (final IOException e) {
+                log("Failed to write to file", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
             }
-            return fileWriteFromAt(fd, count, bytes, 1, 4);
+            return writtenInts;
         }
 
         @Specialization(guards = {"isStdoutFileDescriptor(fd) || isStderrFileDescriptor(fd)", "content.isIntType()", "inBounds(startIndex, count, content.getIntLength())"})
