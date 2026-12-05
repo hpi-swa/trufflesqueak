@@ -84,23 +84,31 @@ suite = {
             "os_arch": {
                 "linux": {
                     "aarch64": {
-                        "urls": ["{baseurl}/Linux-aarch64/PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip"],
+                        "urls": [
+                            "{baseurl}/Linux-aarch64/PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip"
+                        ],
                         "digest": "sha512:d52111cdb441bb995afcdd8a152623301faa33bd22d01c93b5ed233793fa2058f560645b557d1df9e2001a04da47dd47d987ce17203eb702e0839aa681b22f80",
                     },
                     "amd64": {
-                        "urls": ["{baseurl}/Linux-x86_64/PharoVM-10.3.2-b8793dd2-Linux-x86_64-bin.zip"],
+                        "urls": [
+                            "{baseurl}/Linux-x86_64/PharoVM-10.3.2-b8793dd2-Linux-x86_64-bin.zip"
+                        ],
                         "digest": "sha512:f56e10c69e0aab30ee8639e35af3cc4ef0ae034131543d132da7d347010dc1be6dbbdef59529d6dfe421f2f1eacff2deb873cc2a01004585d46a739200bc6d39",
                     },
                 },
                 "darwin": {
                     "aarch64": {
-                        "urls": ["{baseurl}/Darwin-arm64/PharoVM-10.3.2-b8793dd2-Darwin-arm64-bin.zip"],
+                        "urls": [
+                            "{baseurl}/Darwin-arm64/PharoVM-10.3.2-b8793dd2-Darwin-arm64-bin.zip"
+                        ],
                         "digest": "sha512:dc6d29280205f5656e123c3ad16af639c03913a09499d307e18b91a18dfdbc8bff9aeba52869df9e9fe0581f75f632606cf12d78f733dd93d8eaed2198635ddd",
                     },
                 },
                 "windows": {
                     "amd64": {
-                        "urls": ["{baseurl}/Windows-x86_64/PharoVM-10.3.2-b8793dd2-Windows-x86_64-bin.zip"],
+                        "urls": [
+                            "{baseurl}/Windows-x86_64/PharoVM-10.3.2-b8793dd2-Windows-x86_64-bin.zip"
+                        ],
                         "digest": "sha512:966cfba4c57f86178fc4a861d5453b4f26a4f023ec0ab0fbf809418dc6789a05da7802ba944162845fe58f2f2d22562ceb3935dc190760e87b0b4a2d4420a72d",
                     },
                 },
