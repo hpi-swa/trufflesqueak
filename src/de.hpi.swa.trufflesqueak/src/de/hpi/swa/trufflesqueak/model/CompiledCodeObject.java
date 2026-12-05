@@ -317,6 +317,11 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         invalidateCallTarget("primitive 116");
     }
 
+    /** Whether sends depend on this method (see {@link #getCallTargetStable()}). */
+    public boolean hasCallTargetStable() {
+        return hasExecutionData() && executionData.callTargetStable != null;
+    }
+
     public void flushCacheBySelector() {
         /*
          * Only lookups for the selector need to be redone. The method itself is unchanged, so its
