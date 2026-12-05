@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.test;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 
 import java.io.IOException;
@@ -51,6 +52,11 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         assertEquals(true, evaluateWithStream(code));
     }
 
+    private static void patchWorkingDirectoryMethods() {
+        patchMethod("Object", "tsSetWorkingDirectory:", "tsSetWorkingDirectory: aPath <primitive: ''primitiveSetWorkingDirectory'' module: ''FilePlugin''> ^ #failed");
+        patchMethod("Object", "tsGetWorkingDirectory", "tsGetWorkingDirectory <primitive: ''primitiveGetWorkingDirectory'' module: ''FilePlugin''> ^ #failed");
+    }
+
     private String path(final String name) {
         return "'" + directory.resolve(name) + "'";
     }
@@ -80,8 +86,7 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
     public void testSetWorkingDirectory() throws IOException {
         Files.createDirectory(directory.resolve("sub"));
         Files.createFile(directory.resolve("file.txt"));
-        patchMethod("Object", "tsSetWorkingDirectory:", "tsSetWorkingDirectory: aPath <primitive: ''primitiveSetWorkingDirectory'' module: ''FilePlugin''> ^ #failed");
-        patchMethod("Object", "tsGetWorkingDirectory", "tsGetWorkingDirectory <primitive: ''primitiveGetWorkingDirectory'' module: ''FilePlugin''> ^ #failed");
+        patchWorkingDirectoryMethods();
         final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
         try {
             assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("file.txt") + ") == #failed"));
@@ -107,5 +112,25 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         assertEquals(true, evaluate("(FileDirectory default primLookupEntryIn: " + path("") + " name: 'broken') first = 'broken'"));
         assertTrueWithStream("(FileDirectory default primDeleteFileNamed: " + path("broken") + ") notNil");
         assertFalse(Files.exists(link, LinkOption.NOFOLLOW_LINKS));
+    }
+
+    /** Relative paths are resolved against the current working directory. */
+    @Test
+    public void testRelativePaths() {
+        patchWorkingDirectoryMethods();
+        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
+        try {
+            evaluate("nil tsSetWorkingDirectory: " + path(""));
+            assertTrueWithStream("(FileDirectory default primCreateDirectory: 'relative') notNil");
+            assertTrueWithStream("| id | id := f primOpen: 'relative.txt' writable: true. f primWrite: id from: 'abc' startingAt: 1 count: 3. f primClose: id. true");
+            assertTrueWithStream("| id | id := f primOpen: 'relative.txt' writable: false. [(f primSize: id) = 3] ensure: [f primClose: id]");
+            assertTrueWithStream("(f primOpen: 'missing.txt' writable: false) isNil");
+            assertTrueWithStream("(f primOpen: 'missing/file.txt' writable: true) isNil");
+            assertTrueWithStream("[FileDirectory default primCreateDirectory: 'missing/directory'. false] on: Error do: [:e | true]");
+            assertTrue(Files.isDirectory(directory.resolve("relative")));
+            assertTrue(Files.isRegularFile(directory.resolve("relative.txt")));
+        } finally {
+            evaluate("nil tsSetWorkingDirectory: '" + original + "'");
+        }
     }
 }

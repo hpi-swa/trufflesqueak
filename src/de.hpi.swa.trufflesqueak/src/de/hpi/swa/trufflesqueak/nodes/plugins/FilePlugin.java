@@ -15,6 +15,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -122,14 +123,12 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
     @TruffleBoundary(transferToInterpreterOnException = false)
     private static SeekableByteChannel createChannelOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
-        final TruffleFile parent = truffleFile.getParent();
-        if (parent == null || !parent.exists() || !writableFlag && !truffleFile.exists()) {
-            throw PrimitiveFailed.GENERIC_ERROR;
-        }
         try {
             final SeekableByteChannel channel = truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT);
             image.env.registerOnDispose(channel);
             return channel;
+        } catch (final NoSuchFileException e) {
+            throw PrimitiveFailed.GENERIC_ERROR; // the file or its directory does not exist
         } catch (IOException | UnsupportedOperationException | SecurityException e) {
             log("Failed to create SeekableByteChannel", e);
             throw PrimitiveFailed.GENERIC_ERROR;
@@ -178,12 +177,10 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             if (file.exists()) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            final TruffleFile parent = file.getParent();
-            if (parent == null || !parent.exists()) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
             try {
                 file.createDirectory();
+            } catch (final NoSuchFileException e) {
+                throw PrimitiveFailed.andTransferToInterpreter(); // the parent directory does not exist
             } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to create directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
