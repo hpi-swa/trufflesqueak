@@ -38,6 +38,7 @@ import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.io.BufferedFileChannel;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -1098,11 +1099,11 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
 
     protected abstract static class AbstractFileHandlePrimitiveNode extends AbstractPrimitiveNode {
         protected static final boolean isLockableHandle(final PointersObject handle) {
-            return handle.getHiddenObject() instanceof FileChannel;
+            return handle.getHiddenObject() instanceof final BufferedFileChannel channel && channel.getChannel() instanceof FileChannel;
         }
 
         protected static final FileChannel getFileChannel(final PointersObject handle) {
-            return (FileChannel) handle.getHiddenObject();
+            return (FileChannel) ((BufferedFileChannel) handle.getHiddenObject()).getChannel();
         }
 
         protected static final boolean isStdioHandle(final PointersObject handle) {

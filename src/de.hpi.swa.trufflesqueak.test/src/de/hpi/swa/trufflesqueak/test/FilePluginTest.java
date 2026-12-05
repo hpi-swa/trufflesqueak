@@ -13,17 +13,22 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Random;
 import java.util.stream.Stream;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import de.hpi.swa.trufflesqueak.io.BufferedFileChannel;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.util.OS;
 
@@ -199,5 +204,61 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         "names notEmpty and: [names asSet size = names size and: [names allSatisfy: [:name | (name allButFirst: 4) asInteger even]]]"));
         assertEquals((long) numFiles / 2 + 1, evaluate("(FileDirectory on: " + path("") + ") entries size"));
         assertEquals(true, evaluate(lookup.replace(path(""), path("missing")) + "1) == #badDirectoryPath"));
+    }
+
+    /** Small writes are buffered like in stdio and must be visible after flushing or closing. */
+    @Test
+    public void testBufferedWrites() throws IOException {
+        final Path file = directory.resolve("buffered.txt");
+        assertTrueWithStream("| id | id := f primOpen: " + path("buffered.txt") + " writable: true. " +
+                        "[1 to: 3000 do: [:i | f primWrite: id from: 'ab' startingAt: 1 count: 2]. " +
+                        "(f primGetPosition: id) = 6000 and: [(f primSize: id) = 6000 and: [(f primAtEnd: id) and: [" +
+                        "f primSetPosition: id to: 5998. ((f primRead: id into: (ByteArray new: 4) startingAt: 1 count: 4) = 2) and: [" +
+                        "f primSetPosition: id to: 1. f primWrite: id from: 'XY' startingAt: 1 count: 2. f primFlush: id. true]]]]] ensure: [f primClose: id]");
+        final String contents = Files.readString(file);
+        assertEquals(6000, contents.length());
+        assertTrue(contents.startsWith("aXYbab") && contents.endsWith("abab"));
+        assertTrueWithStream("| id | id := f primOpen: " + path("buffered.txt") + " writable: true. " +
+                        "f primSetPosition: id to: 6000. f primWrite: id from: 'end' startingAt: 1 count: 3. f primClose: id. true");
+        assertTrue(Files.readString(file).endsWith("abend"));
+    }
+
+    @Test
+    public void testBufferedFileChannel() throws IOException {
+        final Path expectedFile = directory.resolve("expected.bin");
+        final Path actualFile = directory.resolve("actual.bin");
+        final Random random = new Random(42);
+        final StandardOpenOption[] options = {StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE};
+        try (FileChannel expected = FileChannel.open(expectedFile, options); BufferedFileChannel actual = new BufferedFileChannel(FileChannel.open(actualFile, options), true)) {
+            for (int i = 0; i < 20_000; i++) {
+                switch (random.nextInt(12)) {
+                    case 0, 1, 2, 3, 4, 5 -> {
+                        final byte[] bytes = new byte[random.nextInt(8) == 0 ? random.nextInt(10_000) : random.nextInt(64)];
+                        random.nextBytes(bytes);
+                        assertEquals(expected.write(ByteBuffer.wrap(bytes)), actual.write(ByteBuffer.wrap(bytes)));
+                    }
+                    case 6, 7 -> {
+                        final long position = random.nextInt((int) expected.size() + 100);
+                        expected.position(position);
+                        actual.position(position);
+                    }
+                    case 8, 9 -> {
+                        final ByteBuffer expectedBytes = ByteBuffer.allocate(random.nextInt(6000));
+                        final ByteBuffer actualBytes = ByteBuffer.allocate(expectedBytes.capacity());
+                        assertEquals(expected.read(expectedBytes), actual.read(actualBytes));
+                        assertArrayEquals(expectedBytes.array(), actualBytes.array());
+                    }
+                    case 10 -> {
+                        final long size = random.nextInt((int) expected.size() + 1);
+                        expected.truncate(size);
+                        actual.truncate(size);
+                    }
+                    default -> actual.flush();
+                }
+                assertEquals(expected.position(), actual.position());
+                assertEquals(expected.size(), actual.size());
+            }
+        }
+        assertArrayEquals(Files.readAllBytes(expectedFile), Files.readAllBytes(actualFile));
     }
 }
