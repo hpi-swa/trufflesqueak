@@ -96,6 +96,14 @@ public final class CheckForInterruptsState {
                         SHOULD_TRIGGER.setOpaque(CheckForInterruptsState.this, true);
                         wakeupVM();
                     }
+                    /*
+                     * The Java GC clears weak references at any time, not only when the image asks for
+                     * a collection. Drain the queue (otherwise it retains every cleared reference) and
+                     * let the image finalize, as OpenSmalltalkVM does after each of its collections.
+                     */
+                    if (drainWeakPointersQueue()) {
+                        setPendingFinalizations();
+                    }
                     image.squeakSocketContext.pollEvents(interruptCheckNanos, CheckForInterruptsState.this);
                 }
             } catch (final Throwable t) {
@@ -311,8 +319,15 @@ public final class CheckForInterruptsState {
     }
 
     private void clearWeakPointersQueue() {
+        drainWeakPointersQueue();
+    }
+
+    /** Removes all cleared weak references from the queue and reports whether there were any. */
+    public boolean drainWeakPointersQueue() {
+        boolean hasCleared = false;
         while (image.weakPointersQueue.poll() != null) {
-            // Poll until empty.
+            hasCleared = true;
         }
+        return hasCleared;
     }
 }
