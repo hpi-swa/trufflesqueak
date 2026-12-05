@@ -54,6 +54,7 @@ import de.hpi.swa.trufflesqueak.util.OS;
  * copied to native memory for the duration of the call and copied back afterwards.
  * </p>
  */
+@SuppressWarnings("restricted")
 public final class ThreadedFFI {
     private static final long POINTER_SIZE = ValueLayout.ADDRESS.byteSize();
 
@@ -227,7 +228,11 @@ public final class ThreadedFFI {
     }
 
     public static long readAddress(final NativeObject externalAddress) {
-        return (long) ValueLayout.JAVA_LONG_UNALIGNED.varHandle().get(MemorySegment.ofArray(externalAddress.getByteStorage()), 0L);
+        return readAddress(externalAddress.getByteStorage());
+    }
+
+    public static long readAddress(final byte[] bytes) {
+        return (long) ValueLayout.JAVA_LONG_UNALIGNED.varHandle().get(MemorySegment.ofArray(bytes), 0L);
     }
 
     public static void writeAddress(final NativeObject externalAddress, final long address) {
