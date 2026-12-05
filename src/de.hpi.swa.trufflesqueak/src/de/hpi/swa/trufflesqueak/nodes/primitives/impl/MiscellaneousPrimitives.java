@@ -42,6 +42,7 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS_SCHEDULER;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SPECIAL_OBJECT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
@@ -552,10 +553,30 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                         @Bind final SqueakImageContext image) {
             final boolean wasReadOnly = receiver.isReadOnly();
             if (value) {
+                if (!canBeReadOnly(image, receiver)) {
+                    throw PrimitiveFailed.BAD_RECEIVER;
+                }
                 image.noteReadOnlyObject();
             }
             receiver.setReadOnly(value);
             return BooleanObject.wrap(wasReadOnly);
+        }
+
+        /* Weak objects and the objects of process management cannot be read-only (see InterpreterPrimitives>>canBeImmutable:). */
+        @TruffleBoundary
+        private static boolean canBeReadOnly(final SqueakImageContext image, final AbstractSqueakObjectWithHash receiver) {
+            if (receiver instanceof EphemeronObject || receiver instanceof WeakVariablePointersObject) {
+                return false;
+            }
+            if (receiver instanceof final AbstractSqueakObjectWithClassAndHash object) {
+                final ClassObject receiverClass = object.getSqueakClass();
+                if (receiverClass.instancesAreSemaphores() || receiverClass == image.getLinkedListClass() || receiverClass == image.getActiveProcessSlow().getSqueakClass()) {
+                    return false;
+                }
+                final PointersObject scheduler = image.getScheduler();
+                return receiver != scheduler && receiver != scheduler.instVarAt0Slow(PROCESS_SCHEDULER.PROCESS_LISTS);
+            }
+            return true;
         }
 
         /* Immediate objects are read-only by nature. */
