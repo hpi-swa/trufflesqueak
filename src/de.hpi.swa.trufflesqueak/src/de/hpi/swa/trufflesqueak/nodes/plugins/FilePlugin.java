@@ -711,12 +711,19 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "inBounds(startIndex, count, WORD_LENGTH)"})
         protected static final long doWriteDouble(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final double content, final long startIndex, final long count) {
-            return fileWriteFromAt(fd, count, FloatObject.getBytes(content), startIndex, 8);
+            return fileWriteFromAt(fd, count, toWords(content), startIndex, Integer.BYTES);
         }
 
         @Specialization(guards = {"!isStdioFileDescriptor(fd)", "inBounds(startIndex, count, WORD_LENGTH)"})
         protected static final long doWriteFloatObject(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final FloatObject content, final long startIndex, final long count) {
-            return fileWriteFromAt(fd, count, content.getBytes(), startIndex, 8);
+            return fileWriteFromAt(fd, count, toWords(content.getValue()), startIndex, Integer.BYTES);
+        }
+
+        /* A Float consists of two 32-bit words, which are written in memory order. */
+        private static byte[] toWords(final double value) {
+            final byte[] bytes = new byte[Long.BYTES];
+            VarHandleUtils.putLong(bytes, 0, Double.doubleToRawLongBits(value));
+            return bytes;
         }
 
         private static long fileWriteFromAt(final PointersObject fd, final long count, final byte[] bytes, final long startIndex, final int elementSize) {
