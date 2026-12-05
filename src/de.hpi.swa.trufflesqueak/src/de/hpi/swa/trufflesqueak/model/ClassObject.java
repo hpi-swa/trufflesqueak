@@ -71,9 +71,9 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         super((AbstractSqueakObjectWithClassAndHash) original);
         image = original.image;
         instancesAreClasses = original.instancesAreClasses;
-        superclass = original.superclass;
-        assert superclass == null || superclass.assertNotForwarded();
-        methodDict = original.methodDict != null ? new VariablePointersObject(original.methodDict) : null;
+        superclass = original.getSuperclassOrNull();
+        final VariablePointersObject originalMethodDict = original.getMethodDict();
+        methodDict = originalMethodDict != null ? new VariablePointersObject(originalMethodDict) : null;
         format = original.format;
         // FIXME: should clone the pointers themselves, too
         pointers = original.pointers.clone();
@@ -375,42 +375,45 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     public AbstractSqueakObject getSuperclass() {
-        return NilObject.nullToNil(superclass);
+        return NilObject.nullToNil(getSuperclassOrNull());
     }
 
+    /**
+     * Answers the superclass. A become operation can leave a forwarded object in the superclass
+     * slot, which is replaced here by the object it was forwarded to. Without this, walks along the
+     * superclass chain (lookups, inheritance checks, dispatch assumptions) continue with outdated
+     * class objects.
+     */
     public ClassObject getSuperclassOrNull() {
-        assert assertNotForwarded() && (superclass == null || superclass.assertNotForwarded());
+        assert assertNotForwarded();
+        if (superclass != null && !superclass.isNotForwarded()) {
+            CompilerDirectives.transferToInterpreter();
+            setSuperclass((ClassObject) superclass.getForwardingPointer());
+        }
         return superclass;
     }
 
     public ClassObject getResolvedSuperclass() {
-        assert assertNotForwarded();
-        if (!superclass.isNotForwarded()) {
-            CompilerDirectives.transferToInterpreter();
-            setSuperclass((ClassObject) superclass.getForwardingPointer());
-        }
-        return getSuperclassOrNull();
+        final ClassObject resolvedSuperclass = getSuperclassOrNull();
+        assert resolvedSuperclass != null;
+        return resolvedSuperclass;
     }
 
     public AbstractSqueakObject getMethodDictOrNil() {
-        assert assertNotForwarded();
-        return NilObject.nullToNil(methodDict);
+        return NilObject.nullToNil(getMethodDict());
     }
 
+    /** Answers the method dictionary and replaces it first if it was forwarded. */
     public VariablePointersObject getMethodDict() {
-        assert assertNotForwarded() && (methodDict == null || methodDict.assertNotForwarded());
+        assert assertNotForwarded();
+        if (methodDict != null && !methodDict.isNotForwarded()) {
+            CompilerDirectives.transferToInterpreter();
+            setMethodDict((VariablePointersObject) methodDict.getForwardingPointer());
+        }
         return methodDict;
     }
 
     private VariablePointersObject getResolvedMethodDict() {
-        assert assertNotForwarded();
-        if (methodDict == null) {
-            return methodDict;
-        }
-        if (!methodDict.isNotForwarded()) {
-            CompilerDirectives.transferToInterpreter();
-            setMethodDict((VariablePointersObject) methodDict.getForwardingPointer());
-        }
         return getMethodDict();
     }
 
@@ -633,10 +636,10 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     public boolean pointsTo(final Object thang) {
-        if (superclass == thang) {
+        if (getSuperclassOrNull() == thang) {
             return true;
         }
-        if (methodDict == thang) {
+        if (getMethodDict() == thang) {
             return true;
         }
         if (thang instanceof final Long l && format == l) {
@@ -654,13 +657,13 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             instancesAreClasses = otherInstancesAreClasses;
         }
 
-        final ClassObject otherSuperclass = other.superclass;
-        final VariablePointersObject otherMethodDict = other.methodDict;
+        final ClassObject otherSuperclass = other.getSuperclassOrNull();
+        final VariablePointersObject otherMethodDict = other.getMethodDict();
         final long otherFormat = other.format;
         final Object[] otherPointers = other.pointers;
 
-        other.setSuperclass(superclass);
-        other.setMethodDict(methodDict);
+        other.setSuperclass(getSuperclassOrNull());
+        other.setMethodDict(getMethodDict());
         other.setFormat(format);
         other.setOtherPointers(pointers);
 
@@ -724,17 +727,19 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @Override
     public void pointersBecomeOneWay(final UnmodifiableEconomicMap<Object, Object> fromToMap) {
         super.pointersBecomeOneWay(fromToMap);
-        if (superclass != null) {
-            final Object replacement = fromToMap.get(superclass);
+        final ClassObject currentSuperclass = getSuperclassOrNull();
+        if (currentSuperclass != null) {
+            final Object replacement = fromToMap.get(currentSuperclass);
             if (replacement != null) {
                 setSuperclass((ClassObject) replacement);
             }
             assert superclass.assertNotForwarded();
         }
-        if (methodDict != null) {
-            final Object replacement = fromToMap.get(methodDict);
+        final VariablePointersObject currentMethodDict = getMethodDict();
+        if (currentMethodDict != null) {
+            final Object replacement = fromToMap.get(currentMethodDict);
             if (replacement != null) {
-                assert replacement != methodDict;
+                assert replacement != currentMethodDict;
                 setMethodDict((VariablePointersObject) replacement);
             }
             assert methodDict.assertNotForwarded();
@@ -745,16 +750,16 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @Override
     public void tracePointers(final ObjectTracer tracer) {
         super.tracePointers(tracer);
-        tracer.addIfUnmarked(superclass);
-        tracer.addIfUnmarked(methodDict);
+        tracer.addIfUnmarked(getSuperclassOrNull());
+        tracer.addIfUnmarked(getMethodDict());
         tracer.addAllIfUnmarked(pointers);
     }
 
     @Override
     public void trace(final SqueakImageWriter writer) {
         super.trace(writer);
-        writer.traceIfNecessary(superclass);
-        writer.traceIfNecessary(methodDict);
+        writer.traceIfNecessary(getSuperclassOrNull());
+        writer.traceIfNecessary(getMethodDict());
         writer.traceAllIfNecessary(pointers);
     }
 
