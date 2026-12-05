@@ -17,12 +17,14 @@ import java.lang.invoke.MethodHandle;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
+import java.util.logging.Level;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -177,6 +179,8 @@ public final class ThreadedFFI {
     private final HashMap<String, Optional<SymbolLookup>> libraries = new HashMap<>();
     private final WeakHashMap<NativeObject, Long> pinnedObjectAddresses = new WeakHashMap<>();
     private final TreeMap<Long, WeakReference<NativeObject>> pinnedObjects = new TreeMap<>();
+    /** The native memory of objects that were passed to C code (see {@link #copyToNative}). */
+    private final WeakHashMap<NativeObject, MemorySegment> nativeCopies = new WeakHashMap<>();
     private long nextPinnedObjectAddress = PINNED_OBJECT_ADDRESS_BASE;
     private long nextStructHandle = TYPE_HANDLE_BASE + (MAX_BASIC_TYPE + 1) * HANDLE_ALIGNMENT;
     private long nextDefinitionHandle = DEFINITION_HANDLE_BASE;
@@ -426,7 +430,9 @@ public final class ThreadedFFI {
         if (symbol.isEmpty()) {
             throw PrimitiveFailed.andTransferToInterpreter(de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ERROR_TABLE.NOT_FOUND.ordinal());
         }
-        return symbol.get().address();
+        final long address = symbol.get().address();
+        LogUtils.FFI.fine(() -> "Symbol " + symbolName + " in " + moduleNameOrNull + " is at 0x" + Long.toHexString(address));
+        return address;
     }
 
     private Optional<SymbolLookup> loadLibrary(final String name) {
@@ -586,6 +592,9 @@ public final class ThreadedFFI {
             for (int i = 0; i < arguments.length; i++) {
                 nativeArguments[index++] = toNative(arguments[i], definition.parameterTypes[i], arena, copiedObjects);
             }
+            if (LogUtils.FFI.isLoggable(Level.FINER)) {
+                LogUtils.FFI.finer("Calling 0x" + Long.toHexString(functionAddress) + " with " + Arrays.toString(nativeArguments));
+            }
             final Object result;
             try {
                 result = definition.downcallHandle.invokeWithArguments(nativeArguments);
@@ -609,7 +618,7 @@ public final class ThreadedFFI {
             case UINT64, SINT64 -> integerValueOf(value);
             case FLOAT -> (float) floatValueOf(value);
             case DOUBLE -> floatValueOf(value);
-            case POINTER -> MemorySegment.ofAddress(pointerValueOf(value, arena, copiedObjects));
+            case POINTER -> MemorySegment.ofAddress(pointerValueOf(value, copiedObjects));
             case STRUCT -> {
                 final MemorySegment struct = arena.allocate(type.layout);
                 MemorySegment.copy(segmentOf(value, 0, type.getByteSize()), 0, struct, 0, type.getByteSize());
@@ -655,22 +664,22 @@ public final class ThreadedFFI {
         }
     }
 
-    private long pointerValueOf(final Object value, final Arena arena, final List<CopiedObject> copiedObjects) {
+    private long pointerValueOf(final Object value, final List<CopiedObject> copiedObjects) {
         if (value == NilObject.SINGLETON) {
             return 0;
         } else if (value instanceof final Long l) {
-            return copyIfPinnedObjectAddress(l, arena, copiedObjects);
+            return copyIfPinnedObjectAddress(l, copiedObjects);
         } else if (isExternalAddress(value)) {
-            return copyIfPinnedObjectAddress(readAddress((NativeObject) value), arena, copiedObjects);
+            return copyIfPinnedObjectAddress(readAddress((NativeObject) value), copiedObjects);
         } else if (value instanceof final NativeObject object) {
             /* Not supported by the Pharo VM, but convenient: pass the contents of the object. */
-            return copyToNative(storageSegment(object), arena, copiedObjects);
+            return copyToNative(object, storageSegment(object), copiedObjects);
         } else {
             throw PrimitiveFailed.BAD_ARGUMENT;
         }
     }
 
-    private long copyIfPinnedObjectAddress(final long address, final Arena arena, final List<CopiedObject> copiedObjects) {
+    private long copyIfPinnedObjectAddress(final long address, final List<CopiedObject> copiedObjects) {
         if (!isPinnedObjectAddress(address)) {
             return address;
         }
@@ -690,12 +699,23 @@ public final class ThreadedFFI {
                 return copiedObject.nativeCopy.address() + offset;
             }
         }
-        return copyToNative(storage, arena, copiedObjects) + offset;
+        return copyToNative(object, storage, copiedObjects) + offset;
     }
 
-    private static long copyToNative(final MemorySegment storage, final Arena arena, final List<CopiedObject> copiedObjects) {
+    /**
+     * Copies the contents of an object to native memory. C code may keep the pointer after the call
+     * (e.g., SDL_CreateRGBSurfaceFrom), which is fine for the pinned objects of the Pharo VM. The
+     * native copy therefore belongs to the object and lives as long as the object does. Its contents
+     * are only synchronized with the object when the object is passed to a function.
+     */
+    private long copyToNative(final NativeObject object, final MemorySegment storage, final List<CopiedObject> copiedObjects) {
         /* Allocate at least one word so that the address of an empty object is valid. */
-        final MemorySegment nativeCopy = arena.allocate(Math.max(storage.byteSize(), Long.BYTES), Long.BYTES);
+        final long size = Math.max(storage.byteSize(), Long.BYTES);
+        MemorySegment nativeCopy = nativeCopies.get(object);
+        if (nativeCopy == null || nativeCopy.byteSize() != size) {
+            nativeCopy = Arena.ofAuto().allocate(size, Long.BYTES);
+            nativeCopies.put(object, nativeCopy);
+        }
         MemorySegment.copy(storage, 0, nativeCopy, 0, storage.byteSize());
         copiedObjects.add(new CopiedObject(storage, nativeCopy));
         return nativeCopy.address();
