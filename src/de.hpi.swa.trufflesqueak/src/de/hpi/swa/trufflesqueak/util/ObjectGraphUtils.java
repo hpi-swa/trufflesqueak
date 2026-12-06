@@ -82,6 +82,21 @@ public final class ObjectGraphUtils {
         }
     }
 
+    /**
+     * Removes spurious references from the unused stack slots of the active frames without
+     * tracing the object graph. Used for incremental collections.
+     */
+    @TruffleBoundary
+    public static void scrubActiveFrames() {
+        Truffle.getRuntime().iterateFrames(frameInstance -> {
+            if (FrameAccess.isTruffleSqueakFrame(frameInstance.getFrame(FrameInstance.FrameAccess.READ_ONLY))) {
+                FrameAccess.iterateStackObjects(frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE), FrameHandling.SCRUB, object -> {
+                });
+            }
+            return null; // continue
+        });
+    }
+
     private record AllInstancesTask(ObjectTracer roots, ArrayDeque<AbstractSqueakObjectWithHash> objects,
                     UnmodifiableEconomicMap<Object, Object> fromToMap) implements Runnable {
         public void run() {
