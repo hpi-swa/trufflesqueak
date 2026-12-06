@@ -11,6 +11,7 @@ import static de.hpi.swa.trufflesqueak.shared.SqueakLanguageConfig.DEFAULT_CONTE
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
@@ -20,6 +21,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntConsumer;
 
+import com.sun.management.HotSpotDiagnosticMXBean;
+import com.sun.management.VMOption;
 import org.graalvm.launcher.AbstractLanguageLauncher;
 import org.graalvm.maven.downloader.Main;
 import org.graalvm.options.OptionCategory;
@@ -160,8 +163,38 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
         return value;
     }
 
+    /**
+     * HotSpot sizes the heap for throughput: it keeps up to 70% of the heap free after a
+     * collection and never returns memory while the image is idle. Like the OpenSmalltalk VM,
+     * which shrinks its heap when more than 32MB are free, give memory back sooner. These options
+     * can only be changed at run time, and only options the user has not set are touched.
+     */
+    private static void tuneHotSpotGC() {
+        try {
+            final HotSpotDiagnosticMXBean bean = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+            if (!"true".equals(bean.getVMOption("UseG1GC").getValue())) {
+                return;
+            }
+            /* MinHeapFreeRatio must be lowered first, it has to stay below MaxHeapFreeRatio. */
+            setIfDefault(bean, "MinHeapFreeRatio", "20");
+            setIfDefault(bean, "MaxHeapFreeRatio", "50");
+            setIfDefault(bean, "G1PeriodicGCInterval", "60000");
+        } catch (final RuntimeException e) {
+            /* Best effort: keep the defaults of the VM. */
+        }
+    }
+
+    private static void setIfDefault(final HotSpotDiagnosticMXBean bean, final String name, final String value) {
+        if (bean.getVMOption(name).getOrigin() == VMOption.Origin.DEFAULT) {
+            bean.setVMOption(name, value);
+        }
+    }
+
     @Override
     protected void launch(final Context.Builder contextBuilder) {
+        if (!isAOT()) {
+            tuneHotSpotGC();
+        }
         final int[] vmExitCode = {-1};
 
         final Runnable vmRunnable = () -> {
