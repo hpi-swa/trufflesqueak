@@ -118,8 +118,10 @@ import de.hpi.swa.trufflesqueak.nodes.process.ResumeProcessNode;
 import de.hpi.swa.trufflesqueak.nodes.process.SignalSemaphoreNode;
 import de.hpi.swa.trufflesqueak.nodes.process.WakeHighestPriorityNode;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
+import de.hpi.swa.trufflesqueak.util.GCUtils;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
+import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils;
 
 public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     /* primitiveFail (#19) handled specially. */
@@ -805,14 +807,23 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @TruffleBoundary
         static Object doGC(final SqueakImageContext image, final boolean isFull) {
-            // Eliminate forwarding pointers and dead objects in stack frames.
-            image.objectGraphUtils.flushDeadReferences();
-
-            if (TruffleOptions.AOT || !isFull) {
-                /* System.gc() triggers full GC by default in SVM (see https://git.io/JvY7g). */
-                MiscUtils.systemGC();
+            if (!isFull && GCUtils.supportsYoungCollections()) {
+                /*
+                 * Primitive 131 is a scavenge on the OpenSmalltalk VM. Only remove the spurious
+                 * references from the active frames instead of tracing the object graph.
+                 */
+                ObjectGraphUtils.scrubActiveFrames();
+                GCUtils.collectYoung();
             } else {
-                forceFullGC();
+                // Eliminate forwarding pointers and dead objects in stack frames.
+                image.objectGraphUtils.flushDeadReferences();
+
+                if (TruffleOptions.AOT || !isFull) {
+                    /* System.gc() triggers full GC by default in SVM (see https://git.io/JvY7g). */
+                    MiscUtils.systemGC();
+                } else {
+                    forceFullGC();
+                }
             }
 
             final boolean hasPendingFinalizations = LogUtils.GC_IS_LOGGABLE_FINE ? hasPendingFinalizationsWithLogging(image) : hasPendingFinalizations(image);
