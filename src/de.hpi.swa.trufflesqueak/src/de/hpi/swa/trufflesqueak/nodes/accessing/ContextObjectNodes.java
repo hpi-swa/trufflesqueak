@@ -181,7 +181,7 @@ public final class ContextObjectNodes {
         }
 
         // --- Closure ---
-        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()"})
+        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()", "value.hasCompiledBlock()"})
         protected static final void doClosureFrame(final ContextObject context, @SuppressWarnings("unused") final long index, final BlockClosureObject value) {
             context.setClosure(value);
         }
@@ -192,7 +192,8 @@ public final class ContextObjectNodes {
             context.removeClosure();
         }
 
-        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()", "!isBlockClosureObject(value)", "!isNil(value)"})
+        /* Also for closures without a block, which cannot be activated (e.g., while they are being materialized by a serializer). */
+        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()", "!isClosureWithBlock(value)", "!isNil(value)"})
         protected static final void doClosureUnbind(final ContextObject context, @SuppressWarnings("unused") final long index, final Object value) {
             context.unbindFromFrame();
             context.rawAtPut(CONTEXT.CLOSURE_OR_NIL, value);

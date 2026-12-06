@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.accessing;
 
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -13,6 +14,7 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
@@ -41,13 +43,13 @@ public final class BlockClosureObjectNodes {
         }
 
         @Specialization(guards = {"index == START_PC_OR_METHOD", "closure.isAFullBlockClosure()"})
-        protected static final CompiledCodeObject doFullClosureMethod(final BlockClosureObject closure, @SuppressWarnings("unused") final long index) {
-            return closure.getCompiledBlock();
+        protected static final Object doFullClosureMethod(final BlockClosureObject closure, @SuppressWarnings("unused") final long index) {
+            return closure.getCompiledBlockOrNil();
         }
 
         @Specialization(guards = "index == ARGUMENT_COUNT")
-        protected static final long doClosureArgumentCount(final BlockClosureObject closure, @SuppressWarnings("unused") final long index) {
-            return closure.getNumArgs();
+        protected static final Object doClosureArgumentCount(final BlockClosureObject closure, @SuppressWarnings("unused") final long index) {
+            return closure.getNumArgsOrNil();
         }
 
         @Specialization(guards = {"index >= FIRST_COPIED_VALUE", "closure.isABlockClosure()"})
@@ -100,9 +102,19 @@ public final class BlockClosureObjectNodes {
             closure.setStartPC((int) value);
         }
 
+        @Specialization(guards = {"index == START_PC_OR_METHOD", "closure.isAFullBlockClosure()"})
+        protected static final void doClosureResetMethod(final BlockClosureObject closure, @SuppressWarnings("unused") final long index, @SuppressWarnings("unused") final NilObject value) {
+            closure.setBlock(null);
+        }
+
         @Specialization(guards = "index == ARGUMENT_COUNT")
         protected static final void doClosureArgumentCount(final BlockClosureObject closure, @SuppressWarnings("unused") final long index, final long value) {
             closure.setNumArgs((int) value);
+        }
+
+        @Specialization(guards = "index == ARGUMENT_COUNT")
+        protected static final void doClosureResetArgumentCount(final BlockClosureObject closure, @SuppressWarnings("unused") final long index, @SuppressWarnings("unused") final NilObject value) {
+            closure.setNumArgs(-1);
         }
 
         @Specialization(guards = {"index >= FIRST_COPIED_VALUE", "closure.isABlockClosure()"})
@@ -118,6 +130,13 @@ public final class BlockClosureObjectNodes {
         @Specialization(guards = {"index >= FULL_FIRST_COPIED_VALUE", "closure.isAFullBlockClosure()"})
         protected static final void doFullClosureCopiedValues(final BlockClosureObject closure, final long index, final Object value) {
             closure.setCopiedValue((int) index - BLOCK_CLOSURE.FULL_FIRST_COPIED_VALUE, value);
+        }
+
+        /* Closures can only hold values of certain types in their fixed slots. */
+        @SuppressWarnings("unused")
+        @Fallback
+        protected static final void doFail(final BlockClosureObject closure, final long index, final Object value) {
+            throw PrimitiveFailed.BAD_ARGUMENT;
         }
     }
 }
