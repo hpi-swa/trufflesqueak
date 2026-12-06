@@ -237,15 +237,17 @@ public final class SqueakImageContext {
     public final JPEGReader jpegReader = new JPEGReader();
     public final Map<String, SymbolLookup> loadedLibraries = new HashMap<>();
     @CompilationFinal(dimensions = 1) private final byte[] sessionId = new byte[4];
-    public final SqueakSocketContext squeakSocketContext = new SqueakSocketContext();
+    public final SqueakSocketContext squeakSocketContext;
     public final Zip zip = new Zip();
 
     public SqueakImageContext(final SqueakLanguage squeakLanguage, final SqueakLanguage.Env environment) {
         language = squeakLanguage;
         options = SqueakContextOptions.create(environment.getOptions());
-        isHeadless = options.isHeadless();
+        /* The display uses SDL through native calls. */
+        isHeadless = options.isHeadless() || !environment.isNativeAccessAllowed();
         maxContextStackDepth = options.maxContextStackDepth();
         patch(environment);
+        squeakSocketContext = new SqueakSocketContext(env.isSocketIOAllowed());
         interrupt = new CheckForInterruptsState(this);
         objectGraphUtils = new ObjectGraphUtils(this);
         SqueakMessageInterceptor.enableIfRequested(environment);
