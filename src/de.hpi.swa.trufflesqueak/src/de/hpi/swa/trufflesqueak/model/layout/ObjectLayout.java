@@ -14,10 +14,12 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.dsl.Idempotent;
+import com.oracle.truffle.api.dsl.NonIdempotent;
 
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.nodes.CacheLimits;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
@@ -27,6 +29,18 @@ public final class ObjectLayout {
     private final int numObjectExtension;
 
     @CompilationFinal private Assumption isValidAssumption = createValidAssumption();
+
+    /*
+     * Number of times compiled code was left to migrate an object with this layout after it became
+     * obsolete (see AbstractPointersObjectNodes). Not compilation final: only read on slow paths.
+     */
+    private int obsoleteDeopts;
+
+    /*
+     * Mirrors the validity assumption. Reading the assumption is a volatile read, which kills all
+     * memory in compiled code; this field is for checks on paths that merge back into a fast path.
+     */
+    private boolean obsolete;
 
     public ObjectLayout(final int instSize) {
         locations = new SlotLocation[instSize];
@@ -184,11 +198,33 @@ public final class ObjectLayout {
     }
 
     public void invalidate() {
+        obsolete = true;
         isValidAssumption.invalidate("Layout no longer valid");
     }
 
     public boolean isValid() {
         return isValidAssumption.isValid();
+    }
+
+    @NonIdempotent
+    public boolean hasObsoleteDeoptBudget() {
+        return obsoleteDeopts < CacheLimits.POINTERS_OBSOLETE_LAYOUT_DEOPT_BUDGET;
+    }
+
+    public void consumeObsoleteDeoptBudget() {
+        CompilerAsserts.neverPartOfCompilation();
+        obsoleteDeopts++;
+    }
+
+    @NonIdempotent
+    public boolean isObsolete() {
+        return obsolete;
+    }
+
+    /** Layouts never become valid again and the budget is never refilled: true can be cached. */
+    @Idempotent
+    public boolean isObsoleteWithoutDeoptBudget() {
+        return !isValid() && !hasObsoleteDeoptBudget();
     }
 
     public SlotLocation getLocation(final long index) {
