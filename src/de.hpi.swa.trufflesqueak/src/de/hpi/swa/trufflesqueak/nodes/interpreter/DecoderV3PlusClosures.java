@@ -95,6 +95,11 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
     }
 
     @Override
+    public boolean isTrivial(final CompiledCodeObject code) {
+        return false;
+    }
+
+    @Override
     public boolean hasStoreIntoTemp1AfterCallPrimitive(final CompiledCodeObject code) {
         final byte[] bytes = code.getBytes();
         return Byte.toUnsignedInt(bytes[3]) == 129 && (Byte.toUnsignedInt(bytes[4]) >> 6 & 3) == 1;

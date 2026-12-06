@@ -807,6 +807,35 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         return getDecoder().hasStoreIntoTemp1AfterCallPrimitive(this);
     }
 
+    /**
+     * Whether this method is small and simple enough to be inlined even in first-tier compilations
+     * (see {@link com.oracle.truffle.api.nodes.RootNode#isTrivial()}). Methods of Context and
+     * Metaclass and their superclasses with instance variables (e.g., InstructionStream, Behavior)
+     * are excluded because accessing the instance variables of contexts and classes is not trivial.
+     */
+    public boolean isTrivial() {
+        if (!isCompiledMethod() || hasPrimitive() || !getDecoder().isTrivial(this)) {
+            return false;
+        }
+        final ClassObject methodClass = getMethodClassOrNullSlow();
+        if (methodClass == null) {
+            return false;
+        }
+        final SqueakImageContext image = methodClass.getImage();
+        return !inheritsInstanceVariablesTo(methodClass, image.methodContextClass) && !inheritsInstanceVariablesTo(methodClass, image.metaClass);
+    }
+
+    private static boolean inheritsInstanceVariablesTo(final ClassObject methodClass, final ClassObject subclass) {
+        ClassObject current = subclass;
+        while (current != null && current.getBasicInstanceSize() > 0) {
+            if (current == methodClass) {
+                return true;
+            }
+            current = current.getSuperclassOrNull();
+        }
+        return false;
+    }
+
     @TruffleBoundary
     public int pcPreviousTo(final int pc) {
         return getDecoder().pcPreviousTo(this, pc);
