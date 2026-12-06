@@ -489,15 +489,10 @@ public final class SqueakImageContext {
 
     /* SpurMemoryManager>>#setHiddenRootsObj: */
     public void setHiddenRoots(final ArrayObject theHiddenRoots) {
-        assert hiddenRoots == null && (theHiddenRoots.isObjectType() || isTesting());
+        assert theHiddenRoots.isObjectType();
         hiddenRoots = theHiddenRoots;
         // This assertion is checked with the initial value of numClassTablePages.
-        assert validClassTableRootPages();
-
-        if (!hiddenRoots.isObjectType()) {
-            assert isTesting(); // Ignore dummy images for testing
-            return;
-        }
+        assert isTesting() || validClassTableRootPages();
 
         // Set numClassTablePages to the number of used pages.
         // Set classTableIndex to the first unused slot in the class table after the first page.
@@ -540,11 +535,6 @@ public final class SqueakImageContext {
 
     /* SpurMemoryManager>>#validClassTableRootPages */
     public boolean validClassTableRootPages() {
-        if (!hiddenRoots.isObjectType()) {
-            assert isTesting(); // Ignore dummy images for testing
-            return true;
-        }
-
         final Object[] hiddenRootsObjects = hiddenRoots.getObjectStorage();
         if (hiddenRootsObjects.length != SqueakImageConstants.CLASS_TABLE_ROOT_SLOTS + SqueakImageConstants.HIDDEN_ROOT_SLOTS) {
             LogUtils.DEBUG.warning(

@@ -8,15 +8,17 @@ package de.hpi.swa.trufflesqueak.test;
 
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
-
+import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_DESCRIPTION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METACLASS;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SPECIAL_OBJECT;
+import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 public abstract class AbstractSqueakTestCaseWithDummyImage extends AbstractSqueakTestCase {
@@ -25,6 +27,8 @@ public abstract class AbstractSqueakTestCaseWithDummyImage extends AbstractSquea
     public static void setUpSqueakImageContext() {
         SqueakImageContext.initializeBeforeLoadingImage();
         loadImageContext(new TestImageSpec("fake.image", false));
+        context.enter();
+
         final Object[] dummySpecialObjects = new Object[100];
         final ArrayObject dummySpecialSelectors = createDummySpecialSelectors();
         dummySpecialObjects[SPECIAL_OBJECT.SPECIAL_SELECTORS] = dummySpecialSelectors;
@@ -45,8 +49,7 @@ public abstract class AbstractSqueakTestCaseWithDummyImage extends AbstractSquea
         nilClassBinding.instVarAtPut0Slow(0, asByteSymbol("UndefinedObject"));
         nilClassBinding.instVarAtPut0Slow(1, image.nilClass);
 
-        image.setHiddenRoots(ArrayObject.createEmptyStrategy(image.arrayClass, 0));
-        context.enter();
+        image.setHiddenRoots(ArrayObject.createWithStorage(image.arrayClass, ArrayUtils.withAll(SqueakImageConstants.CLASS_TABLE_ROOT_SLOTS, NilObject.SINGLETON)));
     }
 
     private static ClassObject setupMeta(final ClassObject aClass, final ClassObject superclass, final long format, final String name) {
