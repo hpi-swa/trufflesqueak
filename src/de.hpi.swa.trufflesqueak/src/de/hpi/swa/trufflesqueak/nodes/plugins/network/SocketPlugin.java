@@ -745,7 +745,8 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary(transferToInterpreterOnException = false)
         protected static final long doSend(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject buffer, final NativeObject hostAddress, final long port,
                         final long startIndex, final long count) {
-            if (startIndex - 1 + count > buffer.getByteLength()) {
+            final int byteLength = buffer.getByteLength();
+            if (count > byteLength || startIndex - 1 > byteLength - count) {
                 throw PrimitiveFailed.BAD_INDEX;
             }
             final SqueakSocket socket = getSocketOrPrimFail(sd);
@@ -755,7 +756,7 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
                 LogUtils.SOCKET.log(Level.FINE, "Setting the address of a datagram failed", e);
                 throw PrimitiveFailed.GENERIC_ERROR;
             }
-            return socket.sendData(buffer.getByteStorage(), (int) startIndex - 1, (int) count);
+            return socket.sendData(buffer.getByteStorage(), (int) (startIndex - 1), (int) count);
         }
     }
 
@@ -771,11 +772,12 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary(transferToInterpreterOnException = false)
         protected static final ArrayObject doReceive(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject buffer, final long startIndex, final long count,
                         @Bind final SqueakImageContext image) {
-            if (startIndex - 1 + count > buffer.getByteLength()) {
+            final int byteLength = buffer.getByteLength();
+            if (count > byteLength || startIndex - 1 > byteLength - count) {
                 throw PrimitiveFailed.BAD_INDEX;
             }
             final SqueakSocket socket = getSocketOrPrimFail(sd);
-            final long bytesReceived = socket.receiveData(buffer.getByteStorage(), (int) startIndex - 1, (int) count);
+            final long bytesReceived = socket.receiveData(buffer.getByteStorage(), (int) (startIndex - 1), (int) count);
             byte[] address = new byte[4];
             long port = 0;
             try {
