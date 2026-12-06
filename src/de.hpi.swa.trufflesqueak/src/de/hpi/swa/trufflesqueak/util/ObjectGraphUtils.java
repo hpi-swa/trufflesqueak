@@ -344,6 +344,7 @@ public final class ObjectGraphUtils {
             } else {
                 final ObjectTracer roots = ObjectTracer.fromRoots(image, false, FrameHandling.SCAN);
                 pointersBecomeOneWayFrames(roots::addIfUnmarked, becomeMap);
+                roots.addIfUnmarked(result);
                 becomeOneWayManyPairs(roots);
             }
         }
