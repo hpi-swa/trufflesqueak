@@ -5,6 +5,7 @@
 		"osrNonLocalReturnFromBlock:" : "fn 11/16/2026 10:00",
 		"testAdoptInstanceArrays" : "fn 8/1/2026 13:32",
 		"testCannotInterpretFallback" : "sss 4/17/2026 19:45",
+		"testEagerBecomeUpdatesUnreferencedReceiver" : "fn 12/7/2026 10:00",
 		"testMethodDeletionFlushesPIC" : "fn 8/1/2026 14:02",
 		"testMethodInstalledAfterFailedLookup" : "fn 11/23/2026 19:30",
 		"testMutatingSuperSend" : "fn 8/1/2026 14:04",
