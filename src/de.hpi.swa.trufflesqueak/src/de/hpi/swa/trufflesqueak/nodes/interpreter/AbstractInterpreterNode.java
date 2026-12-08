@@ -628,6 +628,13 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         UnsafeUtils.putObject(data, pc, value);
     }
 
+    /**
+     * Returns true if the code consists of at most {@code maxBytecodes} bytecodes that neither
+     * loop, create closures, nor access the context, and has not sent a message so far. Such code
+     * is cheaper to inline than to call. Once this returns false, it never returns true again.
+     */
+    public abstract boolean hasOnlyTrivialBytecodes(int maxBytecodes);
+
     public final void visitDataNodes(final NodeVisitor nodeVisitor) {
         for (var entry : data) {
             if (entry instanceof final Node node) {

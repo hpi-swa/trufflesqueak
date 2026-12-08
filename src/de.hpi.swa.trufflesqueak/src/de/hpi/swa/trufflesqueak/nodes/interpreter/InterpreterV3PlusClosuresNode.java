@@ -1064,6 +1064,11 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
         };
     }
 
+    @Override
+    public boolean hasOnlyTrivialBytecodes(final int maxBytecodes) {
+        return false; // not worth supporting for the old bytecode set
+    }
+
     static class BC {
         /* 1 byte bytecodes */
         static final int PUSH_RCVR_VAR_0 = 0;

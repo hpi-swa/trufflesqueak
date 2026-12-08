@@ -21,6 +21,7 @@ import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
@@ -33,9 +34,6 @@ import de.hpi.swa.trufflesqueak.util.MiscUtils;
 @NodeInfo(language = SqueakLanguageConfig.ID)
 public final class StartContextRootNode extends AbstractRootNode {
     private static final int MAX_TRIVIAL_BYTECODES = 12;
-    private static final byte TRIVIAL_UNKNOWN = 0;
-    private static final byte TRIVIAL_YES = 1;
-    private static final byte TRIVIAL_NO = 2;
 
     private final BranchProfile getOrCreateContextProfile = BranchProfile.create();
 
@@ -44,7 +42,7 @@ public final class StartContextRootNode extends AbstractRootNode {
     @CompilationFinal private byte numArgs;
     @CompilationFinal private Assumption doesNotNeedThisContext;
 
-    private byte trivial = TRIVIAL_UNKNOWN;
+    private boolean notTrivial;
     @Child private CheckForInterruptsQuickNode interruptHandlerNode;
 
     public StartContextRootNode(final SqueakImageContext image, final CompiledCodeObject code) {
@@ -149,40 +147,21 @@ public final class StartContextRootNode extends AbstractRootNode {
     }
 
     /*
-     * Tell Truffle about methods that are cheaper to inline than to call, so that the first tier
-     * inlines them (its default inlining policy only considers trivial call targets).
+     * Tell Truffle about methods and blocks that are cheaper to inline than to call, so that the
+     * first tier inlines them (its default inlining policy only considers trivial call targets).
+     * Trivial code must not contain calls, so code with a special selector that has left its fast
+     * path is no longer trivial.
      */
     @Override
     protected boolean isTrivial() {
-        if (trivial == TRIVIAL_UNKNOWN) {
-            trivial = computeIsTrivial() ? TRIVIAL_YES : TRIVIAL_NO;
+        if (notTrivial) {
+            return false;
         }
-        return trivial == TRIVIAL_YES;
-    }
-
-    private boolean computeIsTrivial() {
         final CompiledCodeObject code = getCode();
-        if (code.getHasV3PlusClosuresBytecodes() || !code.isCompiledMethod() || code.isShadowBlock() || code.hasPrimitive()) {
-            return false;
-        }
-        final int maxPC = code.getMaxPCZeroBased();
-        if (maxPC > MAX_TRIVIAL_BYTECODES) {
-            return false;
-        }
-        final byte[] bytes = code.getBytes();
-        for (int pc = 0; pc < maxPC; pc++) {
-            final int b = Byte.toUnsignedInt(bytes[pc]);
-            /* Only single-byte bytecodes without sends, closures, thisContext, or loops (see InterpreterSistaV1Node.BC). */
-            final boolean isPushOrDup = b <= 81 || b == 83;
-            final boolean isReturn = 88 <= b && b <= 92;
-            final boolean isArithmeticOrComparison = 96 <= b && b <= 103 || b == 110 || b == 111 || 118 <= b && b <= 120;
-            final boolean isShortForwardJump = 176 <= b && b <= 199;
-            final boolean isPop = 200 <= b && b <= 216;
-            if (!(isPushOrDup || isReturn || isArithmeticOrComparison || isShortForwardJump || isPop)) {
-                return false;
-            }
-        }
-        return true;
+        /* Not if the interpreter node is wrapped for instrumentation. */
+        final boolean result = !code.hasPrimitive() && !code.isShadowBlock() && interpreterNode instanceof final AbstractInterpreterNode node && node.hasOnlyTrivialBytecodes(MAX_TRIVIAL_BYTECODES);
+        notTrivial = !result;
+        return result;
     }
 
     @Override

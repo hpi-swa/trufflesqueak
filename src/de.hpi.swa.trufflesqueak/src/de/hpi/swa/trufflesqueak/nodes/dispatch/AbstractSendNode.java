@@ -46,7 +46,7 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractDispatchDirectNode.ClassE
  * loops over the direct dispatch nodes must be part of the same method as the call, so that the
  * nodes are constants during partial evaluation.
  */
-abstract class AbstractSendNode extends AbstractDispatchNode {
+public abstract class AbstractSendNode extends AbstractDispatchNode {
     private static final AbstractDispatchDirectNode[] NO_NODES = new AbstractDispatchDirectNode[0];
 
     @Children protected AbstractDispatchDirectNode[] directNodes = NO_NODES;
@@ -321,6 +321,11 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     /** Returns the number of targets in the cache. */
     public final int getNumCachedTargets() {
         return directNodes.length;
+    }
+
+    /** Returns true if this send site has not dispatched to any target yet. */
+    public final boolean hasNoTargets() {
+        return directNodes.length == 0 && !megamorphicCall;
     }
 
     public final boolean isMegamorphicLookup() {

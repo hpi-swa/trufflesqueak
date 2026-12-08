@@ -50,6 +50,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNodeGen;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractSendNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2Node.Dispatch2Node;
@@ -2905,6 +2906,39 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 BC.BYTECODE_PRIM_SIZE -> true;
             default -> false;
         };
+    }
+
+    @Override
+    public boolean hasOnlyTrivialBytecodes(final int maxBytecodes) {
+        final int startPC = code.getStartPCZeroBased();
+        final int maxPC = code.getMaxPCZeroBased();
+        if (maxPC - startPC > maxBytecodes) {
+            return false;
+        }
+        final boolean isBlock = code.isCompiledBlock();
+        final byte[] bytes = code.getBytes();
+        for (int pc = startPC; pc < maxPC; pc++) {
+            /* Only single-byte bytecodes are considered. */
+            final int b = Byte.toUnsignedInt(bytes[pc]);
+            final boolean isPush = b <= BC.PUSH_CONSTANT_ONE || b == BC.DUPLICATE_TOP;
+            /* A method return in a block is a non-local return. */
+            final boolean isReturn = isBlock ? b == BC.RETURN_NIL_FROM_BLOCK || b == BC.RETURN_TOP_FROM_BLOCK : BC.RETURN_RECEIVER <= b && b <= BC.RETURN_TOP_FROM_METHOD;
+            /*
+             * Special selectors with fast paths only send for unexpected operands. Once they have,
+             * the code contains a call and is no longer trivial.
+             */
+            final boolean isFastPathedSend = BC.BYTECODE_PRIM_ADD <= b && b <= BC.BYTECODE_PRIM_NOT_EQUAL || b == BC.BYTECODE_PRIM_BIT_AND || b == BC.BYTECODE_PRIM_BIT_OR;
+            if (isFastPathedSend && !(getData(pc) instanceof final AbstractSendNode sendNode && sendNode.hasNoTargets())) {
+                return false;
+            }
+            final boolean isArithmeticOrComparison = isFastPathedSend || b == BC.BYTECODE_PRIM_IDENTICAL || b == BC.BYTECODE_PRIM_CLASS || b == BC.BYTECODE_PRIM_NOT_IDENTICAL;
+            final boolean isShortForwardJump = BC.SHORT_UJUMP_0 <= b && b <= BC.SHORT_CJUMP_FALSE_7;
+            final boolean isPop = BC.POP_INTO_RCVR_VAR_0 <= b && b <= BC.POP_STACK;
+            if (!(isPush || isReturn || isArithmeticOrComparison || isShortForwardJump || isPop)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static class BC {
