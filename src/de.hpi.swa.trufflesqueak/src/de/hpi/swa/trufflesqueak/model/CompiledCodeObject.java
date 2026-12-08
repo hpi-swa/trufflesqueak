@@ -289,8 +289,17 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         }
     }
 
-    @TruffleBoundary
     public RootCallTarget getCallTarget() {
+        final ExecutionData data = executionData;
+        if (data != null && data.callTarget != null) {
+            return data.callTarget;
+        } else {
+            return getCallTargetSlow();
+        }
+    }
+
+    @TruffleBoundary
+    private RootCallTarget getCallTargetSlow() {
         if (getExecutionData().callTarget == null) {
             initializeCallTarget();
         }
@@ -551,8 +560,17 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     }
 
     @Idempotent
-    @TruffleBoundary
     public DispatchPrimitiveNode getPrimitiveNodeOrNull() {
+        final ExecutionData data = executionData;
+        if (data != null && data.primitiveNodeOrNull != UNINITIALIZED_PRIMITIVE_NODE) {
+            return data.primitiveNodeOrNull;
+        } else {
+            return getPrimitiveNodeOrNullSlow();
+        }
+    }
+
+    @TruffleBoundary
+    private DispatchPrimitiveNode getPrimitiveNodeOrNullSlow() {
         if (getExecutionData().primitiveNodeOrNull == UNINITIALIZED_PRIMITIVE_NODE) {
             initializePrimitiveNodeOrNull();
         }
