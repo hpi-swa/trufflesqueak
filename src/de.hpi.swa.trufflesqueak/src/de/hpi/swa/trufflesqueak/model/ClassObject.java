@@ -548,30 +548,6 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return null;
     }
 
-    public void flushCachesForSelector(final NativeObject selector) {
-        final VariablePointersObject methodDictionary = getResolvedMethodDict();
-        if (methodDictionary == null) {
-            return;
-        }
-        final Object[] methodDictVariablePart = methodDictionary.getVariablePart();
-        for (int i = 0; i < methodDictVariablePart.length; i++) {
-            if (selector == methodDictVariablePart[i]) {
-                final Object lookupResult = AbstractPointersObjectReadNode.getUncached().executeArray(methodDictionary, METHOD_DICT.VALUES).getObjectStorage()[i];
-                if (lookupResult instanceof final CompiledCodeObject codeObject && codeObject.hasCallTargetStable()) {
-                    codeObject.flushCacheBySelector();
-                } else {
-                    /*
-                     * No send depends on this method yet, so it may be new in this class. In this
-                     * case, lookups that went through this class are outdated: they found a method
-                     * of a superclass or no method at all (doesNotUnderstand:).
-                     */
-                    invalidateClassHierarchyAndMethodDictStableAssumption("method added");
-                }
-                return;
-            }
-        }
-    }
-
     public int getBasicInstanceSize() {
         return (int) (format & 0xffff);
     }

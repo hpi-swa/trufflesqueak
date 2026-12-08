@@ -22,6 +22,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.DirectCallNode;
+import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -37,6 +38,8 @@ import de.hpi.swa.trufflesqueak.nodes.LookupMethodNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1NodeFactory.DispatchDirectPrimitiveFallback1NodeGen;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.DispatchIndirect1Node.DispatchResolved1Node;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1NodeFactory.DispatchIndirect1NodeGen.DispatchResolved1NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
@@ -44,27 +47,108 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
 public final class DispatchSelector1Node extends DispatchSelectorNode {
-    public abstract static class Dispatch1Node extends AbstractDispatchNode {
-        Dispatch1Node(final NativeObject selector) {
-            super(selector);
+    public static final class Dispatch1Node extends AbstractSendNode {
+        @Child private DispatchResolved1Node megamorphicCallNode;
+
+        private Dispatch1Node(final NativeObject selector, final boolean canPrimFail) {
+            super(selector, canPrimFail);
         }
 
-        public abstract Object execute(VirtualFrame frame, Object receiver, Object arg1);
-
-        @Specialization(guards = "guard.check(receiver)", assumptions = "dispatchDirectNode.getAssumptions()", limit = "INLINE_METHOD_CACHE_LIMIT")
-        protected static final Object doDirect(final VirtualFrame frame, final Object receiver, final Object arg1,
-                        @SuppressWarnings("unused") @Cached("create(receiver)") final LookupClassGuard guard,
-                        @Cached("create(selector, guard)") final DispatchDirect1Node dispatchDirectNode) {
-            return dispatchDirectNode.execute(frame, receiver, arg1);
+        @NeverDefault
+        public static Dispatch1Node create(final NativeObject selector) {
+            return new Dispatch1Node(selector, false);
         }
 
-        @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = "doDirect")
+        /** Creates a node for perform primitives, which fail if the number of arguments is wrong. */
+        @NeverDefault
+        public static Dispatch1Node createForPerform(final NativeObject selector) {
+            return new Dispatch1Node(selector, true);
+        }
+
+        public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1) {
+            if (CompilerDirectives.inInterpreter()) {
+                final AbstractDispatchDirectNode node = findDirectNodeInInterpreter(receiver);
+                if (node != null) {
+                    return ((DispatchDirect1Node) node).execute(frame, receiver, arg1);
+                } else {
+                    return executeSlowPath(frame, receiver, arg1, false);
+                }
+            } else {
+                return executeCompiled(frame, receiver, arg1);
+            }
+        }
+
+        /*
+         * The loops over the direct dispatch nodes are part of the same method as the calls, so
+         * that the nodes are constants during partial evaluation.
+         */
+        @ExplodeLoop
+        private Object executeCompiled(final VirtualFrame frame, final Object receiver, final Object arg1) {
+            final AbstractDispatchDirectNode[] nodes = directNodes;
+            if (!megamorphicLookup) {
+                for (final AbstractDispatchDirectNode node : nodes) {
+                    if (node.matchesClass(receiver)) {
+                        return ((DispatchDirect1Node) node).execute(frame, receiver, arg1);
+                    }
+                }
+            } else {
+                /* Determine the target first, so that there is only one call per target. */
+                Object targetKey = null;
+                for (final AbstractDispatchDirectNode node : nodes) {
+                    if (node.matchesClass(receiver)) {
+                        targetKey = node.getTargetKey();
+                        break;
+                    }
+                }
+                ClassObject receiverClass = null;
+                if (targetKey == null) {
+                    receiverClass = lookupClass(receiver);
+                    targetKey = lookupMethod(receiverClass);
+                }
+                for (final AbstractDispatchDirectNode node : nodes) {
+                    if (targetKey == node.getTargetKey()) {
+                        if (node.isTargetValid()) {
+                            return ((DispatchDirect1Node) node).execute(frame, receiver, arg1);
+                        }
+                        break; // outdated, there is no other node for this target
+                    }
+                }
+                if (megamorphicCall) {
+                    if (receiverClass == null) {
+                        receiverClass = lookupClass(receiver);
+                        targetKey = lookupMethod(receiverClass);
+                    }
+                    return megamorphicCallNode.execute(frame, canPrimFail, selector, receiver, arg1, receiverClass, targetKey);
+                }
+            }
+            CompilerDirectives.transferToInterpreterAndInvalidate();
+            return executeSlowPath(frame, receiver, arg1, true);
+        }
+
         @HostCompilerDirectives.InliningCutoff
-        @SuppressWarnings("truffle-static-method")
-        protected final Object doIndirect(final VirtualFrame frame, final Object receiver, final Object arg1,
-                        @Cached final DispatchIndirect1Node dispatchNode) {
-            return dispatchNode.execute(frame, false, selector, receiver, arg1);
+        private Object executeSlowPath(final VirtualFrame frame, final Object receiver, final Object arg1, final boolean fromCompiledCode) {
+            final AbstractDispatchDirectNode node = megamorphicCall ? specializeMegamorphicCall(receiver) : specialize(receiver, fromCompiledCode);
+            if (node != null) {
+                return ((DispatchDirect1Node) node).execute(frame, receiver, arg1);
+            } else {
+                final ClassObject receiverClass = lookupClass(receiver);
+                return megamorphicCallNode.execute(frame, canPrimFail, selector, receiver, arg1, receiverClass, lookupMethod(receiverClass));
+            }
+        }
+
+        @Override
+        protected int getNumArgs() {
+            return 1;
+        }
+
+        @Override
+        protected AbstractDispatchDirectNode createDirectNode(final Assumption[] assumptions, final DispatchTarget target) {
+            return DispatchDirect1Node.create(assumptions, selector, target);
+        }
+
+        @Override
+        protected void createMegamorphicCallNode() {
+            megamorphicCallNode = insert(DispatchResolved1NodeGen.create());
         }
     }
 
@@ -89,37 +173,30 @@ public final class DispatchSelector1Node extends DispatchSelectorNode {
         @NeverDefault
         public static final DispatchDirect1Node create(final CompiledCodeObject method, final LookupClassGuard guard) {
             final ClassObject receiverClass = guard.getSqueakClassInternal(null);
-            final Assumption[] assumptions = DispatchUtils.createAssumptions(receiverClass, method);
+            final Assumption[] assumptions = DispatchUtils.createAssumptions(receiverClass, method, null);
             return create(assumptions, method);
+        }
+
+        /** Creates a node that calls the given method, independent of any lookup. */
+        @NeverDefault
+        public static final DispatchDirect1Node createForMethod(final CompiledCodeObject method) {
+            return create(new Assumption[]{method.getCallTargetStable()}, method);
         }
 
         @NeverDefault
         public static final DispatchDirect1Node create(final NativeObject selector, final ClassObject lookupClass, final boolean canPrimFail) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
-            final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult);
-            if (lookupResult instanceof final CompiledCodeObject lookupMethod) {
-                if (lookupMethod.getNumArgs() == 1) {
-                    return create(assumptions, lookupMethod);
-                } else {
-                    // argument count mismatch
-                    if (canPrimFail) {
-                        return new DispatchDirectPrimitiveBadArguments1Node(assumptions);
-                    } else {
-                        return create(assumptions, lookupMethod);
-                    }
-                }
-            } else if (lookupResult == null) {
-                return createMessageFallbackNode(selector, assumptions, lookupClass);
-            } else {
-                final ClassObject lookupResultClass = SqueakObjectClassNode.executeUncached(lookupResult);
-                final Object runWithInLookupResult = LookupMethodNode.executeUncached(lookupResultClass, SqueakImageContext.getSlow().runWithInSelector);
-                if (runWithInLookupResult instanceof final CompiledCodeObject runWithInMethod) {
-                    return new DispatchDirectObjectAsMethod1Node(assumptions, selector, runWithInMethod, lookupResult);
-                } else {
-                    assert runWithInLookupResult == null : "runWithInLookupResult should not be another Object";
-                    return createMessageFallbackNode(selector, assumptions, lookupResultClass);
-                }
-            }
+            final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult, selector);
+            return create(assumptions, selector, DispatchTarget.resolve(selector, lookupClass, lookupResult, 1, canPrimFail));
+        }
+
+        static final DispatchDirect1Node create(final Assumption[] assumptions, final NativeObject selector, final DispatchTarget target) {
+            return switch (target.kind()) {
+                case METHOD -> create(assumptions, target.method());
+                case BAD_ARGUMENTS -> new DispatchDirectPrimitiveBadArguments1Node(assumptions);
+                case MESSAGE_FALLBACK -> new DispatchDirectMessageFallback1Node(assumptions, selector, target.method());
+                case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod1Node(assumptions, selector, target.method(), target.targetObject());
+            };
         }
 
         private static DispatchDirect1Node create(final Assumption[] assumptions, final CompiledCodeObject method) {
@@ -132,11 +209,6 @@ public final class DispatchSelector1Node extends DispatchSelectorNode {
                 DispatchUtils.logMissingPrimitive(primitiveNode, method);
             }
             return new DispatchDirectMethod1Node(assumptions, method);
-        }
-
-        private static DispatchDirectMessageFallback1Node createMessageFallbackNode(final NativeObject selector, final Assumption[] assumptions, final ClassObject receiverClass) {
-            final CompiledCodeObject fallbackMethod = receiverClass.resolveDispatchFailure(selector);
-            return new DispatchDirectMessageFallback1Node(assumptions, selector, fallbackMethod);
         }
     }
 
@@ -250,19 +322,33 @@ public final class DispatchSelector1Node extends DispatchSelectorNode {
         protected static final Object doIndirect(final VirtualFrame frame, final boolean canPrimFail, final NativeObject selector, final Object receiver, final Object arg1,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectClassNode classNode,
-                        @Cached final ResolveMethodNode methodNode,
-                        @Cached final TryPrimitive1Node tryPrimitiveNode,
-                        @Cached final CreateFrameArgumentsForIndirectCall1Node argumentsNode,
-                        @Cached final IndirectCallNode callNode) {
-            CompilerAsserts.partialEvaluationConstant(canPrimFail);
+                        @Cached final DispatchResolved1Node dispatchNode) {
             final ClassObject receiverClass = classNode.executeLookup(node, receiver);
             final Object lookupResult = getContext(node).lookup(receiverClass, selector);
-            final CompiledCodeObject method = methodNode.execute(node, getContext(node), 1, canPrimFail, selector, receiverClass, lookupResult);
-            final Object result = tryPrimitiveNode.execute(frame, method, receiver, arg1);
-            if (result != null) {
-                return result;
-            } else {
-                return callNode.call(method.getCallTarget(), argumentsNode.execute(node, frame, receiver, arg1, receiverClass, lookupResult, selector));
+            return dispatchNode.execute(frame, canPrimFail, selector, receiver, arg1, receiverClass, lookupResult);
+        }
+
+        /** Dispatches the result of a method lookup with an indirect call. */
+        @GenerateInline(false)
+        public abstract static class DispatchResolved1Node extends AbstractNode {
+            public abstract Object execute(VirtualFrame frame, boolean canPrimFail, NativeObject selector, Object receiver, Object arg1, ClassObject receiverClass, Object lookupResult);
+
+            @Specialization
+            protected static final Object doIndirect(final VirtualFrame frame, final boolean canPrimFail, final NativeObject selector, final Object receiver, final Object arg1,
+                            final ClassObject receiverClass, final Object lookupResult,
+                            @Bind final Node node,
+                            @Cached final ResolveMethodNode methodNode,
+                            @Cached final TryPrimitive1Node tryPrimitiveNode,
+                            @Cached final CreateFrameArgumentsForIndirectCall1Node argumentsNode,
+                            @Cached final IndirectCallNode callNode) {
+                CompilerAsserts.partialEvaluationConstant(canPrimFail);
+                final CompiledCodeObject method = methodNode.execute(node, getContext(node), 1, canPrimFail, selector, receiverClass, lookupResult);
+                final Object result = tryPrimitiveNode.execute(frame, method, receiver, arg1);
+                if (result != null) {
+                    return result;
+                } else {
+                    return callNode.call(method.getCallTarget(), argumentsNode.execute(node, frame, receiver, arg1, receiverClass, lookupResult, selector));
+                }
             }
         }
 
