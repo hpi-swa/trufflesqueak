@@ -18,55 +18,54 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 
 public final class DispatchUtils {
-    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult) {
+    /**
+     * Creates the assumptions for the result of looking up {@code selector} in {@code startClass}:
+     * the selector was not flushed (which the image does after changing a method dictionary), and
+     * the classes that the lookup went through still have the same superclass and method
+     * dictionary.
+     *
+     * @param selector the selector, or {@code null} if unknown
+     */
+    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector) {
+        final SqueakImageContext image = startClass.getImage();
+        final ArrayList<Assumption> list = new ArrayList<>();
+        if (selector != null) {
+            list.add(image.getSelectorLookupStable(selector));
+        } else {
+            list.add(image.getAnySelectorLookupStable());
+        }
         final ClassObject targetClass;
-        final Assumption callTargetStable;
-        if (lookupResult instanceof CompiledCodeObject method) {
+        if (lookupResult instanceof final CompiledCodeObject method) {
             assert method.isCompiledMethod();
             targetClass = method.getMethodClassSlow();
-            callTargetStable = method.getCallTargetStable();
+            list.add(method.getCallTargetStable());
         } else {
-            /* DNU or OAM, return assumptions for all superclasses. */
+            /* DNU or OAM: depends on all superclasses and on the lookups of the fallbacks. */
             targetClass = null;
-            callTargetStable = null;
+            list.add(image.getSelectorLookupStable(image.doesNotUnderstand));
+            list.add(image.getSelectorLookupStable(image.cannotInterpretSelector));
+            if (lookupResult != null) {
+                list.add(image.getSelectorLookupStable(image.runWithInSelector));
+            }
         }
-        return createAssumptions(startClass, targetClass, callTargetStable);
-    }
-
-    static Assumption[] createAssumptions(final ClassObject startClass, final ClassObject targetClass, final Assumption callTargetStable) {
-        if (startClass == targetClass) {
-            startClass.ensureBehaviorHash();
-            if (callTargetStable == null) {
-                return new Assumption[]{startClass.getClassHierarchyAndMethodDictStable()};
+        // TODO: the receiverClass can be an outdated version of methodClass. In this case, the
+        // assumptions of the entire class hierarchy are returned. Maybe this can/should be avoided.
+        ClassObject currentClass = startClass;
+        while (currentClass != null) {
+            list.add(currentClass.getClassHierarchyAndMethodDictStable());
+            if (currentClass == targetClass) {
+                break;
             } else {
-                return new Assumption[]{startClass.getClassHierarchyAndMethodDictStable(), callTargetStable};
+                currentClass = currentClass.getSuperclassOrNull();
             }
-        } else {
-            final ArrayList<Assumption> list = new ArrayList<>();
-            if (callTargetStable != null) {
-                list.add(callTargetStable);
-            }
-            ClassObject currentClass = startClass;
-            while (currentClass != null) {
-                /* Selectors are flushed in the classes of the class table (primitive 119). */
-                currentClass.ensureBehaviorHash();
-                list.add(currentClass.getClassHierarchyAndMethodDictStable());
-                if (currentClass == targetClass) {
-                    break;
-                } else {
-                    currentClass = currentClass.getSuperclassOrNull();
-                }
-            }
-            // TODO: the receiverClass can be an outdated version of methodClass. In this case, a
-            // list of assumptions for the entire class hierarchy is returned. Maybe this can/should
-            // be avoided.
-            return list.toArray(new Assumption[0]);
         }
+        return list.toArray(new Assumption[0]);
     }
 
     static void logMissingPrimitive(final AbstractPrimitiveNode primitiveNode, final CompiledCodeObject code) {

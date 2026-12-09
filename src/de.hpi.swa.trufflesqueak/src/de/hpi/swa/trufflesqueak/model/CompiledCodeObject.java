@@ -235,6 +235,16 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         return getShadowBlockMetadata().params.numArgs();
     }
 
+    /**
+     * Returns the number of arguments of a block. Unlike {@link #getNumArgs()}, this is also correct
+     * for shadow blocks, which share the header (and therefore the number of arguments) of their
+     * outer method.
+     */
+    @Idempotent
+    public int getBlockNumArgs() {
+        return isShadowBlock() ? getShadowBlockNumArgs() : getNumArgs();
+    }
+
     private void setLiteralsAndBytes(final long internalHeader, final Object[] literals, final byte[] bytes) {
         this.internalHeader = internalHeader;
         this.literals = literals;
@@ -279,8 +289,17 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         }
     }
 
-    @TruffleBoundary
     public RootCallTarget getCallTarget() {
+        final ExecutionData data = executionData;
+        if (data != null && data.callTarget != null) {
+            return data.callTarget;
+        } else {
+            return getCallTargetSlow();
+        }
+    }
+
+    @TruffleBoundary
+    private RootCallTarget getCallTargetSlow() {
         if (getExecutionData().callTarget == null) {
             initializeCallTarget();
         }
@@ -315,19 +334,6 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
          * everything derived from this method.
          */
         invalidateCallTarget("primitive 116");
-    }
-
-    /** Whether sends depend on this method (see {@link #getCallTargetStable()}). */
-    public boolean hasCallTargetStable() {
-        return hasExecutionData() && executionData.callTargetStable != null;
-    }
-
-    public void flushCacheBySelector() {
-        /*
-         * Only lookups for the selector need to be redone. The method itself is unchanged, so its
-         * call targets (and their compiled code) are kept.
-         */
-        invalidateCallTargetStable("primitive 119");
     }
 
     @TruffleBoundary
@@ -554,8 +560,17 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     }
 
     @Idempotent
-    @TruffleBoundary
     public DispatchPrimitiveNode getPrimitiveNodeOrNull() {
+        final ExecutionData data = executionData;
+        if (data != null && data.primitiveNodeOrNull != UNINITIALIZED_PRIMITIVE_NODE) {
+            return data.primitiveNodeOrNull;
+        } else {
+            return getPrimitiveNodeOrNullSlow();
+        }
+    }
+
+    @TruffleBoundary
+    private DispatchPrimitiveNode getPrimitiveNodeOrNullSlow() {
         if (getExecutionData().primitiveNodeOrNull == UNINITIALIZED_PRIMITIVE_NODE) {
             initializePrimitiveNodeOrNull();
         }

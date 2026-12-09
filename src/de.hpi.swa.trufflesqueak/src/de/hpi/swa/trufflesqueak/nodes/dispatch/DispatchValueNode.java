@@ -34,7 +34,7 @@ public abstract class DispatchValueNode extends AbstractNode {
 
     @Specialization(guards = {
                     "closure.getCompiledBlock() == cachedBlock",
-                    "cachedBlock.getNumArgs() == 0"
+                    "cachedBlock.getBlockNumArgs() == 0"
     }, limit = "INLINE_BLOCK_CACHE_LIMIT", assumptions = "cachedBlock.getCallTargetStable()")
     protected static final Object doBlock(final VirtualFrame frame, final BlockClosureObject closure,
                     @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,

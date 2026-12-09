@@ -176,6 +176,8 @@ public final class SqueakImageContext {
     @CompilationFinal(dimensions = 1) private final MethodCacheEntry[] methodCache = new MethodCacheEntry[METHOD_CACHE_SIZE];
     /* Methods with a named primitive, which is looked up again after primitive 89. */
     private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
+    private final Map<NativeObject, CyclicAssumption> selectorLookupStable = new WeakHashMap<>();
+    private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
 
     /* Interpreter state */
     private int primFailCode = 0;
@@ -675,34 +677,32 @@ public final class SqueakImageContext {
         }
     }
 
-    private void flushCachesForSelectorInClassTable(final NativeObject selector) {
-        for (final Object classTablePageOrNil : hiddenRoots.getObjectStorage()) {
-            if (classTablePageOrNil instanceof final ArrayObject page) {
-                if (page.isObjectType()) {
-                    final Object[] entries = page.getObjectStorage();
-                    for (int i = 0; i < SqueakImageConstants.CLASS_TABLE_PAGE_SIZE; i++) {
-                        final Object entry = entries[i];
-                        if (entry instanceof final ClassObject classObject) {
-                            if (!classObject.isNotForwarded()) {
-                                entries[i] = classObject.getForwardingPointer();
-                            }
-                            ((ClassObject) entries[i]).flushCachesForSelector(selector);
-                        } else {
-                            assert entry == NilObject.SINGLETON;
-                        }
-                    }
-                } else {
-                    assert page.isEmptyType() && page.getEmptyLength() == SqueakImageConstants.CLASS_TABLE_PAGE_SIZE;
-                }
-            } else {
-                assert classTablePageOrNil == NilObject.SINGLETON;
-                break;
-            }
+    /**
+     * Returns the assumption that the results of looking up {@code selector} are unchanged. It is
+     * invalidated when the image flushes its caches for the selector (prim 119), which it does
+     * after adding, replacing, or removing a method.
+     */
+    @TruffleBoundary
+    public Assumption getSelectorLookupStable(final NativeObject selector) {
+        synchronized (selectorLookupStable) {
+            return selectorLookupStable.computeIfAbsent(selector, s -> new CyclicAssumption("Selector lookup stable")).getAssumption();
         }
     }
 
+    /** Returns the assumption that no selector was flushed (see {@link #getSelectorLookupStable}). */
+    public Assumption getAnySelectorLookupStable() {
+        return anySelectorLookupStable.getAssumption();
+    }
+
+    @TruffleBoundary
     public void flushCachesForSelector(final NativeObject selector) {
-        flushCachesForSelectorInClassTable(selector);
+        synchronized (selectorLookupStable) {
+            final CyclicAssumption assumption = selectorLookupStable.get(selector);
+            if (assumption != null) {
+                assumption.invalidate("primitive 119");
+            }
+        }
+        anySelectorLookupStable.invalidate("primitive 119");
         flushMethodCacheForSelector(selector);
     }
 

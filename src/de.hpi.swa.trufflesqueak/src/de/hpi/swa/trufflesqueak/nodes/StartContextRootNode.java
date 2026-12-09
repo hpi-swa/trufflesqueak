@@ -21,6 +21,7 @@ import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
@@ -32,6 +33,8 @@ import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 @NodeInfo(language = SqueakLanguageConfig.ID)
 public final class StartContextRootNode extends AbstractRootNode {
+    private static final int MAX_TRIVIAL_BYTECODES = 12;
+
     private final BranchProfile getOrCreateContextProfile = BranchProfile.create();
 
     private final int initialPC;
@@ -39,6 +42,7 @@ public final class StartContextRootNode extends AbstractRootNode {
     @CompilationFinal private byte numArgs;
     @CompilationFinal private Assumption doesNotNeedThisContext;
 
+    private boolean notTrivial;
     @Child private CheckForInterruptsQuickNode interruptHandlerNode;
 
     public StartContextRootNode(final SqueakImageContext image, final CompiledCodeObject code) {
@@ -140,6 +144,24 @@ public final class StartContextRootNode extends AbstractRootNode {
         for (int i = 0; i < numTempSlots; i++) {
             frame.setObjectStatic(slotIndex++, NilObject.SINGLETON);
         }
+    }
+
+    /*
+     * Tell Truffle about methods and blocks that are cheaper to inline than to call, so that the
+     * first tier inlines them (its default inlining policy only considers trivial call targets).
+     * Trivial code must not contain calls, so code with a special selector that has left its fast
+     * path is no longer trivial.
+     */
+    @Override
+    protected boolean isTrivial() {
+        if (notTrivial) {
+            return false;
+        }
+        final CompiledCodeObject code = getCode();
+        /* Not if the interpreter node is wrapped for instrumentation. */
+        final boolean result = !code.hasPrimitive() && !code.isShadowBlock() && interpreterNode instanceof final AbstractInterpreterNode node && node.hasOnlyTrivialBytecodes(MAX_TRIVIAL_BYTECODES);
+        notTrivial = !result;
+        return result;
     }
 
     @Override

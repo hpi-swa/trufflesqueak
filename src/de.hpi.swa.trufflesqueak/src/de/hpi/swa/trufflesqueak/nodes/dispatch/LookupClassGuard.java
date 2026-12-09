@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.nodes.Node;
 
@@ -63,6 +64,45 @@ public abstract class LookupClassGuard {
             assert !(receiver instanceof AbstractSqueakObject);
             return ForeignObjectGuard.SINGLETON;
         }
+    }
+
+    /**
+     * Returns the class of the receiver. In contrast to
+     * {@link de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode}, this does not profile
+     * the type of the receiver and thus never deoptimizes. The checks are in the same order as in
+     * {@link #create(Object)}.
+     */
+    public static ClassObject lookupClass(final Node node, final Object receiver) {
+        if (receiver instanceof final AbstractSqueakObjectWithClassAndHash o) {
+            return o.getSqueakClass();
+        }
+        final SqueakImageContext image = SqueakImageContext.get(node);
+        if (receiver instanceof Long) {
+            return image.smallIntegerClass;
+        } else if (receiver == NilObject.SINGLETON) {
+            return image.nilClass;
+        } else if (receiver instanceof Double) {
+            return image.smallFloatClass;
+        } else if (receiver == Boolean.FALSE) {
+            return image.falseClass;
+        } else if (receiver == Boolean.TRUE) {
+            return image.trueClass;
+        } else if (receiver instanceof final BlockClosureObject closure) {
+            return closure.isABlockClosure() ? image.blockClosureClass : image.getFullBlockClosureClass();
+        } else if (receiver instanceof Character || receiver instanceof CharacterObject) {
+            return image.characterClass;
+        } else if (receiver instanceof ContextObject) {
+            return image.methodContextClass;
+        } else if (receiver instanceof FloatObject) {
+            return image.floatClass;
+        } else {
+            return lookupForeignObjectClass(image);
+        }
+    }
+
+    @TruffleBoundary
+    private static ClassObject lookupForeignObjectClass(final SqueakImageContext image) {
+        return image.getForeignObjectClass();
     }
 
     /** Creates the guard for instances of the given class. Use {@link ClassObject#getLookupClassGuard()} to share it. */
