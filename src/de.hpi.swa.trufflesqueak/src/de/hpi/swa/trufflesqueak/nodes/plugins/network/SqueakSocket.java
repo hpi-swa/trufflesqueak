@@ -55,11 +55,20 @@ public abstract class SqueakSocket {
         }
     }
 
+    /**
+     * The result of receiving from a connectionless socket. The sender is {@code null} if no
+     * datagram was available, which tells this case apart from a datagram without data.
+     */
+    record Datagram(int byteCount, InetSocketAddress sender) {
+    }
+
     // Standard POSIX error mappings
     protected static final int POSIX_EADDRINUSE = resolveErrno(48, 98, 10048);    // Address alread in use
+    protected static final int POSIX_EAFNOSUPPORT = resolveErrno(47, 97, 10047);  // Address family not supported
     protected static final int POSIX_ECONNRESET = resolveErrno(54, 104, 10054);   // Connection reset by peer
     protected static final int POSIX_ECONNREFUSED = resolveErrno(61, 111, 10061); // Connection refused
     protected static final int POSIX_EHOSTUNREACH = resolveErrno(65, 113, 10065); // No route to host
+    protected static final int POSIX_EISCONN = resolveErrno(56, 106, 10056);      // Socket is already connected
     protected static final int POSIX_EIO = resolveErrno(5, 5, 10022);             // Input/output error
     protected static final int POSIX_EPERM = resolveErrno(1, 1, 10013);           // Operation not permitted
     protected static final int POSIX_ETIMEDOUT = resolveErrno(60, 110, 10060);    // Connection timed out
@@ -218,6 +227,24 @@ public abstract class SqueakSocket {
     }
 
     protected abstract long sendDataTo(ByteBuffer data) throws IOException;
+
+    /**
+     * Sends a datagram to the given address without changing the remote address of the socket, for
+     * connectionless sockets only. Returns the number of bytes sent.
+     */
+    @SuppressWarnings("unused")
+    protected long sendDatagram(final byte[] data, final int start, final int count, final InetSocketAddress target) throws IOException {
+        throw new IOException("Not a connectionless socket");
+    }
+
+    /**
+     * Receives a datagram together with the address of its sender, for connectionless sockets
+     * only.
+     */
+    @SuppressWarnings("unused")
+    protected Datagram receiveDatagram(final byte[] data, final int start, final int count) throws IOException {
+        throw new IOException("Not a connectionless socket");
+    }
 
     protected boolean isDataAvailable() {
         return dataAvailable && !isInputShutdown();

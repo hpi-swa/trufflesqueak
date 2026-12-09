@@ -738,6 +738,69 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveSocketSendUDPDataBufCount")
+    protected abstract static class PrimSocketSendUDPDataBufCountNode extends AbstractNetworkPrimitiveNode implements Primitive6WithFallback {
+        /**
+         * Send data to the given host and port through the given connectionless socket. Return the
+         * number of bytes sent. Like in the OpenSmalltalkVM, the host is a raw IP address (opaque
+         * socket addresses are not accepted) and the remote address of the socket is left alone.
+         */
+        @Specialization(guards = {"buffer.isByteType()", "hostAddress.isByteType()", "startIndex >= 1", "count >= 0", "port >= 0", "port <= 65535"})
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        protected static final long doSend(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject buffer, final NativeObject hostAddress, final long port,
+                        final long startIndex, final long count) {
+            final int byteLength = buffer.getByteLength();
+            if (count > byteLength || startIndex - 1 > byteLength - count) {
+                throw PrimitiveFailed.BAD_INDEX;
+            }
+            final SqueakSocket socket = getSocketOrPrimFail(sd);
+            try {
+                final InetSocketAddress target = new InetSocketAddress(InetAddress.getByAddress(hostAddress.getByteStorage()), (int) port);
+                return socket.sendDatagram(buffer.getByteStorage(), (int) (startIndex - 1), (int) count, target);
+            } catch (final IOException e) {
+                LogUtils.SOCKET.log(Level.FINE, "Sending a datagram failed", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveSocketReceiveUDPDataBufCount")
+    protected abstract static class PrimSocketReceiveUDPDataBufCountNode extends AbstractNetworkPrimitiveNode implements Primitive4WithFallback {
+        /**
+         * Receive a datagram from the given connectionless socket into the given array starting at
+         * the given index. Return an array with the number of bytes read, the address and the port
+         * of the sender (zero if no datagram was available), and a flag that tells whether more
+         * data is available.
+         */
+        @Specialization(guards = {"buffer.isByteType()", "startIndex >= 1", "count >= 0"})
+        @TruffleBoundary(transferToInterpreterOnException = false)
+        protected static final ArrayObject doReceive(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject buffer, final long startIndex, final long count,
+                        @Bind final SqueakImageContext image) {
+            final int byteLength = buffer.getByteLength();
+            if (count > byteLength || startIndex - 1 > byteLength - count) {
+                throw PrimitiveFailed.BAD_INDEX;
+            }
+            final SqueakSocket socket = getSocketOrPrimFail(sd);
+            final SqueakSocket.Datagram datagram;
+            try {
+                datagram = socket.receiveDatagram(buffer.getByteStorage(), (int) (startIndex - 1), (int) count);
+            } catch (final IOException e) {
+                LogUtils.SOCKET.log(Level.FINE, "Receiving a datagram failed", e);
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
+            final InetSocketAddress sender = datagram.sender();
+            final byte[] address = sender != null ? sender.getAddress().getAddress() : new byte[4];
+            final long port = sender != null ? sender.getPort() : 0;
+            /*
+             * The flag is always false, like in the OpenSmalltalkVM: the rest of a datagram that
+             * does not fit into count bytes is discarded and DatagramChannel does not report that.
+             */
+            return image.asArrayOfObjects((long) datagram.byteCount(), image.asByteArray(address), port, BooleanObject.FALSE);
+        }
+    }
+
+    @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSocketCloseConnection")
     protected abstract static class PrimSocketCloseConnectionNode extends AbstractNetworkPrimitiveNode implements Primitive1WithFallback {
         /** Close the connection on the given port. The remote end is informed that this end has closed and will do no more sends. */

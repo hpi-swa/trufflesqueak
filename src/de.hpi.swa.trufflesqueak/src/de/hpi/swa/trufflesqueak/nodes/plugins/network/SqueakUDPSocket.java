@@ -13,10 +13,12 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.nio.ByteBuffer;
+import java.nio.channels.AlreadyConnectedException;
 import java.nio.channels.DatagramChannel;
 import java.nio.channels.NetworkChannel;
 import java.nio.channels.SelectableChannel;
 import java.nio.channels.SelectionKey;
+import java.nio.channels.UnsupportedAddressTypeException;
 
 final class SqueakUDPSocket extends SqueakSocket {
     private final DatagramChannel channel;
@@ -160,6 +162,48 @@ final class SqueakUDPSocket extends SqueakSocket {
             return 0;
         }
         return data.position() - initialPosition;
+    }
+
+    @Override
+    protected long sendDatagram(final byte[] data, final int start, final int count, final InetSocketAddress target) throws IOException {
+        try {
+            /* Bind to an ephemeral port and watch the channel, so that replies can be received. */
+            bindTo(null, 0);
+            /* A connected channel only accepts the address of its peer here. */
+            final long written = channel.send(ByteBuffer.wrap(data, start, count), target);
+            if (written == 0 && count > 0) {
+                writeReady = false; // Buffer is full, flag it to wait for OP_WRITE
+            }
+            socketError = 0;
+            return written;
+        } catch (final AlreadyConnectedException e) {
+            socketError = POSIX_EISCONN;
+            throw new IOException("Socket is connected to another address than " + target, e);
+        } catch (final UnsupportedAddressTypeException e) {
+            socketError = POSIX_EAFNOSUPPORT;
+            throw new IOException("Socket does not support the address family of " + target, e);
+        } catch (final IOException e) {
+            socketError = mapExceptionToErrno(e);
+            throw e;
+        } finally {
+            context.resumeInterest(channel, SelectionKey.OP_WRITE);
+        }
+    }
+
+    @Override
+    protected Datagram receiveDatagram(final byte[] data, final int start, final int count) throws IOException {
+        final ByteBuffer buffer = ByteBuffer.wrap(data, start, count);
+        try {
+            final InetSocketAddress sender = castAddress(channel.receive(buffer));
+            socketError = 0;
+            return new Datagram(buffer.position() - start, sender);
+        } catch (final IOException e) {
+            socketError = mapExceptionToErrno(e);
+            throw e;
+        } finally {
+            dataAvailable = false;
+            context.resumeInterest(channel, SelectionKey.OP_READ);
+        }
     }
 
     @Override
