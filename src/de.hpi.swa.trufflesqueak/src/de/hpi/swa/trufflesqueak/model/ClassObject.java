@@ -387,6 +387,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return format;
     }
 
+    @TruffleBoundary // rare, and flushes the method cache
     public void setSuperclass(final ClassObject superclass) {
         assert superclass == null || superclass.assertNotForwarded();
         invalidateClassHierarchyAndMethodDictStableAssumption("new superclass");
@@ -398,6 +399,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         image.flushMethodCache();
     }
 
+    @TruffleBoundary // rare, and flushes the method cache
     public void setMethodDict(final VariablePointersObject methodDict) {
         assert methodDict == null || methodDict.assertNotForwarded();
         invalidateClassHierarchyAndMethodDictStableAssumption("new method dict");
