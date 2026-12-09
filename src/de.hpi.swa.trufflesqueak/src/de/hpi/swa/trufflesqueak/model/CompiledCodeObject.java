@@ -279,8 +279,20 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         }
     }
 
-    @TruffleBoundary
+    /* Not a boundary: megamorphic sends call this for every send (see DispatchIndirect*Node). */
     public RootCallTarget getCallTarget() {
+        final ExecutionData data = executionData;
+        if (data != null) {
+            final RootCallTarget target = data.callTarget;
+            if (target != null) {
+                return target;
+            }
+        }
+        return getOrCreateCallTargetSlow();
+    }
+
+    @TruffleBoundary
+    private RootCallTarget getOrCreateCallTargetSlow() {
         if (getExecutionData().callTarget == null) {
             initializeCallTarget();
         }
@@ -553,9 +565,21 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         return (Byte.toUnsignedInt(bytes[2]) << 8) + Byte.toUnsignedInt(bytes[1]);
     }
 
+    /* Not a boundary: megamorphic sends call this for every send (see TryPrimitive*Node). */
     @Idempotent
-    @TruffleBoundary
     public DispatchPrimitiveNode getPrimitiveNodeOrNull() {
+        final ExecutionData data = executionData;
+        if (data != null) {
+            final DispatchPrimitiveNode node = data.primitiveNodeOrNull;
+            if (node != UNINITIALIZED_PRIMITIVE_NODE) {
+                return node;
+            }
+        }
+        return getPrimitiveNodeOrNullSlow();
+    }
+
+    @TruffleBoundary
+    private DispatchPrimitiveNode getPrimitiveNodeOrNullSlow() {
         if (getExecutionData().primitiveNodeOrNull == UNINITIALIZED_PRIMITIVE_NODE) {
             initializePrimitiveNodeOrNull();
         }
