@@ -42,6 +42,11 @@ def libsmalltalkvm_build_args():
     is_oracle_graalvm = "-community" not in os.getenv("JAVA_HOME")
     if is_oracle_graalvm:
         build_args.append("--gc=G1")
+    else:
+        # The Serial GC's default policy (Adaptive2) keeps the young generation small, so the
+        # long-lived objects of an image are copied between survivor spaces again and again
+        # (e.g., 12% of the time of the Cuis test suite). BySpaceAndTime collects much less often.
+        build_args.append("-R:InitialCollectionPolicy=BySpaceAndTime")
     return build_args
 
 
