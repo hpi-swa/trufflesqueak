@@ -803,24 +803,39 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
+        /**
+         * Below this fraction of the maximum heap size, a Smalltalk GC request also triggers a Java
+         * GC.
+         */
+        private static final double MIN_AVAILABLE_MEMORY_FRACTION = 0.25;
+
         @TruffleBoundary
         static Object doGC(final SqueakImageContext image, final boolean isFull) {
-            // Eliminate forwarding pointers and dead objects in stack frames.
-            image.objectGraphUtils.flushDeadReferences();
+            /*
+             * Eliminate forwarding pointers and dead objects in stack frames, and clear weak slots
+             * of objects that are no longer strongly reachable. This provides the semantics of a
+             * Smalltalk GC, so a (full) Java GC, which takes much longer than the trace, is only
+             * needed when memory gets scarce. Otherwise, the Java GC reclaims memory on its own.
+             */
+            final int numClearedWeakSlots = image.objectGraphUtils.collectGarbage(image.getInteropSelectors());
 
-            if (TruffleOptions.AOT || !isFull) {
-                /* System.gc() triggers full GC by default in SVM (see https://git.io/JvY7g). */
-                MiscUtils.systemGC();
-            } else {
-                forceFullGC();
+            long availableMemory = MiscUtils.runtimeAvailableMemory();
+            if (availableMemory < MiscUtils.runtimeMaxMemory() * MIN_AVAILABLE_MEMORY_FRACTION) {
+                if (TruffleOptions.AOT || !isFull) {
+                    /* System.gc() triggers full GC by default in SVM (see https://git.io/JvY7g). */
+                    MiscUtils.systemGC();
+                } else {
+                    forceFullGC();
+                }
+                availableMemory = MiscUtils.runtimeAvailableMemory();
             }
 
-            final boolean hasPendingFinalizations = LogUtils.GC_IS_LOGGABLE_FINE ? hasPendingFinalizationsWithLogging(image) : hasPendingFinalizations(image);
+            final boolean hasPendingFinalizations = (LogUtils.GC_IS_LOGGABLE_FINE ? hasPendingFinalizationsWithLogging(image) : hasPendingFinalizations(image)) || numClearedWeakSlots > 0;
             final boolean hasPendingEphemerons = image.containsEphemerons && image.objectGraphUtils.checkEphemerons();
             if (hasPendingFinalizations || hasPendingEphemerons) {
                 image.interrupt.setPendingFinalizations();
             }
-            return MiscUtils.runtimeFreeMemory();
+            return availableMemory;
         }
 
         /**
