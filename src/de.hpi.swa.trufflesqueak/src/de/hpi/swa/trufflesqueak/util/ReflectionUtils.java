@@ -13,6 +13,14 @@ import java.lang.reflect.Method;
 import jdk.internal.module.Modules;
 
 public final class ReflectionUtils {
+    public static Class<?> lookupClass(final String className) {
+        try {
+            return Class.forName(className);
+        } catch (final ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     public static Constructor<?> lookupConstructor(final Class<?> declaringClass, final Class<?>... parameterTypes) {
         try {
             final Constructor<?> result = declaringClass.getDeclaredConstructor(parameterTypes);
