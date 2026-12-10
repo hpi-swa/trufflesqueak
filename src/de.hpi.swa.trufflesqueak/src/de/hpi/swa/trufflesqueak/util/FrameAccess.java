@@ -196,6 +196,7 @@ public final class FrameAccess {
         if (CompilerDirectives.inInterpreter() && context == null) {
             return ContextObject.createVirtual(frame);
         } else {
+            assert context != null : "Frames in compiled code must have a context (see StartContextRootNode and AbstractInterpreterNode.tryOSR)";
             return context;
         }
     }
