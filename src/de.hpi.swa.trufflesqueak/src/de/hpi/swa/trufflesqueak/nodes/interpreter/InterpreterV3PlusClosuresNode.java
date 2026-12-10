@@ -157,7 +157,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     break;
                 }
                 case BC.SINGLE_EXTENDED_SEND: {
-                    final NativeObject selector = (NativeObject) code.getLiteral(getByte(bc, pc++) & 0x1F);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getLiteral(getByte(bc, pc++) & 0x1F);
                     setData(currentPC, insert(DispatchNaryNodeGen.create(selector)));
                     break;
                 }
@@ -166,12 +166,12 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     final int byte3 = getUnsignedInt(bc, pc++);
                     switch (byte2 >> 5) {
                         case 0: {
-                            final NativeObject selector = (NativeObject) code.getLiteral(byte3);
+                            final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getLiteral(byte3);
                             setData(currentPC, insert(DispatchNaryNodeGen.create(selector)));
                             break;
                         }
                         case 1: {
-                            final NativeObject selector = (NativeObject) code.getLiteral(byte3);
+                            final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getLiteral(byte3);
                             setData(currentPC, insert(DispatchSuperNaryNodeGen.create(code, selector)));
                             break;
                         }
@@ -204,12 +204,12 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     break;
                 }
                 case BC.SINGLE_EXTENDED_SUPER: {
-                    final NativeObject selector = (NativeObject) code.getLiteral(getByte(bc, pc++) & 0x1F);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getLiteral(getByte(bc, pc++) & 0x1F);
                     setData(currentPC, insert(DispatchSuperNaryNodeGen.create(code, selector)));
                     break;
                 }
                 case BC.SECOND_EXTENDED_SEND: {
-                    final NativeObject selector = (NativeObject) code.getLiteral(getByte(bc, pc++) & 0x3F);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getLiteral(getByte(bc, pc++) & 0x3F);
                     setData(currentPC, insert(DispatchNaryNodeGen.create(selector)));
                     break;
                 }
@@ -292,19 +292,19 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                 }
                 case BC.SEND_LIT_SEL0_0, BC.SEND_LIT_SEL0_1, BC.SEND_LIT_SEL0_2, BC.SEND_LIT_SEL0_3, BC.SEND_LIT_SEL0_4, BC.SEND_LIT_SEL0_5, BC.SEND_LIT_SEL0_6, BC.SEND_LIT_SEL0_7, //
                     BC.SEND_LIT_SEL0_8, BC.SEND_LIT_SEL0_9, BC.SEND_LIT_SEL0_A, BC.SEND_LIT_SEL0_B, BC.SEND_LIT_SEL0_C, BC.SEND_LIT_SEL0_D, BC.SEND_LIT_SEL0_E, BC.SEND_LIT_SEL0_F: {
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(b & 0xF);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(b & 0xF);
                     setData(currentPC, insert(Dispatch0NodeGen.create(selector)));
                     break;
                 }
                 case BC.SEND_LIT_SEL1_0, BC.SEND_LIT_SEL1_1, BC.SEND_LIT_SEL1_2, BC.SEND_LIT_SEL1_3, BC.SEND_LIT_SEL1_4, BC.SEND_LIT_SEL1_5, BC.SEND_LIT_SEL1_6, BC.SEND_LIT_SEL1_7, //
                     BC.SEND_LIT_SEL1_8, BC.SEND_LIT_SEL1_9, BC.SEND_LIT_SEL1_A, BC.SEND_LIT_SEL1_B, BC.SEND_LIT_SEL1_C, BC.SEND_LIT_SEL1_D, BC.SEND_LIT_SEL1_E, BC.SEND_LIT_SEL1_F: {
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(b & 0xF);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(b & 0xF);
                     setData(currentPC, insert(Dispatch1NodeGen.create(selector)));
                     break;
                 }
                 case BC.SEND_LIT_SEL2_0, BC.SEND_LIT_SEL2_1, BC.SEND_LIT_SEL2_2, BC.SEND_LIT_SEL2_3, BC.SEND_LIT_SEL2_4, BC.SEND_LIT_SEL2_5, BC.SEND_LIT_SEL2_6, BC.SEND_LIT_SEL2_7, //
                     BC.SEND_LIT_SEL2_8, BC.SEND_LIT_SEL2_9, BC.SEND_LIT_SEL2_A, BC.SEND_LIT_SEL2_B, BC.SEND_LIT_SEL2_C, BC.SEND_LIT_SEL2_D, BC.SEND_LIT_SEL2_E, BC.SEND_LIT_SEL2_F: {
-                    final NativeObject selector = (NativeObject) code.getAndResolveLiteral(b & 0xF);
+                    final AbstractSqueakObjectWithClassAndHash selector = (AbstractSqueakObjectWithClassAndHash) code.getAndResolveLiteral(b & 0xF);
                     setData(currentPC, insert(Dispatch2NodeGen.create(selector)));
                     break;
                 }
