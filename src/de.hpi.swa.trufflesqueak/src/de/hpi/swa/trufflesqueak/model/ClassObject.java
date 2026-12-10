@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
+import org.graalvm.collections.EconomicMap;
+import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.Assumption;
@@ -13,6 +15,7 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.utilities.CyclicAssumption;
 
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
@@ -39,6 +42,12 @@ import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @CompilationFinal private CyclicAssumption classHierarchyAndMethodDictStable;
     @CompilationFinal private CyclicAssumption classFormatStable;
+    /**
+     * Per selector: sends whose method lookup for the selector went through this class depend on
+     * it. Adding a method for a selector to this class only invalidates the sends of that selector,
+     * while a new superclass or method dictionary invalidates all of them.
+     */
+    private EconomicMap<NativeObject, Assumption> lookupStableAssumptions;
 
     private final SqueakImageContext image;
     @CompilationFinal private boolean instancesAreClasses;
@@ -565,7 +574,11 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
                      * case, lookups that went through this class are outdated: they found a method
                      * of a superclass or no method at all (doesNotUnderstand:).
                      */
-                    invalidateClassHierarchyAndMethodDictStableAssumption("method added");
+                    invalidateLookupStableAssumption(selector, "method added");
+                    /* Other caches still depend on the class as a whole (e.g., doesNotUnderstand: sends). */
+                    if (classHierarchyAndMethodDictStable != null) {
+                        classHierarchyAndMethodDictStable.invalidate("method added");
+                    }
                 }
                 return;
             }
@@ -633,6 +646,41 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     private void invalidateClassHierarchyAndMethodDictStableAssumption(final String reason) {
         if (classHierarchyAndMethodDictStable != null) {
             classHierarchyAndMethodDictStable.invalidate(reason);
+        }
+        if (lookupStableAssumptions != null) {
+            invalidateAllLookupStableAssumptions(reason);
+        }
+    }
+
+    @TruffleBoundary
+    private void invalidateAllLookupStableAssumptions(final String reason) {
+        for (final Assumption assumption : lookupStableAssumptions.getValues()) {
+            assumption.invalidate(reason);
+        }
+        lookupStableAssumptions.clear();
+    }
+
+    /** See {@link #lookupStableAssumptions}. */
+    @TruffleBoundary
+    public Assumption getLookupStableAssumption(final NativeObject selector) {
+        if (lookupStableAssumptions == null) {
+            lookupStableAssumptions = EconomicMap.create(Equivalence.IDENTITY);
+        }
+        Assumption assumption = lookupStableAssumptions.get(selector);
+        if (assumption == null || !assumption.isValid()) {
+            assumption = Truffle.getRuntime().createAssumption("Method lookup stability");
+            lookupStableAssumptions.put(selector, assumption);
+        }
+        return assumption;
+    }
+
+    @TruffleBoundary
+    private void invalidateLookupStableAssumption(final NativeObject selector, final String reason) {
+        if (lookupStableAssumptions != null) {
+            final Assumption assumption = lookupStableAssumptions.removeKey(selector);
+            if (assumption != null) {
+                assumption.invalidate(reason);
+            }
         }
     }
 

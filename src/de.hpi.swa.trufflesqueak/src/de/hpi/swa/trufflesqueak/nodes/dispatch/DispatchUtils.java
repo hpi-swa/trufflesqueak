@@ -18,11 +18,46 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 
 public final class DispatchUtils {
+    /**
+     * Assumptions for a send of {@code selector} whose lookup started in {@code startClass}. If a
+     * method was found, the send only depends on the lookups of the selector in the classes from
+     * {@code startClass} to the class of the method (see
+     * {@link ClassObject#getLookupStableAssumption}). Sends that ended in doesNotUnderstand: or an
+     * object as method also cache the fallback method, so they depend on all superclasses.
+     */
+    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector) {
+        if (!(lookupResult instanceof final CompiledCodeObject method)) {
+            return createAssumptions(startClass, lookupResult);
+        }
+        assert method.isCompiledMethod();
+        final ClassObject targetClass = method.getMethodClassSlow();
+        final Assumption callTargetStable = method.getCallTargetStable();
+        if (startClass == targetClass) {
+            startClass.ensureBehaviorHash();
+            return new Assumption[]{startClass.getLookupStableAssumption(selector), callTargetStable};
+        }
+        final ArrayList<Assumption> list = new ArrayList<>();
+        list.add(callTargetStable);
+        ClassObject currentClass = startClass;
+        while (currentClass != null) {
+            /* Selectors are flushed in the classes of the class table (primitive 119). */
+            currentClass.ensureBehaviorHash();
+            list.add(currentClass.getLookupStableAssumption(selector));
+            if (currentClass == targetClass) {
+                break;
+            } else {
+                currentClass = currentClass.getSuperclassOrNull();
+            }
+        }
+        return list.toArray(new Assumption[0]);
+    }
+
     static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult) {
         final ClassObject targetClass;
         final Assumption callTargetStable;

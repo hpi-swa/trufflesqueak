@@ -157,7 +157,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         @NeverDefault
         public static final DispatchDirectNaryNode create(final NativeObject selector, final ClassObject lookupClass) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
-            final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult);
+            final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult, selector);
             if (lookupResult instanceof final CompiledCodeObject lookupMethod) {
                 return create(assumptions, lookupMethod);
             } else if (lookupResult == null) {
