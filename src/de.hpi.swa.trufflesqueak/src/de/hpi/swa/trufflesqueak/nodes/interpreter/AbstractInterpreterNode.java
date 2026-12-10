@@ -689,6 +689,19 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         return sp << 24 | pc;
     }
 
+    /**
+     * Compiled code expects every frame to have a context: {@code StartContextRootNode} allocates
+     * one on entry, and {@link FrameAccess#getOrCreateContextWithoutFrame} only creates one lazily
+     * in the interpreter. A frame that reaches OSR before any send has created its context (e.g., a
+     * loop over a large, mostly empty array in {@code Set>>#do:}) would otherwise pass {@code null}
+     * as the sender of all sends in the OSR code.
+     */
+    protected final Object tryOSR(final VirtualFrame frame, final int targetPC, final int targetSP) {
+        CompilerAsserts.neverPartOfCompilation();
+        FrameAccess.getOrCreateContextWithoutFrame(frame);
+        return BytecodeOSRNode.tryOSR(this, encodeOSRTarget(targetPC, targetSP), null, null, frame);
+    }
+
     @Override
     public final Object executeOSR(final VirtualFrame osrFrame, final int targetPCAndSP, final Object interpreterState) {
         return execute(osrFrame, targetPCAndSP & 0xFFFFFF, targetPCAndSP >>> 24);
