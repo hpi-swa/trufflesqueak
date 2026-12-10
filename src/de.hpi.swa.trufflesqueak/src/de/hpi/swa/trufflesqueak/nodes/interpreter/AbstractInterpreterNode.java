@@ -655,11 +655,17 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         return UnsafeUtils.getShort(ACCESS.uncheckedCast(profiles, short[].class), pc);
     }
 
+    /**
+     * Marks the branch {@code stateBit} at {@code pc} as executed, deoptimizing the first time.
+     * {@code profile} is the profile of {@code pc} as read at the start of the bytecode. It is
+     * not written back because it can be stale: an earlier call for the same bytecode (e.g., for
+     * an enclosing branch) may have set another bit since.
+     */
     @EarlyInline
     protected final void enter(final int pc, final short profile, final short stateBit) {
         if ((profile & stateBit) == 0) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            UnsafeUtils.putShort(profiles, pc, (short) (profile | stateBit));
+            setActive(pc, stateBit);
         }
     }
 
