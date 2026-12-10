@@ -7,6 +7,7 @@
 package de.hpi.swa.trufflesqueak.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -25,11 +26,13 @@ import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
 import de.hpi.swa.trufflesqueak.interop.SqueakLanguageView;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.ShadowBlockParams;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.DecoderSistaV1;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.DecoderV3PlusClosures;
+import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
@@ -286,5 +289,19 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
         } finally {
             TimeZone.setDefault(original);
         }
+    }
+
+    @Test
+    public void testFlushedMethodCacheEntriesReleaseTheirClass() {
+        final NativeObject selector = NativeObject.newNativeBytes(image.getByteSymbolClass(), MiscUtils.stringToBytes("someSelector"));
+        final MethodCacheEntry entry = image.findMethodCacheEntry(image.nilClass, selector);
+        assertSame(image.nilClass, entry.getClassObject());
+        assertSame(selector, entry.getSelector());
+        image.flushMethodCache();
+        assertNull(entry.getClassObject());
+        assertNull(entry.getSelector());
+        assertNull(entry.getResult());
+        /* The slot can be found and reused again afterwards. */
+        assertSame(image.nilClass, image.findMethodCacheEntry(image.nilClass, selector).getClassObject());
     }
 }

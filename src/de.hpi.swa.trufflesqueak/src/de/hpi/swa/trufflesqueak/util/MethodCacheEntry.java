@@ -49,6 +49,7 @@ public final class MethodCacheEntry {
     }
 
     public void freeAndRelease() {
+        classObject = null; /* Release the class, which may have been removed from the image. */
         selector = null; /* Mark it free. */
         result = null; /* Release the method. */
         fallbackMethod = null;
