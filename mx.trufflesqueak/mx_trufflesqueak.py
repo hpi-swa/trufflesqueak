@@ -42,6 +42,8 @@ def libsmalltalkvm_build_args():
     is_oracle_graalvm = "-community" not in os.getenv("JAVA_HOME")
     if is_oracle_graalvm:
         build_args.append("--gc=G1")
+        # Return unused memory when the image is idle
+        build_args.append("-R:G1PeriodicGCInterval=60000")
     return build_args
 
 
