@@ -2339,6 +2339,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 return LargeIntegers.multiplyLarge(getContext(), lhs, rhs);
             }
         }
+        enter(pc, profile, BRANCH4);
         return result;
     }
 
