@@ -67,20 +67,30 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     private static final String[] READONLY_CLASSES = {"ClassBinding", "ReadOnlyVariableBinding"};
     public static final BytecodeDSLAccess ACCESS = BytecodeDSLAccessProvider.getBytecodeDSLAccess(true);
 
-    protected static final byte BRANCH1 = 0b1;
-    protected static final byte BRANCH2 = 0b10;
-    protected static final byte BRANCH3 = 0b100;
-    protected static final byte BRANCH4 = 0b1000;
-    protected static final byte BRANCH5 = 0b10000;
-    protected static final byte BRANCH6 = 0b100000;
-    protected static final byte BRANCH7 = 0b1000000;
+    /*
+     * Profile bits, one short per pc (see enter()). The low byte belongs to the bytecode at a pc.
+     * The high byte belongs to the helpers that every send site uses (handleReturnException() and
+     * followForwarded()), so that they do not share bits with the fast paths of special-selector
+     * bytecodes, which fall back to a send at the same pc.
+     */
+    protected static final short BRANCH1 = 1 << 0;
+    protected static final short BRANCH2 = 1 << 1;
+    protected static final short BRANCH3 = 1 << 2;
+    protected static final short BRANCH4 = 1 << 3;
+    protected static final short BRANCH5 = 1 << 4;
+    private static final short RETURN_CAUGHT = 1 << 8;
+    private static final short RETURN_TARGET_IS_FRAME = 1 << 9;
+    private static final short RETURN_TARGET_IS_NOT_FRAME = 1 << 10;
+    private static final short RETURN_NON_LOCAL = 1 << 11;
+    private static final short FOLLOW_OBJECT = 1 << 12;
+    private static final short FOLLOW_OTHER = 1 << 13;
 
     protected final CompiledCodeObject code;
     protected final boolean isBlock;
     private final boolean modifiesContext;
 
     @CompilationFinal(dimensions = 1) private final Object[] data;
-    @CompilationFinal(dimensions = 1) private final byte[] profiles;
+    @CompilationFinal(dimensions = 1) private final short[] profiles;
     @CompilationFinal private Object osrMetadata;
 
     @SuppressWarnings("this-escape")
@@ -90,7 +100,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         final int startPC = code.getStartPCZeroBased();
         final int endPC = code.getMaxPCZeroBased();
         data = new Object[endPC];
-        profiles = new byte[endPC];
+        profiles = new short[endPC];
         final boolean hasPotentialContextIVStore = processBytecode(image, startPC, endPC);
         modifiesContext = couldMutateContextVariables(hasPotentialContextIVStore);
     }
@@ -105,7 +115,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         final int startPC = code.getStartPCZeroBased();
         final int endPC = code.getMaxPCZeroBased();
         data = new Object[endPC];
-        profiles = new byte[endPC];
+        profiles = new short[endPC];
         processBytecode(code.getSqueakClass().getImage(), startPC, endPC);
         osrMetadata = null;
     }
@@ -255,15 +265,15 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     }
 
     protected final Object handleReturnException(final VirtualFrame frame, final int currentPC, final AbstractStandardSendReturn returnException) {
-        final byte profile = getProfile(currentPC);
-        enter(currentPC, profile, BRANCH1);
+        final short profile = getProfile(currentPC);
+        enter(currentPC, profile, RETURN_CAUGHT);
         if (returnException.targetIsFrame(frame)) {
-            enter(currentPC, profile, BRANCH2);
+            enter(currentPC, profile, RETURN_TARGET_IS_FRAME);
             return returnException.getReturnValue();
         } else {
-            enter(currentPC, profile, BRANCH3);
+            enter(currentPC, profile, RETURN_TARGET_IS_NOT_FRAME);
             if (returnException instanceof NonLocalReturn) {
-                enter(currentPC, profile, BRANCH4);
+                enter(currentPC, profile, RETURN_NON_LOCAL);
                 FrameAccess.terminateFrame(frame);
             }
             throw returnException;
@@ -375,7 +385,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
 
     @EarlyInline
     protected final Object handleNormalReturn(final VirtualFrame frame, final int currentPC, final int pc, final int sp, final Object result) {
-        final byte profile = getProfile(currentPC);
+        final short profile = getProfile(currentPC);
         if (FrameAccess.hasModifiedSender(frame)) {
             enter(currentPC, profile, BRANCH1);
             final Object sender = FrameAccess.getSender(frame);
@@ -473,12 +483,12 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
      * Handling of forwarding pointers
      */
     private Object followForwarded(final int currentPC, final Object value) {
-        final byte profile = getProfile(currentPC);
+        final short profile = getProfile(currentPC);
         if (value instanceof final AbstractSqueakObjectWithClassAndHash object) {
-            enter(currentPC, profile, BRANCH6);
+            enter(currentPC, profile, FOLLOW_OBJECT);
             return object.resolveForwardingPointer();
         } else {
-            enter(currentPC, profile, BRANCH7);
+            enter(currentPC, profile, FOLLOW_OTHER);
             return value;
         }
     }
@@ -641,25 +651,25 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
      */
 
     @EarlyInline
-    protected final byte getProfile(final int pc) {
-        return UnsafeUtils.getByte(ACCESS.uncheckedCast(profiles, byte[].class), pc);
+    protected final short getProfile(final int pc) {
+        return UnsafeUtils.getShort(ACCESS.uncheckedCast(profiles, short[].class), pc);
     }
 
     @EarlyInline
-    protected final void enter(final int pc, final byte profile, final byte stateBit) {
+    protected final void enter(final int pc, final short profile, final short stateBit) {
         if ((profile & stateBit) == 0) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            UnsafeUtils.putByte(profiles, pc, (byte) (profile | stateBit));
+            UnsafeUtils.putShort(profiles, pc, (short) (profile | stateBit));
         }
     }
 
     @EarlyInline
-    protected final void setActive(final int pc, final byte stateBit) {
-        UnsafeUtils.putByte(profiles, pc, (byte) (getProfile(pc) | stateBit));
+    protected final void setActive(final int pc, final short stateBit) {
+        UnsafeUtils.putShort(profiles, pc, (short) (getProfile(pc) | stateBit));
     }
 
     @EarlyInline
-    protected final boolean isActive(final int pc, final byte stateBit) {
+    protected final boolean isActive(final int pc, final short stateBit) {
         return (getProfile(pc) & stateBit) != 0;
     }
 
