@@ -38,6 +38,7 @@ import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.io.BufferedFileChannel;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -193,11 +194,23 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSQFileFlush")
     protected abstract static class PrimSQFileFlushNode extends AbstractFileHandlePrimitiveNode implements Primitive1WithFallback {
-        /* Channels are not buffered, so there is nothing to flush. */
-        @SuppressWarnings("unused")
+        /* Only the channels of regular files are buffered, there is nothing to flush otherwise. */
         @Specialization(guards = "isFileHandle(handle) || isStdioHandle(handle)")
-        protected static final long doFlush(final Object receiver, final PointersObject handle) {
+        protected static final long doFlush(@SuppressWarnings("unused") final Object receiver, final PointersObject handle) {
+            if (handle.getHiddenObject() instanceof final BufferedFileChannel channel) {
+                return flush(channel);
+            }
             return 0L;
+        }
+
+        @TruffleBoundary
+        private static long flush(final BufferedFileChannel channel) {
+            try {
+                channel.flush();
+                return 0L;
+            } catch (final IOException e) {
+                return -1L; // like fflush()
+            }
         }
     }
 
@@ -1098,11 +1111,16 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
 
     protected abstract static class AbstractFileHandlePrimitiveNode extends AbstractPrimitiveNode {
         protected static final boolean isLockableHandle(final PointersObject handle) {
-            return handle.getHiddenObject() instanceof FileChannel;
+            return unwrap(handle.getHiddenObject()) instanceof FileChannel;
         }
 
         protected static final FileChannel getFileChannel(final PointersObject handle) {
-            return (FileChannel) handle.getHiddenObject();
+            return (FileChannel) unwrap(handle.getHiddenObject());
+        }
+
+        /* Files that can be sought are wrapped in a BufferedFileChannel. */
+        private static Object unwrap(final Object hiddenObject) {
+            return hiddenObject instanceof final BufferedFileChannel channel ? channel.getChannel() : hiddenObject;
         }
 
         protected static final boolean isStdioHandle(final PointersObject handle) {
