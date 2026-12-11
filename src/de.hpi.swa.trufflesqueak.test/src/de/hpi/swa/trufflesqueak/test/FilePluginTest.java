@@ -164,6 +164,10 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         assertTrueWithStream("| id | id := f primOpen: " + path("truncate.txt") + " writable: true. [f primSetPosition: id to: 2. f primTruncate: id to: 8. " +
                         "(f primSize: id) = 8 and: [(f primGetPosition: id) = 2]] ensure: [f primClose: id]");
         assertArrayEquals(new byte[]{'a', 'b', 'c', 'd', 0, 0, 0, 0}, Files.readAllBytes(file));
+        /* The position does not change if the file cannot be extended. */
+        assertTrueWithStream("| id | id := f primOpen: " + path("truncate.txt") + " writable: false. [f primSetPosition: id to: 2. " +
+                        "([f primTruncate: id to: 100. false] on: Error do: [:e | true]) and: [(f primGetPosition: id) = 2]] ensure: [f primClose: id]");
+        assertEquals(8, Files.size(file));
     }
 
     @Test

@@ -760,9 +760,12 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
                 if (to > channel.size()) {
                     /* Channels cannot be extended by truncating, write the new last byte instead. */
                     final long position = channel.position();
-                    channel.position(to - 1);
-                    channel.write(ByteBuffer.allocate(1));
-                    channel.position(position);
+                    try {
+                        channel.position(to - 1);
+                        channel.write(ByteBuffer.allocate(1));
+                    } finally {
+                        channel.position(position); // also if the file cannot be extended
+                    }
                 } else {
                     channel.truncate(to);
                 }
