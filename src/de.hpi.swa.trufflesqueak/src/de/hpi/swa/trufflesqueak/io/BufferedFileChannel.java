@@ -32,10 +32,25 @@ public final class BufferedFileChannel implements SeekableByteChannel {
     private int bufferLength;
     private long bufferPosition;
 
-    public BufferedFileChannel(final SeekableByteChannel channel, final boolean isWritable) throws IOException {
+    private BufferedFileChannel(final SeekableByteChannel channel, final boolean isWritable, final long position) {
         this.channel = channel;
         this.isWritable = isWritable;
-        position = channelPosition = channel.position();
+        this.position = channelPosition = position;
+    }
+
+    /**
+     * Answers a buffered channel for the given channel. Answers the given channel itself if it has
+     * no position, which is the case for named pipes and other files that cannot be sought. Such
+     * files must not be buffered either, because a reader on the other end waits for the data.
+     */
+    public static SeekableByteChannel wrap(final SeekableByteChannel channel, final boolean isWritable) {
+        final long position;
+        try {
+            position = channel.position();
+        } catch (final IOException e) {
+            return channel;
+        }
+        return new BufferedFileChannel(channel, isWritable, position);
     }
 
     /** Answers the underlying channel. Its position and size may be out of date. */

@@ -159,10 +159,20 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
     @TruffleBoundary(transferToInterpreterOnException = false)
     private static SeekableByteChannel createChannelOrPrimFail(final SqueakImageContext image, final TruffleFile truffleFile, final boolean writableFlag) {
         try {
-            final SeekableByteChannel channel = new BufferedFileChannel(truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT), writableFlag);
-            /* Buffered bytes are written to the file when the channel is closed. */
-            image.env.registerOnDispose(channel);
-            return channel;
+            final SeekableByteChannel fileChannel = truffleFile.newByteChannel(writableFlag ? OPTIONS_WRITEABLE : OPTIONS_DEFAULT);
+            try {
+                final SeekableByteChannel channel = BufferedFileChannel.wrap(fileChannel, writableFlag);
+                /* Buffered bytes are written to the file when the channel is closed. */
+                image.env.registerOnDispose(channel);
+                return channel;
+            } catch (final Throwable t) {
+                try {
+                    fileChannel.close();
+                } catch (final IOException e) {
+                    t.addSuppressed(e);
+                }
+                throw t;
+            }
         } catch (final NoSuchFileException e) {
             throw PrimitiveFailed.GENERIC_ERROR; // the file or its directory does not exist
         } catch (IOException | UnsupportedOperationException | SecurityException e) {

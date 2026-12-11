@@ -1111,11 +1111,16 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
 
     protected abstract static class AbstractFileHandlePrimitiveNode extends AbstractPrimitiveNode {
         protected static final boolean isLockableHandle(final PointersObject handle) {
-            return handle.getHiddenObject() instanceof final BufferedFileChannel channel && channel.getChannel() instanceof FileChannel;
+            return unwrap(handle.getHiddenObject()) instanceof FileChannel;
         }
 
         protected static final FileChannel getFileChannel(final PointersObject handle) {
-            return (FileChannel) ((BufferedFileChannel) handle.getHiddenObject()).getChannel();
+            return (FileChannel) unwrap(handle.getHiddenObject());
+        }
+
+        /* Files that can be sought are wrapped in a BufferedFileChannel. */
+        private static Object unwrap(final Object hiddenObject) {
+            return hiddenObject instanceof final BufferedFileChannel channel ? channel.getChannel() : hiddenObject;
         }
 
         protected static final boolean isStdioHandle(final PointersObject handle) {
