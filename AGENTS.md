@@ -65,10 +65,10 @@ trufflesqueak --headless --quiet -- --evaluate "<smalltalk code>"
 trufflesqueak --headless --quiet -- --evaluate "AWFYHarness run: #('Towers' 10 1500)"
 
 # Run TruffleSqueak tests
-trufflesqueak --vm.ea --download-image trufflesqueak-test -- src/image-tests/runSqueakTests.st
+trufflesqueak --vm.ea --download-image trufflesqueak-test -- src/smalltalk/scripts/runSqueakTests.st
 
 # Run Cuis tests
-trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCuisTests.st
+trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/smalltalk/scripts/runCuisTests.st
 ```
 
 ## Codebase Map
@@ -82,7 +82,7 @@ trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCu
 - `src/de.hpi.swa.trufflesqueak/src/de/hpi/swa/trufflesqueak/nodes`: interpreter, primitives, plugins, dispatch, and process nodes.
 - `src/de.hpi.swa.trufflesqueak.ffi.native`: native FFI support built via CMake.
 - `src/de.hpi.swa.trufflesqueak.test`: JUnit tests.
-- `src/image-tests`: scripts executed inside test images.
+- `src/smalltalk/scripts`: Scripts to run Smalltalk tests.
 
 ## Hints
 

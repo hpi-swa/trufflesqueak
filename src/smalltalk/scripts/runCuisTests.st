@@ -4,7 +4,7 @@ StdIOWriteStream stdout nextPutAll: 'Setting author information for testing ...'
 Utilities classPool at: #AuthorName put: 'TruffleSqueak'.
 Utilities classPool at: #AuthorInitials put: 'TS'.
 
-fileEntry := DirectoryEntry currentDirectory / 'src' / 'image-tests' // 'extendCompiledMethodWithTestsCuis.st'.
+fileEntry := DirectoryEntry currentDirectory / 'src' / 'smalltalk' / 'scripts' // 'extendCompiledMethodWithTestsCuis.st'.
 fileEntry exists ifFalse: [
     StdIOWriteStream stdout cr; cr; nextPutAll: 'CompiledMethod extensions and tests not found at "', fileEntry asString, '". EXITING'; cr; cr; flush.
     Smalltalk quitPrimitive: 1].
