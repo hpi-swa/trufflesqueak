@@ -160,6 +160,32 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
+     * Installing a method flushes its selector. Only the cached classes whose lookup result
+     * changes are affected, not every send site of the selector.
+     */
+    @Test
+    public void testSelectorFlushIsSelective() {
+        patchMethod("Object", "tsSelective", "tsSelective ^ 1");
+        defineSender("tsSendSelective", "tsSelective");
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendSelective: x]) = #(1 1 1)"));
+        final Dispatch0Node node = findSendNode("tsSendSelective", "tsSelective");
+        assertEquals(3, node.getNumCachedClasses());
+        /* A method in a class that is not on the lookup path of any cached class. */
+        patchMethod("Association", "tsSelective", "tsSelective ^ 2");
+        assertEquals(0, node.getNumOutdatedClasses());
+        /* Symbol inherits from String, SmallInteger does not. */
+        patchMethod("String", "tsSelective", "tsSelective ^ 3");
+        assertEquals(2, node.getNumOutdatedClasses());
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendSelective: x]) = #(3 3 1)"));
+        assertEquals(0, node.getNumOutdatedClasses());
+        assertEquals(3, node.getNumCachedClasses());
+        evaluate("String removeSelectorSilently: #tsSelective");
+        assertEquals(2, node.getNumOutdatedClasses());
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendSelective: x]) = #(1 1 1)"));
+        assertFalse(node.isMegamorphicLookup());
+    }
+
+    /**
      * A cached {@code doesNotUnderstand:} method is called directly, so the cache must notice when
      * its call target is replaced without the selector being flushed (here: a changed bytecode).
      */

@@ -70,7 +70,7 @@ abstract class AbstractDispatchDirectNode extends AbstractNode {
         for (final ClassEntry entry : classEntries) {
             if (entry.guard.check(receiver)) {
                 /* Classes are disjoint: if the entry is no longer valid, no other entry matches. */
-                return Assumption.isValidAssumption(entry.assumptions);
+                return entry.assumption.isValid();
             }
         }
         return false;
@@ -129,14 +129,15 @@ abstract class AbstractDispatchDirectNode extends AbstractNode {
 
         final LookupClassGuard guard;
         final ClassObject classObject;
-        @CompilationFinal(dimensions = 1) final Assumption[] assumptions;
+        /** The assumption that the lookup in the class still has the same result. */
+        final Assumption assumption;
         /** The node of the target that the class resolves to (only read in the interpreter). */
         AbstractDispatchDirectNode node;
 
-        ClassEntry(final LookupClassGuard guard, final ClassObject classObject, final Assumption[] assumptions, final AbstractDispatchDirectNode node) {
+        ClassEntry(final LookupClassGuard guard, final ClassObject classObject, final Assumption assumption, final AbstractDispatchDirectNode node) {
             this.guard = guard;
             this.classObject = classObject;
-            this.assumptions = assumptions;
+            this.assumption = assumption;
             this.node = node;
         }
     }

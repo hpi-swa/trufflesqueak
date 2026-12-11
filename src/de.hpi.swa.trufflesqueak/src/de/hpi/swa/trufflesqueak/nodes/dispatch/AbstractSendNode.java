@@ -85,7 +85,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         for (int i = 0; i < entries.length; i++) {
             final ClassEntry entry = entries[i];
             if (entry.classObject == receiverClass) {
-                return Assumption.isValidAssumption(entry.assumptions) ? entry.node : null;
+                return entry.assumption.isValid() ? entry.node : null;
             }
         }
         if (megamorphicLookup) {
@@ -143,7 +143,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             for (final AbstractDispatchDirectNode node : directNodes) {
                 for (final ClassEntry entry : node.getClassEntries()) {
                     if (entry.classObject == receiverClass) {
-                        if (Assumption.isValidAssumption(entry.assumptions)) {
+                        if (entry.assumption.isValid()) {
                             return node; // added in the meantime
                         }
                         outdatedEntry = entry;
@@ -188,9 +188,9 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 node = appendDirectNode(target);
             }
             if (outdatedEntry != null) {
-                replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector, target), node));
+                replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
             } else if (canAddClass) {
-                node.addClassEntry(new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector, target), node));
+                node.addClassEntry(new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
             } else {
                 enterMegamorphicLookup();
                 if (!target.isMethod()) {
@@ -253,7 +253,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             }
         }
         if (outdatedEntry != null) {
-            replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector, target), node));
+            replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
         }
         return node;
     }
@@ -321,6 +321,19 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     /** Returns the number of targets in the cache. */
     public final int getNumCachedTargets() {
         return directNodes.length;
+    }
+
+    /** Returns the number of cached receiver classes whose lookup is no longer valid. */
+    public final int getNumOutdatedClasses() {
+        int count = 0;
+        for (final AbstractDispatchDirectNode node : directNodes) {
+            for (final ClassEntry entry : node.getClassEntries()) {
+                if (!entry.assumption.isValid()) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     public final boolean isMegamorphicLookup() {

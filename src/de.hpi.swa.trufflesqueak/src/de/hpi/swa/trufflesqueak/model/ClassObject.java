@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
+import java.util.ArrayList;
+
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.Assumption;
@@ -51,6 +53,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @CompilationFinal private ObjectLayout layout;
     /* Shared by all send sites that cache this class, created lazily. */
     private LookupClassGuard lookupClassGuard;
+    /* Lookup assumptions whose lookup went through this class (see SqueakImageContext#getLookupAssumption). */
+    private ArrayList<Assumption> dependentLookupAssumptions;
 
     public ClassObject(final SqueakImageContext image) {
         super();
@@ -610,6 +614,26 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         if (classHierarchyAndMethodDictStable != null) {
             classHierarchyAndMethodDictStable.invalidate(reason);
         }
+        if (dependentLookupAssumptions != null) {
+            for (final Assumption assumption : dependentLookupAssumptions) {
+                assumption.invalidate(reason);
+            }
+            dependentLookupAssumptions = null;
+        }
+    }
+
+    /**
+     * Registers an assumption that must be invalidated when the superclass or the method
+     * dictionary of this class changes.
+     */
+    public void addDependentLookupAssumption(final Assumption assumption) {
+        if (dependentLookupAssumptions == null) {
+            dependentLookupAssumptions = new ArrayList<>();
+        } else if (dependentLookupAssumptions.size() >= 64 && Integer.bitCount(dependentLookupAssumptions.size()) == 1) {
+            /* Drop assumptions that were invalidated through other objects (amortized). */
+            dependentLookupAssumptions.removeIf(a -> !a.isValid());
+        }
+        dependentLookupAssumptions.add(assumption);
     }
 
     private CyclicAssumption classFormatStable() {

@@ -25,46 +25,37 @@ import de.hpi.swa.trufflesqueak.util.LogUtils;
 
 public final class DispatchUtils {
     /**
-     * Creates the assumptions for the result of looking up {@code selector} in {@code startClass}:
-     * the selector was not flushed (which the image does after changing a method dictionary), and
-     * the classes that the lookup went through still have the same superclass and method
-     * dictionary.
-     *
-     * The call target of the method that the lookup resolved to must be stable as well. For
-     * lookup failures and objects as methods, this is the fallback method that is called instead.
+     * Returns the assumption for the result of looking up {@code selector} in {@code startClass}
+     * and calling {@code target} for it (see {@link SqueakImageContext#getLookupAssumption}).
+     */
+    static Assumption createLookupAssumption(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
+        return startClass.getImage().getLookupAssumption(startClass, selector, lookupResult, lookupResult instanceof CompiledCodeObject ? null : target.method());
+    }
+
+    /**
+     * Creates the assumptions for the result of a lookup in {@code startClass} that resolved to
+     * {@code target}.
      *
      * @param selector the selector, or {@code null} if unknown
      */
     static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
-        final SqueakImageContext image = startClass.getImage();
-        final ArrayList<Assumption> list = new ArrayList<>();
         if (selector != null) {
-            list.add(image.getSelectorLookupStable(selector));
-        } else {
-            list.add(image.getAnySelectorLookupStable());
+            return new Assumption[]{createLookupAssumption(startClass, lookupResult, selector, target)};
         }
-        final ClassObject targetClass;
-        if (lookupResult instanceof final CompiledCodeObject method) {
-            assert method.isCompiledMethod();
-            targetClass = method.getMethodClassSlow();
-        } else {
-            /* DNU or OAM: depends on all superclasses and on the lookups of the fallbacks. */
-            targetClass = null;
-            list.add(image.getSelectorLookupStable(image.doesNotUnderstand));
-            list.add(image.getSelectorLookupStable(image.cannotInterpretSelector));
-            if (lookupResult != null) {
-                list.add(image.getSelectorLookupStable(image.runWithInSelector));
-            }
-        }
+        /*
+         * Without a selector, the lookup cannot be checked again when a selector is flushed:
+         * depend on any flush, on the classes that the lookup went through, and on the method.
+         */
+        final ArrayList<Assumption> list = new ArrayList<>();
+        list.add(startClass.getImage().getAnySelectorLookupStable());
         if (target.method() != null) {
             list.add(target.method().getCallTargetStable());
         }
-        // TODO: the receiverClass can be an outdated version of methodClass. In this case, the
-        // assumptions of the entire class hierarchy are returned. Maybe this can/should be avoided.
+        final ClassObject definingClass = lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null;
         ClassObject currentClass = startClass;
         while (currentClass != null) {
             list.add(currentClass.getClassHierarchyAndMethodDictStable());
-            if (currentClass == targetClass) {
+            if (currentClass == definingClass) {
                 break;
             } else {
                 currentClass = currentClass.getSuperclassOrNull();
