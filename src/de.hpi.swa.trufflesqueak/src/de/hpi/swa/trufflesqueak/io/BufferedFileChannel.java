@@ -160,6 +160,7 @@ public final class BufferedFileChannel implements SeekableByteChannel {
             try {
                 flush();
             } finally {
+                buffer = null; // closed channels can stay reachable from their handles
                 channel.close();
             }
         }
