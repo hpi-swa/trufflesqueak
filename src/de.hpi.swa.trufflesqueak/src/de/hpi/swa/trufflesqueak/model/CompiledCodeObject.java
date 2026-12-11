@@ -292,12 +292,24 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (data != null && data.callTarget != null) {
             return data.callTarget;
         } else {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            assert !(hasPrimitive() && PrimitiveNodeFactory.isNonFailing(this)) : "Should not create rood node for non failing primitives";
-            final RootCallTarget callTarget = new StartContextRootNode(SqueakImageContext.getSlow(), this).getCallTarget();
-            getExecutionData().callTarget = callTarget;
-            return callTarget;
+            /*
+             * Only invalidate code that folded this code object. Indirect sends and megamorphic
+             * block calls see many methods and blocks, and the first call of each must not
+             * invalidate them (see ClassObject#getLayout()).
+             */
+            if (CompilerDirectives.isPartialEvaluationConstant(this)) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+            }
+            return initializeCallTarget();
         }
+    }
+
+    @TruffleBoundary
+    private RootCallTarget initializeCallTarget() {
+        assert !(hasPrimitive() && PrimitiveNodeFactory.isNonFailing(this)) : "Should not create rood node for non failing primitives";
+        final RootCallTarget callTarget = new StartContextRootNode(SqueakImageContext.getSlow(), this).getCallTarget();
+        getExecutionData().callTarget = callTarget;
+        return callTarget;
     }
 
     private void invalidateCallTarget() {
@@ -566,11 +578,19 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (data != null && data.primitiveNodeOrNull != UNINITIALIZED_PRIMITIVE_NODE) {
             return data.primitiveNodeOrNull;
         } else {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            final DispatchPrimitiveNode primitiveNodeOrNull = newPrimitiveNodeOrNull();
-            getExecutionData().primitiveNodeOrNull = primitiveNodeOrNull;
-            return primitiveNodeOrNull;
+            /* Only invalidate code that folded this code object (see getCallTarget()). */
+            if (CompilerDirectives.isPartialEvaluationConstant(this)) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+            }
+            return initializePrimitiveNode();
         }
+    }
+
+    @TruffleBoundary
+    private DispatchPrimitiveNode initializePrimitiveNode() {
+        final DispatchPrimitiveNode primitiveNodeOrNull = newPrimitiveNodeOrNull();
+        getExecutionData().primitiveNodeOrNull = primitiveNodeOrNull;
+        return primitiveNodeOrNull;
     }
 
     private DispatchPrimitiveNode newPrimitiveNodeOrNull() {
