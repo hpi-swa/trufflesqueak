@@ -383,6 +383,7 @@ public final class SqueakImageContext {
     public boolean patch(final SqueakLanguage.Env newEnv) {
         CompilerDirectives.transferToInterpreterAndInvalidate();
         env = newEnv;
+        stdinAtEnd = false; // the new environment has its own input stream
         return true;
     }
 
