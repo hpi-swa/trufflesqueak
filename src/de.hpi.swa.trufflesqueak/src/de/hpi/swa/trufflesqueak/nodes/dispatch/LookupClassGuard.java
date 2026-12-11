@@ -71,9 +71,17 @@ public abstract class LookupClassGuard {
      * {@link de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode}, this does not profile
      * the type of the receiver and thus never deoptimizes. The checks are in the same order as in
      * {@link #create(Object)}.
+     *
+     * <p>
+     * The receiver must not be a forwarded object, as for the class guards (see
+     * {@link AbstractSqueakObjectWithClassAndHash#hasSqueakClass(ClassObject)}): the interpreter
+     * follows forwarding pointers whenever it pushes a value that may be forwarded, so a receiver
+     * of a send never is. {@link #create(Object)} is more lenient only because it runs on the slow
+     * path.
      */
     public static ClassObject lookupClass(final Node node, final Object receiver) {
         if (receiver instanceof final AbstractSqueakObjectWithClassAndHash o) {
+            assert o.assertNotForwarded();
             return o.getSqueakClass();
         }
         final SqueakImageContext image = SqueakImageContext.get(node);
