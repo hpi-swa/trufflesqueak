@@ -68,6 +68,9 @@ public final class BufferedFileChannel implements SeekableByteChannel {
             throw new NonWritableChannelException();
         }
         final int length = src.remaining();
+        if (length == 0) {
+            return 0;
+        }
         if (bufferLength > 0 && (position != bufferPosition + bufferLength || length > BUFFER_SIZE - bufferLength)) {
             flush();
         }
@@ -75,7 +78,9 @@ public final class BufferedFileChannel implements SeekableByteChannel {
             try {
                 seekChannel(position);
                 while (src.hasRemaining()) {
-                    channelPosition += channel.write(src);
+                    final int written = channel.write(src);
+                    channelPosition += written;
+                    position += written; // stays correct if a later write fails
                 }
             } catch (final IOException e) {
                 channelPosition = -1;
@@ -90,8 +95,8 @@ public final class BufferedFileChannel implements SeekableByteChannel {
             }
             src.get(buffer, bufferLength, length);
             bufferLength += length;
+            position += length;
         }
-        position += length;
         return length;
     }
 
@@ -123,6 +128,9 @@ public final class BufferedFileChannel implements SeekableByteChannel {
         ensureOpen();
         if (!isWritable) {
             throw new NonWritableChannelException();
+        }
+        if (size < 0) {
+            throw new IllegalArgumentException();
         }
         flush();
         channelPosition = -1;

@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.test;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 
@@ -265,6 +266,8 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         assertArrayEquals(expectedBytes.array(), actualBytes.array());
                     }
                     case 10 -> {
+                        assertEquals(0, actual.write(ByteBuffer.allocate(0)));
+                        assertThrows(IllegalArgumentException.class, () -> actual.truncate(-1));
                         final long size = random.nextInt((int) expected.size() + 1);
                         expected.truncate(size);
                         actual.truncate(size);
