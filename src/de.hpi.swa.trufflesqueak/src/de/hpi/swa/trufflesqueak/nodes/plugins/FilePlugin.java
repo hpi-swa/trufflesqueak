@@ -14,6 +14,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystems;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
@@ -216,14 +217,10 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "fullPath.isByteType()")
         protected static final Object doCreate(final Object receiver, final NativeObject fullPath,
                         @Bind final SqueakImageContext image) {
-            final TruffleFile file = asPublicTruffleFile(image, fullPath);
-            if (file.exists()) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
             try {
-                file.createDirectory();
-            } catch (final NoSuchFileException e) {
-                throw PrimitiveFailed.andTransferToInterpreter(); // the parent directory does not exist
+                asPublicTruffleFile(image, fullPath).createDirectory();
+            } catch (FileAlreadyExistsException | NoSuchFileException e) {
+                throw PrimitiveFailed.andTransferToInterpreter(); // the file exists or its parent does not
             } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to create directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();

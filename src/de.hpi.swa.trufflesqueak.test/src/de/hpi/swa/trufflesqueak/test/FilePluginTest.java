@@ -135,6 +135,15 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
             assertTrueWithStream("[FileDirectory default primCreateDirectory: 'missing/directory'. false] on: Error do: [:e | true]");
             assertTrue(Files.isDirectory(directory.resolve("relative")));
             assertTrue(Files.isRegularFile(directory.resolve("relative.txt")));
+            assertTrueWithStream("[FileDirectory default primCreateDirectory: 'relative'. false] on: Error do: [:e | true]");
+            assertTrueWithStream("[FileDirectory default primCreateDirectory: 'relative.txt'. false] on: Error do: [:e | true]");
+            assertTrueWithStream("(FileDirectory default primLookupEntryIn: '.' name: 'relative.txt') first = 'relative.txt'");
+            assertTrueWithStream("(FileDirectory default primLookupEntryIn: '.' name: 'relative') fourth");
+            assertTrueWithStream("(FileDirectory default primLookupEntryIn: '.' name: 'missing.txt') isNil");
+            assertTrueWithStream("((1 to: 2) collect: [:i | (FileDirectory default primLookupEntryIn: '.' index: i) first]) asSet = #('relative' 'relative.txt') asSet");
+            assertTrueWithStream("[FileDirectory default primDeleteDirectory: 'relative.txt'. false] on: Error do: [:e | true]");
+            assertTrueWithStream("FileDirectory default primDeleteDirectory: 'relative'. true");
+            assertFalse(Files.exists(directory.resolve("relative")));
             assertTrueWithStream("(FileDirectory default primDeleteFileNamed: 'relative.txt') notNil");
             assertTrueWithStream("(FileDirectory default primDeleteFileNamed: 'missing.txt') isNil");
             assertFalse(Files.exists(directory.resolve("relative.txt")));
