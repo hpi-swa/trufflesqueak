@@ -79,8 +79,16 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject)
         return kind == other.kind && method == other.method && targetObject == other.targetObject;
     }
 
-    /** Assumptions for calling this target, independent of how it was looked up. */
+    static DispatchTarget forMethod(final CompiledCodeObject method) {
+        return new DispatchTarget(Kind.METHOD, method, null);
+    }
+
+    /**
+     * Assumptions for calling this target, independent of how it was looked up. Fallback methods
+     * ({@code doesNotUnderstand:}, {@code cannotInterpret:}, {@code run:with:in:}) are called
+     * directly as well, so their call targets must be stable, too.
+     */
     Assumption[] createTargetAssumptions() {
-        return isMethod() ? new Assumption[]{method.getCallTargetStable()} : NO_ASSUMPTIONS;
+        return method != null ? new Assumption[]{method.getCallTargetStable()} : NO_ASSUMPTIONS;
     }
 }

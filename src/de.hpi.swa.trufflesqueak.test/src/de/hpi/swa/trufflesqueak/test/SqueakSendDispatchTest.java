@@ -159,6 +159,27 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         assertFalse(node.isMegamorphicLookup());
     }
 
+    /**
+     * A cached {@code doesNotUnderstand:} method is called directly, so the cache must notice when
+     * its call target is replaced without the selector being flushed (here: a changed bytecode).
+     */
+    @Test
+    public void testFallbackMethodChange() {
+        evaluate("Object subclass: #TsFallbackProbe instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' category: 'TruffleSqueak-Tests'");
+        patchMethod("TsFallbackProbe", "doesNotUnderstand:", "doesNotUnderstand: aMessage aMessage == nil ifTrue: [^ 3 squared]. ^ 3 negated");
+        defineSender("tsSendToFallback", "tsNotUnderstood");
+        assertTrue((boolean) evaluate("(Object new tsSendToFallback: TsFallbackProbe new) = -3"));
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| m sendNegated sendSquared positions |",
+                        "m := TsFallbackProbe >> #doesNotUnderstand:.",
+                        "sendNegated := 16r80 + (m literals indexOf: #negated) - 1.",
+                        "sendSquared := 16r80 + (m literals indexOf: #squared) - 1.",
+                        "positions := (m initialPC to: m size) select: [:i | (m at: i) = sendNegated].",
+                        "m at: positions first put: sendSquared.",
+                        "positions size = 1")));
+        assertTrue((boolean) evaluate("(Object new tsSendToFallback: TsFallbackProbe new) = 9"));
+    }
+
     @Test
     public void testSuperclassChange() {
         assertTrue((boolean) evaluate(String.join(" ",

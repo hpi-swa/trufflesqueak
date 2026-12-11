@@ -174,8 +174,8 @@ public final class DispatchSelector5Node extends DispatchSelectorNode {
         @NeverDefault
         public static final DispatchDirect5Node create(final NativeObject selector, final ClassObject lookupClass, final boolean canPrimFail) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
-            final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult, selector);
-            return create(assumptions, selector, DispatchTarget.resolve(selector, lookupClass, lookupResult, 5, canPrimFail));
+            final DispatchTarget target = DispatchTarget.resolve(selector, lookupClass, lookupResult, 5, canPrimFail);
+            return create(DispatchUtils.createAssumptions(lookupClass, lookupResult, selector, target), selector, target);
         }
 
         static final DispatchDirect5Node create(final Assumption[] assumptions, final NativeObject selector, final DispatchTarget target) {

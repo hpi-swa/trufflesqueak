@@ -30,9 +30,12 @@ public final class DispatchUtils {
      * the classes that the lookup went through still have the same superclass and method
      * dictionary.
      *
+     * The call target of the method that the lookup resolved to must be stable as well. For
+     * lookup failures and objects as methods, this is the fallback method that is called instead.
+     *
      * @param selector the selector, or {@code null} if unknown
      */
-    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector) {
+    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
         final SqueakImageContext image = startClass.getImage();
         final ArrayList<Assumption> list = new ArrayList<>();
         if (selector != null) {
@@ -44,7 +47,6 @@ public final class DispatchUtils {
         if (lookupResult instanceof final CompiledCodeObject method) {
             assert method.isCompiledMethod();
             targetClass = method.getMethodClassSlow();
-            list.add(method.getCallTargetStable());
         } else {
             /* DNU or OAM: depends on all superclasses and on the lookups of the fallbacks. */
             targetClass = null;
@@ -53,6 +55,9 @@ public final class DispatchUtils {
             if (lookupResult != null) {
                 list.add(image.getSelectorLookupStable(image.runWithInSelector));
             }
+        }
+        if (target.method() != null) {
+            list.add(target.method().getCallTargetStable());
         }
         // TODO: the receiverClass can be an outdated version of methodClass. In this case, the
         // assumptions of the entire class hierarchy are returned. Maybe this can/should be avoided.

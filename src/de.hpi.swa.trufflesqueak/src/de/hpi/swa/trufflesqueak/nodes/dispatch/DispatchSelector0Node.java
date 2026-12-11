@@ -174,7 +174,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
         @NeverDefault
         public static final DispatchDirect0Node create(final CompiledCodeObject method, final LookupClassGuard guard) {
             final ClassObject receiverClass = guard.getSqueakClassInternal(null);
-            final Assumption[] assumptions = DispatchUtils.createAssumptions(receiverClass, method, null);
+            final Assumption[] assumptions = DispatchUtils.createAssumptions(receiverClass, method, null, DispatchTarget.forMethod(method));
             return create(assumptions, method);
         }
 
@@ -187,8 +187,8 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
         @NeverDefault
         public static final DispatchDirect0Node create(final NativeObject selector, final ClassObject lookupClass, final boolean canPrimFail) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
-            final Assumption[] assumptions = DispatchUtils.createAssumptions(lookupClass, lookupResult, selector);
-            return create(assumptions, selector, DispatchTarget.resolve(selector, lookupClass, lookupResult, 0, canPrimFail));
+            final DispatchTarget target = DispatchTarget.resolve(selector, lookupClass, lookupResult, 0, canPrimFail);
+            return create(DispatchUtils.createAssumptions(lookupClass, lookupResult, selector, target), selector, target);
         }
 
         static final DispatchDirect0Node create(final Assumption[] assumptions, final NativeObject selector, final DispatchTarget target) {

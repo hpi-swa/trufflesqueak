@@ -188,9 +188,9 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 node = appendDirectNode(target);
             }
             if (outdatedEntry != null) {
-                replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector), node));
+                replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector, target), node));
             } else if (canAddClass) {
-                node.addClassEntry(new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector), node));
+                node.addClassEntry(new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector, target), node));
             } else {
                 enterMegamorphicLookup();
                 if (!target.isMethod()) {
@@ -253,7 +253,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             }
         }
         if (outdatedEntry != null) {
-            replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector), node));
+            replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createAssumptions(receiverClass, lookupResult, selector, target), node));
         }
         return node;
     }
