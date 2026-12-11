@@ -196,6 +196,17 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         "[(f primRead: id into: words startingAt: 2 count: " + (numWords + 2) + ") = " + numWords + " and: [" +
                         "(words at: 1) = 0 and: [(words at: 2) = 16r20002 and: [(words at: " + (numWords + 1) + ") = (" + (numWords + 1) + " * 16r10001) and: [" +
                         "(words at: " + (numWords + 2) + ") = 0 and: [f primAtEnd: id]]]]]] ensure: [f primClose: id]");
+        /* Reading or writing zero elements fails like for bytes if the handle does not allow it. */
+        for (final String empty : new String[]{"(WordArray new: 0)", "(ByteArray new: 0)"}) {
+            assertTrueWithStream("| id | id := f primOpen: " + path("words.bin") + " writable: false. " +
+                            "[(f primRead: id into: " + empty + " startingAt: 1 count: 0) = 0 and: [" +
+                            "[f primWrite: id from: " + empty + " startingAt: 1 count: 0. false] on: Error do: [:e | true]]] ensure: [f primClose: id]");
+            assertTrueWithStream("| id | id := f primOpen: " + path("words.bin") + " writable: true. " +
+                            "[(f primWrite: id from: " + empty + " startingAt: 1 count: 0) = 0] ensure: [f primClose: id]");
+            assertTrueWithStream("| id | id := f primOpen: " + path("words.bin") + " writable: true. f primClose: id. " +
+                            "([f primRead: id into: " + empty + " startingAt: 1 count: 0. false] on: Error do: [:e | true]) and: [" +
+                            "[f primWrite: id from: " + empty + " startingAt: 1 count: 0. false] on: Error do: [:e | true]]");
+        }
     }
 
     @Test
