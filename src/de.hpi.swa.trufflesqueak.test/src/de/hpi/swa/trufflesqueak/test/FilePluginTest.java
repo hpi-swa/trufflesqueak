@@ -12,8 +12,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
+import static org.junit.Assume.assumeTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
@@ -257,7 +259,7 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         final Path actualFile = directory.resolve("actual.bin");
         final Random random = new Random(42);
         final StandardOpenOption[] options = {StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE};
-        try (FileChannel expected = FileChannel.open(expectedFile, options); BufferedFileChannel actual = new BufferedFileChannel(FileChannel.open(actualFile, options), true)) {
+        try (FileChannel expected = FileChannel.open(expectedFile, options); BufferedFileChannel actual = (BufferedFileChannel) BufferedFileChannel.wrap(FileChannel.open(actualFile, options), true)) {
             for (int i = 0; i < 20_000; i++) {
                 switch (random.nextInt(12)) {
                     case 0, 1, 2, 3, 4, 5 -> {
@@ -336,5 +338,31 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         } finally {
             evaluate("nil tsSetWorkingDirectory: '" + original + "'");
         }
+    }
+
+    /** Named pipes cannot be sought and must not be buffered. */
+    @Test
+    public void testNamedPipe() throws IOException, InterruptedException {
+        assumeFalse("No named pipes in the file system on Windows", OS.isWindows());
+        final Path pipe = directory.resolve("pipe");
+        assumeTrue("mkfifo is required", new ProcessBuilder("mkfifo", pipe.toString()).start().waitFor() == 0);
+        /* Read what another thread writes. Opening a pipe blocks until both ends are open. */
+        final Thread writer = new Thread(() -> {
+            try {
+                Files.write(pipe, new byte[]{'h', 'e', 'l', 'l', 'o'});
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        writer.setDaemon(true);
+        writer.start();
+        assertTrueWithStream("| id bytes | id := f primOpen: " + path("pipe") + " writable: false. bytes := ByteArray new: 5. " +
+                        "[(f primRead: id into: bytes startingAt: 1 count: 5) = 5 and: [bytes asString = 'hello']] ensure: [f primClose: id]");
+        writer.join(10_000);
+        assertFalse(writer.isAlive());
+        /* What is written is available to the reading end right away. */
+        assertTrueWithStream("| id bytes | id := f primOpen: " + path("pipe") + " writable: true. bytes := ByteArray new: 3. " +
+                        "[(f primWrite: id from: 'abc' startingAt: 1 count: 3) = 3 and: [" +
+                        "(f primRead: id into: bytes startingAt: 1 count: 3) = 3 and: [bytes asString = 'abc']]] ensure: [f primClose: id]");
     }
 }
