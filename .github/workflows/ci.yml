@@ -87,11 +87,9 @@ jobs:
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     steps:
-    - &checkout_repo_submodules
+    - &checkout_repo
       name: Clone TruffleSqueak repository
       uses: actions/checkout@v7.0.1
-      with:
-        submodules: true
     - &setup_graalvm
       name: Set up Oracle GraalVM
       uses: graalvm/setup-graalvm@v1.6.10
@@ -226,7 +224,7 @@ jobs:
     timeout-minutes: 45
     runs-on: ubuntu-22.04
     steps:
-    - *checkout_repo_submodules
+    - *checkout_repo
     - *setup_graalvm
     - *enable_bootstrap_graalvm
     - *setup_python
@@ -292,7 +290,7 @@ jobs:
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
     steps:
-    - *checkout_repo_submodules
+    - *checkout_repo
     - *setup_graalvm
     - *enable_bootstrap_graalvm
     - *setup_python

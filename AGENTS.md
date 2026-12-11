@@ -83,12 +83,10 @@ trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCu
 - `src/de.hpi.swa.trufflesqueak.ffi.native`: native FFI support built via CMake.
 - `src/de.hpi.swa.trufflesqueak.test`: JUnit tests.
 - `src/image-tests`: scripts executed inside test images.
-- `src/image`: Smalltalk-side sources from the `image` branch submodule.
 
 ## Hints
 
 - Generated code lives in `mxbuild/`; never edit files there.
-- If `src/image` is empty, run `git submodule update --init --recursive`.
 - Use `--vm.ea --vm.agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=8000` to start in debug mode.
 - Use `--experimental-options --engine.Compilation=false` to stay on the interpreter.
 - Prefer the JVM standalone while exploring or debugging; switch to native only when needed.
