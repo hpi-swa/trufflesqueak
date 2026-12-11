@@ -301,4 +301,26 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
                         "before := f primSize: reader. result := nil tsSQFileFlush: id. after := f primSize: reader. " +
                         "f primClose: reader. f primClose: id. before = 0 and: [result = 0 and: [after = 3]]");
     }
+
+    /** A listing of a relative path starts over when the working directory changes. */
+    @Test
+    public void testDirectoryLookupAfterChangingWorkingDirectory() throws IOException {
+        for (final String name : new String[]{"a", "b"}) {
+            final Path subdirectory = Files.createDirectory(directory.resolve(name));
+            for (int i = 1; i <= 3; i++) {
+                Files.createFile(subdirectory.resolve(name + i));
+            }
+        }
+        patchWorkingDirectoryMethods();
+        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
+        try {
+            assertEquals(true, evaluate("| names | names := OrderedCollection new. nil tsSetWorkingDirectory: " + path("a") + ". " +
+                            "1 to: 2 do: [:i | names add: (FileDirectory default primLookupEntryIn: '.' index: i) first]. " +
+                            "nil tsSetWorkingDirectory: " + path("b") + ". " +
+                            "names add: ((FileDirectory default primLookupEntryIn: '.' index: 3) ifNotNil: [:entry | entry first]). " +
+                            "(names first: 2) asSet size = 2 and: [((names first: 2) allSatisfy: [:name | name first = $a]) and: [names last first = $b]]"));
+        } finally {
+            evaluate("nil tsSetWorkingDirectory: '" + original + "'");
+        }
+    }
 }
