@@ -39,8 +39,8 @@ public final class SqueakLanguageConfig {
     public static final SupportedImage[] SUPPORTED_IMAGES = {
                     new SupportedImage("trufflesqueak", "TruffleSqueak image (" + IMAGE_VERSION + ") (recommended)",
                                     "https://github.com/hpi-swa/trufflesqueak/releases/download/" + IMAGE_VERSION + "/TruffleSqueakImage-" + IMAGE_VERSION + ".zip"),
-                    new SupportedImage("trufflesqueak-test", "TruffleSqueak test image (6.0-22104)",
-                                    "https://github.com/hpi-swa/trufflesqueak/releases/download/22.3.0/TruffleSqueakTestImage-6.0-22104-64bit.zip"),
+                    new SupportedImage("trufflesqueak-test", "TruffleSqueak base image for testing (6.0-22159)",
+                                    "https://github.com/hpi-swa/trufflesqueak/releases/download/25.0.1/TruffleSqueak6.0-base-22159-64bit.zip"),
                     new SupportedImage("cuis-7.5-test", "Cuis Smalltalk test image (7.5-7708)", "https://github.com/hpi-swa/trufflesqueak/releases/download/25.0.1/CuisTestImage-7.5-7708.zip"),
                     new SupportedImage("cuis-7.3-test", "Cuis Smalltalk test image (7.3-7036)", "https://github.com/hpi-swa/trufflesqueak/releases/download/24.1.2/CuisTestImage-7.3-7036.zip"),
                     new SupportedImage("squeak-6.1", "Squeak/Smalltalk (6.1-23976)", "https://files.squeak.org/6.1/Squeak6.1-23976-64bit/Squeak6.1-23976-64bit.zip"),

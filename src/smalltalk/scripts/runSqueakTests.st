@@ -1,5 +1,5 @@
 [
-    | repoPath isLinux isMacOS isWin alphabetically ignoredTests failingTests flakyTests testSuite result retries exitCode |
+    | isLinux isMacOS isWin alphabetically ignoredTests failingTests flakyTests testSuite result retries exitCode |
 
     ToolSet default: CommandLineToolSet.
 
@@ -30,29 +30,6 @@
     isLinux := Smalltalk platformName = 'unix'.
     isMacOS := Smalltalk platformName = 'Mac OS'.
     isWin := Smalltalk platformName = 'Win32'.
-
-    repoPath := (((FileDirectory on: Smalltalk documentPath) containingDirectory containingDirectory) / 'image' / 'src') fullName.
-    (FileDirectory default directoryExists: repoPath) ifFalse: [
-        FileStream stdout cr; cr; nextPutAll: 'TruffleSqueak packages not found at "', repoPath, '". EXITING'; cr; cr; flush.
-        Smalltalk quitPrimitive: 1].
-    FileStream stdout nextPutAll: 'Loading TruffleSqueak packages from "', repoPath, '" ...'; cr; flush.
-    [[[ | mc |
-        mc := MCFileTreeRepository path: repoPath.
-        Installer monticello
-            mc: mc;
-            packages: mc allPackageNames;
-            install ]
-                on: Warning do: [ :w | w resume ]]
-                on: Error do: [ :e | e retry ]]
-                on: ProgressInitiationException do: [ :e |
-                    e isNested
-                        ifTrue: [ e pass ]
-                        ifFalse: [ e rearmHandlerDuring:
-                            [[ e sendNotificationsTo: [ :min :max :current | "silence" ]]
-                                on: ProgressNotification do: [ :notification | notification resume ]]]].
-
-    (Smalltalk at: #Polyglot) initialize.
-    (Smalltalk at: #TruffleSqueakUtilities) setUpAfterLoadingPackages.
 
     alphabetically := [:a :b | a className < b className or: [ a class == b class and: [a selector < b selector] ] ].
 
