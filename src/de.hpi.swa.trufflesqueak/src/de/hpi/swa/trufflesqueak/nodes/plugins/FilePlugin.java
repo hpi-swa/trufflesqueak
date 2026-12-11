@@ -935,6 +935,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
                     throw PrimitiveFailed.andTransferToInterpreter();
                 }
                 env.setCurrentWorkingDirectory(file);
+                /* A listing of a relative path must not continue in the previous directory. */
+                image.directoryListing.clear();
             } catch (IllegalArgumentException | UnsupportedOperationException | SecurityException e) {
                 log("Failed to set working directory", e);
                 throw PrimitiveFailed.andTransferToInterpreter();
