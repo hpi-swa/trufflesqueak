@@ -194,11 +194,23 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSQFileFlush")
     protected abstract static class PrimSQFileFlushNode extends AbstractFileHandlePrimitiveNode implements Primitive1WithFallback {
-        /* Channels are not buffered, so there is nothing to flush. */
-        @SuppressWarnings("unused")
+        /* Only the channels of regular files are buffered, there is nothing to flush otherwise. */
         @Specialization(guards = "isFileHandle(handle) || isStdioHandle(handle)")
-        protected static final long doFlush(final Object receiver, final PointersObject handle) {
+        protected static final long doFlush(@SuppressWarnings("unused") final Object receiver, final PointersObject handle) {
+            if (handle.getHiddenObject() instanceof final BufferedFileChannel channel) {
+                return flush(channel);
+            }
             return 0L;
+        }
+
+        @TruffleBoundary
+        private static long flush(final BufferedFileChannel channel) {
+            try {
+                channel.flush();
+                return 0L;
+            } catch (final IOException e) {
+                return -1L; // like fflush()
+            }
         }
     }
 
