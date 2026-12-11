@@ -278,4 +278,14 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         assertFalse(Files.exists(oldFile));
         assertEquals("old", Files.readString(directory.resolve("new.txt")));
     }
+
+    /** OSProcess flushes files with its own primitive. */
+    @Test
+    public void testOSProcessFlush() {
+        patchMethod("Object", "tsSQFileFlush:", "tsSQFileFlush: aHandle <primitive: ''primitiveSQFileFlush'' module: ''UnixOSProcessPlugin''> ^ #failed");
+        assertTrueWithStream("| id reader before result after | id := f primOpen: " + path("flush.txt") + " writable: true. " +
+                        "f primWrite: id from: 'abc' startingAt: 1 count: 3. reader := f primOpen: " + path("flush.txt") + " writable: false. " +
+                        "before := f primSize: reader. result := nil tsSQFileFlush: id. after := f primSize: reader. " +
+                        "f primClose: reader. f primClose: id. before = 0 and: [result = 0 and: [after = 3]]");
+    }
 }
