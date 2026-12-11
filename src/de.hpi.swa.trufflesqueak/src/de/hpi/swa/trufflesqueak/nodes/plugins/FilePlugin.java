@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.NonWritableChannelException;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystems;
@@ -355,7 +356,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
                     listing.pathName = pathName;
                     listing.files = files.toArray(new TruffleFile[0]);
                     listing.numFilesRead = (int) Math.min(numFilesToSkip, listing.files.length);
-                } catch (IOException | SecurityException e) {
+                } catch (IOException | DirectoryIteratorException | UnsupportedOperationException | SecurityException e) {
+                    /* Iterating over a directory signals I/O errors with a DirectoryIteratorException. */
                     log("Failed to access directory", e);
                     throw PrimitiveFailed.GENERIC_ERROR;
                 }
