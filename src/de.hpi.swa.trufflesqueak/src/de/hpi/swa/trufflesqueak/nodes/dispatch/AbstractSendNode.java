@@ -50,8 +50,12 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     private static final AbstractDispatchDirectNode[] NO_NODES = new AbstractDispatchDirectNode[0];
 
     @Children protected AbstractDispatchDirectNode[] directNodes = NO_NODES;
-    /** All class entries of {@link #directNodes}, for the interpreter. */
-    @CompilationFinal(dimensions = 1) private ClassEntry[] interpreterClassEntries = ClassEntry.NONE;
+    /**
+     * The class entries of {@link #directNodes} for the interpreter: {@code null} if there are
+     * none, the {@link ClassEntry} if there is exactly one (most send sites), otherwise a
+     * {@code ClassEntry[]}. Only read in the interpreter.
+     */
+    private Object interpreterCache;
     @CompilationFinal protected boolean megamorphicLookup;
     @CompilationFinal protected boolean megamorphicCall;
     /** Whether a method with an unexpected number of arguments is a primitive failure (perform). */
@@ -73,23 +77,29 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     protected abstract void createMegamorphicCallNode();
 
     /**
-     * Finds the direct dispatch node for the receiver. The interpreter determines the receiver's
-     * class once and compares it against all cached classes, which is cheaper there than checking
-     * one class guard after the other.
+     * Finds the direct dispatch node for the receiver. With several cached classes, the interpreter
+     * determines the receiver's class once and compares it against all of them, which is cheaper
+     * there than checking one class guard after the other.
      *
      * @return the node, or {@code null} if the slow path must be taken
      */
     protected final AbstractDispatchDirectNode findDirectNodeInInterpreter(final Object receiver) {
-        final ClassObject receiverClass = lookupClass(receiver);
-        final ClassEntry[] entries = interpreterClassEntries;
-        for (int i = 0; i < entries.length; i++) {
-            final ClassEntry entry = entries[i];
-            if (entry.classObject == receiverClass) {
-                return entry.assumption.isValid() ? entry.node : null;
+        final Object cache = interpreterCache;
+        if (cache instanceof final ClassEntry entry) {
+            /* Comparing classes was measured to be slightly faster here than the class guard. */
+            return entry.classObject == lookupClass(receiver) && entry.assumption.isValid() ? entry.node : null;
+        } else if (cache != null) {
+            final ClassEntry[] entries = (ClassEntry[]) cache;
+            final ClassObject receiverClass = lookupClass(receiver);
+            for (int i = 0; i < entries.length; i++) {
+                final ClassEntry entry = entries[i];
+                if (entry.classObject == receiverClass) {
+                    return entry.assumption.isValid() ? entry.node : null;
+                }
             }
-        }
-        if (megamorphicLookup) {
-            return findDirectNodeByLookup(receiverClass);
+            if (megamorphicLookup) {
+                return findDirectNodeByLookup(receiverClass);
+            }
         }
         return null;
     }
@@ -200,7 +210,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             }
             return node;
         } finally {
-            updateInterpreterClassEntries();
+            updateInterpreterCache();
             lock.unlock();
         }
     }
@@ -302,15 +312,30 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         }
     }
 
-    private void updateInterpreterClassEntries() {
-        final ClassEntry[] entries = new ClassEntry[countClasses()];
-        int i = 0;
-        for (final AbstractDispatchDirectNode node : directNodes) {
-            for (final ClassEntry entry : node.getClassEntries()) {
-                entries[i++] = entry;
+    private void updateInterpreterCache() {
+        final int numClasses = countClasses();
+        if (megamorphicLookup || numClasses > 1) {
+            if (directNodes.length == 1) {
+                interpreterCache = directNodes[0].getClassEntries(); // never modified in place
+            } else {
+                final ClassEntry[] entries = new ClassEntry[numClasses];
+                int i = 0;
+                for (final AbstractDispatchDirectNode node : directNodes) {
+                    for (final ClassEntry entry : node.getClassEntries()) {
+                        entries[i++] = entry;
+                    }
+                }
+                interpreterCache = entries;
             }
+        } else if (numClasses == 1) {
+            for (final AbstractDispatchDirectNode node : directNodes) {
+                if (node.getNumClasses() == 1) {
+                    interpreterCache = node.getClassEntries()[0];
+                }
+            }
+        } else {
+            interpreterCache = null;
         }
-        interpreterClassEntries = entries;
     }
 
     /** Returns the number of receiver classes in the cache. */
