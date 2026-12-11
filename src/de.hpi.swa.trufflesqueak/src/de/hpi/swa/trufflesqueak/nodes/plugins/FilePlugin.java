@@ -607,6 +607,9 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             final ByteBuffer buffer = allocateIntTransferBuffer(count);
             int readInts = 0;
             try {
+                if (count == 0) {
+                    channel.read(buffer); // fails for closed channels, like reading zero bytes
+                }
                 while (readInts < count) {
                     buffer.clear().limit(Math.min(count - readInts, MAX_INTS_PER_TRANSFER) * Integer.BYTES);
                     while (buffer.hasRemaining() && channel.read(buffer) > 0) {
@@ -819,6 +822,9 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             final ByteBuffer buffer = allocateIntTransferBuffer(count);
             int writtenInts = 0;
             try {
+                if (count == 0) {
+                    channel.write(buffer); // fails for closed or read-only channels, like writing zero bytes
+                }
                 while (writtenInts < count) {
                     final int numInts = Math.min(count - writtenInts, MAX_INTS_PER_TRANSFER);
                     buffer.clear().limit(numInts * Integer.BYTES);
