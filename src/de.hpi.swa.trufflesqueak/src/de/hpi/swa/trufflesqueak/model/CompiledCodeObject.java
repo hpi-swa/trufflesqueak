@@ -44,6 +44,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.shared.SqueakLanguageConfig;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
+import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
@@ -83,6 +84,8 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
 
         private RootCallTarget callTarget;
         private CyclicAssumption callTargetStable;
+        /* Lookup assumptions that must be invalidated together with callTargetStable. */
+        private DependentAssumptions dependentLookupAssumptions;
         private Assumption doesNotNeedThisContext;
         private RootCallTarget resumptionCallTarget;
     }
@@ -307,9 +310,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     private void invalidateCallTarget(final String reason) {
         if (hasExecutionData()) {
             executionData.source = null; // Decoded from the bytecodes, which may have changed.
-            if (executionData.callTargetStable != null) {
-                executionData.callTargetStable.invalidate(reason);
-            }
+            invalidateCallTargetStable(reason);
             executionData.callTarget = null;
             executionData.resumptionCallTarget = null;
         }
@@ -322,19 +323,6 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
          * everything derived from this method.
          */
         invalidateCallTarget("primitive 116");
-    }
-
-    /** Whether sends depend on this method (see {@link #getCallTargetStable()}). */
-    public boolean hasCallTargetStable() {
-        return hasExecutionData() && executionData.callTargetStable != null;
-    }
-
-    public void flushCacheBySelector() {
-        /*
-         * Only lookups for the selector need to be redone. The method itself is unchanged, so its
-         * call targets (and their compiled code) are kept.
-         */
-        invalidateCallTargetStable("primitive 119");
     }
 
     @TruffleBoundary
@@ -351,9 +339,24 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     }
 
     private void invalidateCallTargetStable(final String reason) {
-        if (hasExecutionData() && executionData.callTargetStable != null) {
-            executionData.callTargetStable.invalidate(reason);
+        if (hasExecutionData()) {
+            if (executionData.callTargetStable != null) {
+                executionData.callTargetStable.invalidate(reason);
+            }
+            if (executionData.dependentLookupAssumptions != null) {
+                executionData.dependentLookupAssumptions.invalidateAll(reason);
+                executionData.dependentLookupAssumptions = null;
+            }
         }
+    }
+
+    /** Registers an assumption that must be invalidated when the call target of this method changes. */
+    public void addDependentLookupAssumption(final Assumption assumption) {
+        final ExecutionData data = getExecutionData();
+        if (data.dependentLookupAssumptions == null) {
+            data.dependentLookupAssumptions = new DependentAssumptions(16);
+        }
+        data.dependentLookupAssumptions.add(assumption);
     }
 
     public Assumption getCallTargetStable() {

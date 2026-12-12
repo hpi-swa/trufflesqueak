@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.image;
 
 import java.lang.foreign.SymbolLookup;
 import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -86,6 +87,7 @@ import de.hpi.swa.trufflesqueak.shared.SqueakImageLocator;
 import de.hpi.swa.trufflesqueak.tools.SqueakMessageInterceptor;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.DebugUtils;
+import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
@@ -176,6 +178,11 @@ public final class SqueakImageContext {
     @CompilationFinal(dimensions = 1) private final MethodCacheEntry[] methodCache = new MethodCacheEntry[METHOD_CACHE_SIZE];
     /* Methods with a named primitive, which is looked up again after primitive 89. */
     private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
+    /* Per selector: the lookup assumption of each class in which the selector was looked up. */
+    private final Map<NativeObject, Map<ClassObject, LookupAssumption>> lookupAssumptions = new WeakHashMap<>();
+    /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, or run:with:in:. */
+    private final DependentAssumptions fallbackLookupAssumptions = new DependentAssumptions(64);
+    private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
 
     /* Interpreter state */
     private int primFailCode = 0;
@@ -675,34 +682,127 @@ public final class SqueakImageContext {
         }
     }
 
-    private void flushCachesForSelectorInClassTable(final NativeObject selector) {
-        for (final Object classTablePageOrNil : hiddenRoots.getObjectStorage()) {
-            if (classTablePageOrNil instanceof final ArrayObject page) {
-                if (page.isObjectType()) {
-                    final Object[] entries = page.getObjectStorage();
-                    for (int i = 0; i < SqueakImageConstants.CLASS_TABLE_PAGE_SIZE; i++) {
-                        final Object entry = entries[i];
-                        if (entry instanceof final ClassObject classObject) {
-                            if (!classObject.isNotForwarded()) {
-                                entries[i] = classObject.getForwardingPointer();
-                            }
-                            ((ClassObject) entries[i]).flushCachesForSelector(selector);
-                        } else {
-                            assert entry == NilObject.SINGLETON;
-                        }
-                    }
-                } else {
-                    assert page.isEmptyType() && page.getEmptyLength() == SqueakImageConstants.CLASS_TABLE_PAGE_SIZE;
-                }
-            } else {
-                assert classTablePageOrNil == NilObject.SINGLETON;
-                break;
-            }
+    /** A lookup assumption together with the lookup result it stands for. */
+    private record LookupAssumption(Assumption assumption, WeakReference<Object> lookupResult, WeakReference<CompiledCodeObject> calledMethod) {
+        private static final Object NOT_FOUND = new Object();
+
+        LookupAssumption(final Assumption assumption, final Object lookupResult, final CompiledCodeObject calledMethod) {
+            this(assumption, new WeakReference<>(lookupResult == null ? NOT_FOUND : lookupResult), new WeakReference<>(calledMethod));
+        }
+
+        boolean isFor(final Object result) {
+            return lookupResult.get() == (result == null ? NOT_FOUND : result);
         }
     }
 
+    /**
+     * Returns the single assumption for the result of looking up {@code selector} in
+     * {@code startClass}. It is invalidated when
+     * <ul>
+     * <li>the superclass or the method dictionary of a class changes that the lookup went
+     * through,</li>
+     * <li>the call target of the method changes that was found (or of {@code fallbackMethod}),
+     * or</li>
+     * <li>the image flushes its caches for the selector (primitive 119, which it does after
+     * adding, replacing, or removing a method) and the lookup now has a different result.</li>
+     * </ul>
+     * Send sites check this one assumption instead of one per class and method, which matters in
+     * the interpreter. A flush of a selector only affects the classes whose lookup result changed.
+     *
+     * @param lookupResult the result of the lookup ({@code null} if not found)
+     * @param fallbackMethod the method that is called if the lookup did not find a method
+     *            ({@code doesNotUnderstand:}, {@code cannotInterpret:}, or {@code run:with:in:}),
+     *            or {@code null} if the caller only looks up
+     */
+    @TruffleBoundary
+    public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult, final CompiledCodeObject fallbackMethod) {
+        final CompiledCodeObject calledMethod = lookupResult instanceof final CompiledCodeObject method ? method : fallbackMethod;
+        synchronized (lookupAssumptions) {
+            final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.computeIfAbsent(selector, s -> new WeakHashMap<>());
+            final LookupAssumption existing = assumptionsOfSelector.get(startClass);
+            if (existing != null) {
+                /*
+                 * Reuse the assumption unless it stands for calling another method (for
+                 * example, the class of an object used as method changed): send sites that
+                 * hold it would keep calling that method.
+                 */
+                if (existing.assumption.isValid() && existing.isFor(lookupResult) && (calledMethod == null || existing.calledMethod.get() == calledMethod)) {
+                    return existing.assumption;
+                }
+                existing.assumption.invalidate("outdated method lookup");
+            }
+            final Assumption assumption = Truffle.getRuntime().createAssumption("Method lookup stable");
+            /* The lookup went through all classes up to the one that defines the method found. */
+            registerWithClasses(assumption, startClass, lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null);
+            if (lookupResult != null && !(lookupResult instanceof CompiledCodeObject)) {
+                /* An object as method: run:with:in: is looked up in its class. */
+                registerWithClasses(assumption, SqueakObjectClassNode.executeUncached(lookupResult), null);
+            }
+            if (calledMethod != null) {
+                calledMethod.addDependentLookupAssumption(assumption);
+            }
+            if (!(lookupResult instanceof CompiledCodeObject)) {
+                /* Which fallback method is called depends on the lookups of the fallback selectors. */
+                fallbackLookupAssumptions.add(assumption);
+            }
+            assumptionsOfSelector.put(startClass, new LookupAssumption(assumption, lookupResult, calledMethod));
+            return assumption;
+        }
+    }
+
+    /** Registers the assumption with the classes from {@code startClass} up to {@code lastClass}. */
+    private static void registerWithClasses(final Assumption assumption, final ClassObject startClass, final ClassObject lastClass) {
+        ClassObject currentClass = startClass;
+        while (currentClass != null) {
+            currentClass.addDependentLookupAssumption(assumption);
+            if (currentClass == lastClass) {
+                break;
+            }
+            currentClass = currentClass.getSuperclassOrNull();
+        }
+    }
+
+    /** Returns the lookup assumption for a cache that only looks up and does not call. */
+    public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult) {
+        return getLookupAssumption(startClass, selector, lookupResult, null);
+    }
+
+    /**
+     * Returns the assumption that no selector was flushed, for the few caches that do not know
+     * their selector (see {@link #getLookupAssumption}).
+     */
+    public Assumption getAnySelectorLookupStable() {
+        return anySelectorLookupStable.getAssumption();
+    }
+
+    /**
+     * Flushes the caches for a selector (primitive 119). Only lookups with a different result are
+     * invalidated, so that the many send sites of a selector whose classes are not affected by a
+     * changed method keep their caches (and their compiled code).
+     */
+    @TruffleBoundary
     public void flushCachesForSelector(final NativeObject selector) {
-        flushCachesForSelectorInClassTable(selector);
+        synchronized (lookupAssumptions) {
+            final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.get(selector);
+            if (assumptionsOfSelector != null) {
+                final Iterator<Map.Entry<ClassObject, LookupAssumption>> iterator = assumptionsOfSelector.entrySet().iterator();
+                while (iterator.hasNext()) {
+                    final Map.Entry<ClassObject, LookupAssumption> entry = iterator.next();
+                    final ClassObject startClass = entry.getKey();
+                    final LookupAssumption lookupAssumption = entry.getValue();
+                    if (!lookupAssumption.assumption.isValid()) {
+                        iterator.remove();
+                    } else if (startClass == null || !startClass.isNotForwarded() || !lookupAssumption.isFor(startClass.lookupInMethodDictSlow(selector))) {
+                        lookupAssumption.assumption.invalidate("primitive 119");
+                        iterator.remove();
+                    }
+                }
+            }
+            if (selector == doesNotUnderstand || selector == cannotInterpretSelector || selector == runWithInSelector) {
+                fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
+            }
+        }
+        anySelectorLookupStable.invalidate("primitive 119");
         flushMethodCacheForSelector(selector);
     }
 
