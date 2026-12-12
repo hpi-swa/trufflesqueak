@@ -91,8 +91,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         } else if (cache != null) {
             final ClassEntry[] entries = (ClassEntry[]) cache;
             final ClassObject receiverClass = lookupClass(receiver);
-            for (int i = 0; i < entries.length; i++) {
-                final ClassEntry entry = entries[i];
+            for (final ClassEntry entry : entries) {
                 if (entry.classObject == receiverClass) {
                     return entry.assumption.isValid() ? entry.node : null;
                 }
@@ -107,9 +106,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     @HostCompilerDirectives.InliningCutoff
     private AbstractDispatchDirectNode findDirectNodeByLookup(final ClassObject receiverClass) {
         final Object lookupResult = lookupMethod(receiverClass);
-        final AbstractDispatchDirectNode[] nodes = directNodes;
-        for (int i = 0; i < nodes.length; i++) {
-            final AbstractDispatchDirectNode node = nodes[i];
+        for (final AbstractDispatchDirectNode node : directNodes) {
             if (node.getTargetKey() == lookupResult) {
                 return node.isTargetValid() ? node : null;
             }
@@ -163,40 +160,11 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 enterMegamorphicLookup();
             }
             final boolean canAddClass = outdatedEntry != null || countClasses() < CacheLimits.SEND_CLASS_CACHE_LIMIT;
-            AbstractDispatchDirectNode node = null;
-            for (int i = 0; i < directNodes.length; i++) {
-                if (directNodes[i].getTarget().isSameAs(target)) {
-                    node = directNodes[i];
-                    if (!node.isTargetValid()) {
-                        node = replaceDirectNode(i, target);
-                        if (fromCompiledCode) {
-                            enterMegamorphicLookup();
-                            enterMegamorphicCall();
-                        }
-                    }
-                    break;
-                }
-            }
-            if (node == null && outdatedEntry != null && !outdatedEntry.node.isTargetValid()) {
-                /* The method of the class was replaced: the new target takes the place of the old. */
-                node = replaceDirectNode(indexOf(outdatedEntry.node), target);
-                if (fromCompiledCode) {
-                    /*
-                     * The cache has the same form as before. Compiled code must not deoptimize
-                     * for the next replacement of the method again.
-                     */
-                    enterMegamorphicLookup();
-                    enterMegamorphicCall();
-                }
-            }
+            final AbstractDispatchDirectNode node = findOrCreateDirectNode(target, outdatedEntry, canAddClass, fromCompiledCode);
             if (node == null) {
-                /* Targets without class entries are found via lookup, which requires a method. */
-                if (directNodes.length >= CacheLimits.SEND_TARGET_CACHE_LIMIT || !canAddClass && !target.isMethod()) {
-                    enterMegamorphicLookup();
-                    enterMegamorphicCall();
-                    return null;
-                }
-                node = appendDirectNode(target);
+                enterMegamorphicLookup();
+                enterMegamorphicCall();
+                return null;
             }
             if (outdatedEntry != null) {
                 replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
@@ -214,6 +182,43 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             updateInterpreterCache();
             lock.unlock();
         }
+    }
+
+    /**
+     * Returns the node for the target, which is created or replaces an outdated node if
+     * necessary.
+     *
+     * @return the node, or {@code null} if there is no room for it
+     */
+    private AbstractDispatchDirectNode findOrCreateDirectNode(final DispatchTarget target, final ClassEntry outdatedEntry, final boolean canAddClass, final boolean fromCompiledCode) {
+        for (int i = 0; i < directNodes.length; i++) {
+            final AbstractDispatchDirectNode node = directNodes[i];
+            if (node.getTarget().isSameAs(target)) {
+                return node.isTargetValid() ? node : replaceOutdatedDirectNode(i, target, fromCompiledCode);
+            }
+        }
+        if (outdatedEntry != null && !outdatedEntry.node.isTargetValid()) {
+            /* The method of the class was replaced: the new target takes the place of the old. */
+            return replaceOutdatedDirectNode(indexOf(outdatedEntry.node), target, fromCompiledCode);
+        }
+        /* Targets without class entries are found via lookup, which requires a method. */
+        if (directNodes.length >= CacheLimits.SEND_TARGET_CACHE_LIMIT || !canAddClass && !target.isMethod()) {
+            return null;
+        }
+        return appendDirectNode(target);
+    }
+
+    private AbstractDispatchDirectNode replaceOutdatedDirectNode(final int index, final DispatchTarget target, final boolean fromCompiledCode) {
+        final AbstractDispatchDirectNode node = replaceDirectNode(index, target);
+        if (fromCompiledCode) {
+            /*
+             * The cache has the same form as before. Compiled code must not deoptimize for the
+             * next change of the method again.
+             */
+            enterMegamorphicLookup();
+            enterMegamorphicCall();
+        }
+        return node;
     }
 
     /**
