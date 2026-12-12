@@ -720,26 +720,22 @@ public final class SqueakImageContext {
             final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.computeIfAbsent(selector, s -> new WeakHashMap<>());
             final LookupAssumption existing = assumptionsOfSelector.get(startClass);
             if (existing != null) {
-                if (existing.assumption.isValid() && existing.isFor(lookupResult)) {
-                    if (calledMethod != null && existing.calledMethod.get() != calledMethod) {
-                        /* Created for a lookup only, or for another fallback method. */
-                        calledMethod.addDependentLookupAssumption(existing.assumption);
-                        assumptionsOfSelector.put(startClass, new LookupAssumption(existing.assumption, lookupResult, calledMethod));
-                    }
+                /*
+                 * Reuse the assumption unless it stands for calling another method (for
+                 * example, the class of an object used as method changed): send sites that
+                 * hold it would keep calling that method.
+                 */
+                if (existing.assumption.isValid() && existing.isFor(lookupResult) && (calledMethod == null || existing.calledMethod.get() == calledMethod)) {
                     return existing.assumption;
                 }
                 existing.assumption.invalidate("outdated method lookup");
             }
             final Assumption assumption = Truffle.getRuntime().createAssumption("Method lookup stable");
             /* The lookup went through all classes up to the one that defines the method found. */
-            final ClassObject definingClass = lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null;
-            ClassObject currentClass = startClass;
-            while (currentClass != null) {
-                currentClass.addDependentLookupAssumption(assumption);
-                if (currentClass == definingClass) {
-                    break;
-                }
-                currentClass = currentClass.getSuperclassOrNull();
+            registerWithClasses(assumption, startClass, lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null);
+            if (lookupResult != null && !(lookupResult instanceof CompiledCodeObject)) {
+                /* An object as method: run:with:in: is looked up in its class. */
+                registerWithClasses(assumption, SqueakObjectClassNode.executeUncached(lookupResult), null);
             }
             if (calledMethod != null) {
                 calledMethod.addDependentLookupAssumption(assumption);
@@ -753,6 +749,18 @@ public final class SqueakImageContext {
             }
             assumptionsOfSelector.put(startClass, new LookupAssumption(assumption, lookupResult, calledMethod));
             return assumption;
+        }
+    }
+
+    /** Registers the assumption with the classes from {@code startClass} up to {@code lastClass}. */
+    private static void registerWithClasses(final Assumption assumption, final ClassObject startClass, final ClassObject lastClass) {
+        ClassObject currentClass = startClass;
+        while (currentClass != null) {
+            currentClass.addDependentLookupAssumption(assumption);
+            if (currentClass == lastClass) {
+                break;
+            }
+            currentClass = currentClass.getSuperclassOrNull();
         }
     }
 

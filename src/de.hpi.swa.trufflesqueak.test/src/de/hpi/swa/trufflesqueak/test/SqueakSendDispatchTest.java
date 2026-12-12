@@ -249,6 +249,25 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
                         "results asArray = #(1 1 2 2)")));
     }
 
+    /**
+     * The {@code run:with:in:} method of an object used as method is looked up in the class of
+     * that object, so the cache must follow changes to the superclass chain of that class.
+     */
+    @Test
+    public void testObjectAsMethodSuperclassChange() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| p1 p2 objectClass holder results |",
+                        "p1 := Object newSubclass. p1 compileSilently: 'run: aSelector with: arguments in: aReceiver ^ 1'.",
+                        "p2 := Object newSubclass. p2 compileSilently: 'run: aSelector with: arguments in: aReceiver ^ 2'.",
+                        "objectClass := p1 newSubclass.",
+                        "holder := Object newSubclass.",
+                        "holder methodDict at: #tsObjectAsMethod put: objectClass new.",
+                        "#tsObjectAsMethod flushCache.",
+                        "results := OrderedCollection new.",
+                        "1 to: 4 do: [:i | i = 3 ifTrue: [objectClass superclass: p2]. results add: holder new tsObjectAsMethod].",
+                        "results asArray = #(1 1 2 2)")));
+    }
+
     @Test
     public void testPrimitiveFailureFallback() {
         patchMethod("Object", "tsSendAt:", "tsSendAt: x ^ [x basicAt: 1] on: Error do: [:e | e return: #failed]");
