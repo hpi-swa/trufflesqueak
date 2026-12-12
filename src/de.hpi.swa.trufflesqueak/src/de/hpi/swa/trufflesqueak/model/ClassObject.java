@@ -6,8 +6,6 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
-import java.util.ArrayList;
-
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.Assumption;
@@ -32,6 +30,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
+import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
 /*
@@ -54,7 +53,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     /* Shared by all send sites that cache this class, created lazily. */
     private LookupClassGuard lookupClassGuard;
     /* Lookup assumptions whose lookup went through this class (see SqueakImageContext#getLookupAssumption). */
-    private ArrayList<Assumption> dependentLookupAssumptions;
+    private DependentAssumptions dependentLookupAssumptions;
 
     public ClassObject(final SqueakImageContext image) {
         super();
@@ -615,9 +614,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             classHierarchyAndMethodDictStable.invalidate(reason);
         }
         if (dependentLookupAssumptions != null) {
-            for (final Assumption assumption : dependentLookupAssumptions) {
-                assumption.invalidate(reason);
-            }
+            dependentLookupAssumptions.invalidateAll(reason);
             dependentLookupAssumptions = null;
         }
     }
@@ -628,10 +625,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      */
     public void addDependentLookupAssumption(final Assumption assumption) {
         if (dependentLookupAssumptions == null) {
-            dependentLookupAssumptions = new ArrayList<>();
-        } else if (dependentLookupAssumptions.size() >= 64 && Integer.bitCount(dependentLookupAssumptions.size()) == 1) {
-            /* Drop assumptions that were invalidated through other objects (amortized). */
-            dependentLookupAssumptions.removeIf(a -> !a.isValid());
+            dependentLookupAssumptions = new DependentAssumptions(64);
         }
         dependentLookupAssumptions.add(assumption);
     }

@@ -87,6 +87,7 @@ import de.hpi.swa.trufflesqueak.shared.SqueakImageLocator;
 import de.hpi.swa.trufflesqueak.tools.SqueakMessageInterceptor;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.DebugUtils;
+import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
@@ -180,7 +181,7 @@ public final class SqueakImageContext {
     /* Per selector: the lookup assumption of each class in which the selector was looked up. */
     private final Map<NativeObject, Map<ClassObject, LookupAssumption>> lookupAssumptions = new WeakHashMap<>();
     /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, or run:with:in:. */
-    private final ArrayList<Assumption> fallbackLookupAssumptions = new ArrayList<>();
+    private final DependentAssumptions fallbackLookupAssumptions = new DependentAssumptions(64);
     private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
 
     /* Interpreter state */
@@ -742,9 +743,6 @@ public final class SqueakImageContext {
             }
             if (!(lookupResult instanceof CompiledCodeObject)) {
                 /* Which fallback method is called depends on the lookups of the fallback selectors. */
-                if (fallbackLookupAssumptions.size() >= 64 && Integer.bitCount(fallbackLookupAssumptions.size()) == 1) {
-                    fallbackLookupAssumptions.removeIf(a -> !a.isValid());
-                }
                 fallbackLookupAssumptions.add(assumption);
             }
             assumptionsOfSelector.put(startClass, new LookupAssumption(assumption, lookupResult, calledMethod));
@@ -801,10 +799,7 @@ public final class SqueakImageContext {
                 }
             }
             if (selector == doesNotUnderstand || selector == cannotInterpretSelector || selector == runWithInSelector) {
-                for (final Assumption assumption : fallbackLookupAssumptions) {
-                    assumption.invalidate("primitive 119 for a fallback selector");
-                }
-                fallbackLookupAssumptions.clear();
+                fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
             }
         }
         anySelectorLookupStable.invalidate("primitive 119");

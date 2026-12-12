@@ -8,7 +8,6 @@ package de.hpi.swa.trufflesqueak.model;
 
 import static de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.trailerPosition;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 
 import org.graalvm.collections.UnmodifiableEconomicMap;
@@ -47,6 +46,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.shared.SqueakLanguageConfig;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
+import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
@@ -87,7 +87,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         private RootCallTarget callTarget;
         private CyclicAssumption callTargetStable;
         /* Lookup assumptions that must be invalidated together with callTargetStable. */
-        private ArrayList<Assumption> dependentLookupAssumptions;
+        private DependentAssumptions dependentLookupAssumptions;
         private Assumption doesNotNeedThisContext;
         private RootCallTarget resumptionCallTarget;
     }
@@ -337,9 +337,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
                 executionData.callTargetStable.invalidate(reason);
             }
             if (executionData.dependentLookupAssumptions != null) {
-                for (final Assumption assumption : executionData.dependentLookupAssumptions) {
-                    assumption.invalidate(reason);
-                }
+                executionData.dependentLookupAssumptions.invalidateAll(reason);
                 executionData.dependentLookupAssumptions = null;
             }
         }
@@ -349,10 +347,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     public void addDependentLookupAssumption(final Assumption assumption) {
         final ExecutionData data = getExecutionData();
         if (data.dependentLookupAssumptions == null) {
-            data.dependentLookupAssumptions = new ArrayList<>(2);
-        } else if (data.dependentLookupAssumptions.size() >= 16 && Integer.bitCount(data.dependentLookupAssumptions.size()) == 1) {
-            /* Drop assumptions that were invalidated through other objects (amortized). */
-            data.dependentLookupAssumptions.removeIf(a -> !a.isValid());
+            data.dependentLookupAssumptions = new DependentAssumptions(16);
         }
         data.dependentLookupAssumptions.add(assumption);
     }
