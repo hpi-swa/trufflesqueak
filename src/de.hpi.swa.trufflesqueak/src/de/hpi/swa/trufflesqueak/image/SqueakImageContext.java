@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.logging.Level;
 
+import org.graalvm.collections.EconomicMap;
+import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
@@ -174,6 +176,12 @@ public final class SqueakImageContext {
     private static final int METHOD_CACHE_REPROBES = 4;
     private int methodCacheRandomish;
     @CompilationFinal(dimensions = 1) private final MethodCacheEntry[] methodCache = new MethodCacheEntry[METHOD_CACHE_SIZE];
+    /**
+     * Methods that sends are bound to (see {@link CompiledCodeObject#getCallTargetStable()}), by
+     * selector. A CompiledCodeObject or an ArrayList of them. Used to release sends of methods that
+     * were removed from their class (primitive 119).
+     */
+    private final EconomicMap<NativeObject, Object> boundMethodsBySelector = EconomicMap.create(Equivalence.IDENTITY);
     /* Methods with a named primitive, which is looked up again after primitive 89. */
     private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
 
@@ -703,7 +711,65 @@ public final class SqueakImageContext {
 
     public void flushCachesForSelector(final NativeObject selector) {
         flushCachesForSelectorInClassTable(selector);
+        releaseUninstalledBoundMethods(selector);
         flushMethodCacheForSelector(selector);
+    }
+
+    /** See {@link #boundMethodsBySelector}. */
+    @TruffleBoundary
+    public void registerBoundMethod(final CompiledCodeObject method) {
+        final NativeObject selector = method.getCompiledInSelector();
+        if (selector == null) {
+            return;
+        }
+        final Object existing = boundMethodsBySelector.get(selector);
+        if (existing == null) {
+            boundMethodsBySelector.put(selector, method);
+        } else if (existing instanceof final CompiledCodeObject existingMethod) {
+            if (existingMethod != method) {
+                final ArrayList<CompiledCodeObject> methods = new ArrayList<>(2);
+                methods.add(existingMethod);
+                methods.add(method);
+                boundMethodsBySelector.put(selector, methods);
+            }
+        } else {
+            @SuppressWarnings("unchecked")
+            final ArrayList<CompiledCodeObject> methods = (ArrayList<CompiledCodeObject>) existing;
+            if (!methods.contains(method)) {
+                methods.add(method);
+            }
+        }
+    }
+
+    /**
+     * Sends that are bound to a method only depend on the method and the classes their lookup went
+     * through. Removing the method from its class changes neither, so release the sends of bound
+     * methods that their class no longer answers for the selector.
+     */
+    @TruffleBoundary
+    private void releaseUninstalledBoundMethods(final NativeObject selector) {
+        final Object existing = boundMethodsBySelector.get(selector);
+        if (existing instanceof final CompiledCodeObject method) {
+            if (releaseIfUninstalled(selector, method)) {
+                boundMethodsBySelector.removeKey(selector);
+            }
+        } else if (existing != null) {
+            @SuppressWarnings("unchecked")
+            final ArrayList<CompiledCodeObject> methods = (ArrayList<CompiledCodeObject>) existing;
+            methods.removeIf(method -> releaseIfUninstalled(selector, method));
+            if (methods.isEmpty()) {
+                boundMethodsBySelector.removeKey(selector);
+            }
+        }
+    }
+
+    private static boolean releaseIfUninstalled(final NativeObject selector, final CompiledCodeObject method) {
+        final ClassObject methodClass = method.getMethodClassOrNullSlow();
+        if (methodClass != null && methodClass.lookupInMethodDictSlow(selector) == method) {
+            return false;
+        }
+        method.releaseCallTargetStable("method removed");
+        return true;
     }
 
     public TruffleFile getHomePath() {

@@ -71,6 +71,28 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "out")));
     }
 
+    /**
+     * Removing a method must release the sends that are bound to it, although neither the classes
+     * their lookups went through nor the method itself changed.
+     */
+    @Test
+    public void testSendsAfterMethodRemoval() {
+        patchMethod("Object", "tsRemovalProbe", "tsRemovalProbe ^ #super");
+        patchMethod("OrderedCollection", "tsRemovalProbe", "tsRemovalProbe ^ #sub");
+        patchMethod("Object", "tsRemovalCaller:", "tsRemovalCaller: obj ^ [obj tsRemovalProbe] on: MessageNotUnderstood do: [:e | e return: #dnu]");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| coll results |",
+                        "coll := OrderedCollection new.",
+                        "results := OrderedCollection new.",
+                        "1 to: 3 do: [:i | results add: (nil tsRemovalCaller: coll)].",
+                        "OrderedCollection removeSelectorSilently: #tsRemovalProbe.",
+                        "1 to: 3 do: [:i | results add: (nil tsRemovalCaller: coll)].",
+                        "Object removeSelectorSilently: #tsRemovalProbe.",
+                        "1 to: 3 do: [:i | results add: (nil tsRemovalCaller: coll)].",
+                        "Object removeSelectorSilently: #tsRemovalCaller:.",
+                        "results asArray = #(#sub #sub #sub #super #super #super #dnu #dnu #dnu)")));
+    }
+
     @Test
     public void testParseEmptyFirstLine() {
         assertTrue(context.eval("smalltalk", "").isNull());

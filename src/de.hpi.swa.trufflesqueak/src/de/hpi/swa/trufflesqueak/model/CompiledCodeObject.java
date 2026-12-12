@@ -348,6 +348,20 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     @TruffleBoundary
     private void initializeCallTargetStable() {
         executionData.callTargetStable = new CyclicAssumption("CompiledCodeObject callTargetStable assumption");
+        if (isCompiledMethod()) {
+            SqueakImageContext.getSlow().registerBoundMethod(this);
+        }
+    }
+
+    /**
+     * Invalidates the sends that are bound to this method (e.g., after it was removed from its
+     * class). Sends that bind to it again register it again.
+     */
+    public void releaseCallTargetStable(final String reason) {
+        if (hasCallTargetStable()) {
+            executionData.callTargetStable.invalidate(reason);
+            executionData.callTargetStable = null;
+        }
     }
 
     private void invalidateCallTargetStable(final String reason) {
