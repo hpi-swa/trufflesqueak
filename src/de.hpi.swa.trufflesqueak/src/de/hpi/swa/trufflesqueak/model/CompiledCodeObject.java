@@ -331,7 +331,11 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         executionData.callTargetStable = new CyclicAssumption("CompiledCodeObject callTargetStable assumption");
     }
 
-    private void invalidateCallTargetStable(final String reason) {
+    /**
+     * Invalidates everything that depends on the call target of this method, without discarding
+     * the call target itself.
+     */
+    public void invalidateCallTargetStable(final String reason) {
         if (hasExecutionData()) {
             if (executionData.callTargetStable != null) {
                 executionData.callTargetStable.invalidate(reason);

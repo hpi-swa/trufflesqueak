@@ -104,32 +104,44 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
 
     /**
      * At a send site with megamorphic calls and a full target cache, a cached class whose lookup
-     * changes to a target that is not cached must lose its outdated entry.
+     * changes must not keep its outdated entry: the entry moves to the new target if that is
+     * cached, and is removed if there is no room for the new target.
      */
     @Test
     public void testOutdatedClassWithMegamorphicCalls() {
-        final String[] classes = {"Object", "SmallInteger", "String", "Symbol", "UndefinedObject", "True", "False", "Character", "Float", "Array", "OrderedCollection"};
+        /* Symbol inherits the method of String. */
+        final String[] classes = {"Object", "SmallInteger", "String", "UndefinedObject", "True", "False", "Character", "Float", "Array", "OrderedCollection"};
         for (int i = 0; i < classes.length; i++) {
             patchMethod(classes[i], "tsMegaOutdated", "tsMegaOutdated ^ " + i);
         }
         defineSender("tsSendMegaOutdated", "tsMegaOutdated");
-        assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 3 4 5 6 7 8 0 9 10 0)"));
+        assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 2 3 4 5 6 7 0 8 9 0)"));
         final Dispatch0Node node = findSendNode("tsSendMegaOutdated", "tsMegaOutdated");
         assertTrue(node.isMegamorphicCall());
         assertEquals(8, node.getNumCachedClasses());
-        /* SmallInteger now inherits the method of Object, which is not among the cached targets. */
-        evaluate("SmallInteger removeSelectorSilently: #tsMegaOutdated");
+        assertEquals(8, node.getNumCachedTargets());
+        /* A new method for Symbol: all cached targets are still valid, there is no room for it. */
+        patchMethod("Symbol", "tsMegaOutdated", "tsMegaOutdated ^ 99");
         assertEquals(1, node.getNumOutdatedClasses());
+        assertEquals(0, node.getNumOutdatedTargets());
         for (int i = 0; i < 2; i++) {
-            assertTrue(sendToAll("tsSendMegaOutdated", "#(0 2 3 4 5 6 7 8 0 9 10 0)"));
+            assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 99 3 4 5 6 7 0 8 9 0)"));
         }
         assertEquals(0, node.getNumOutdatedClasses());
         assertEquals(7, node.getNumCachedClasses());
-        /* Symbol now inherits the method of String, which is cached: its entry is refreshed. */
-        evaluate("Symbol removeSelectorSilently: #tsMegaOutdated");
-        assertTrue(sendToAll("tsSendMegaOutdated", "#(0 2 2 4 5 6 7 8 0 9 10 0)"));
+        /* Float now inherits the method of Object, which is cached: its entry moves there. */
+        evaluate("Float removeSelectorSilently: #tsMegaOutdated");
+        assertEquals(1, node.getNumOutdatedClasses());
+        assertEquals(1, node.getNumOutdatedTargets());
+        assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
         assertEquals(0, node.getNumOutdatedClasses());
         assertEquals(7, node.getNumCachedClasses());
+        /* The target of the removed method makes room for another one. */
+        for (int i = 0; i < 2; i++) {
+            assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
+        }
+        assertEquals(0, node.getNumOutdatedTargets());
+        assertEquals(8, node.getNumCachedTargets());
     }
 
     @Test
@@ -155,6 +167,53 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendInstall: x]) = #(3 3 1)"));
         evaluate("String removeSelectorSilently: #tsInstall");
         assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendInstall: x]) = #(1 1 1)"));
+    }
+
+    /**
+     * Removing a method must release the sends that are bound to it, although neither the classes
+     * their lookups went through nor the method itself changed.
+     */
+    @Test
+    public void testSendsAfterMethodRemoval() {
+        patchMethod("Object", "tsRemovalProbe", "tsRemovalProbe ^ #super");
+        patchMethod("OrderedCollection", "tsRemovalProbe", "tsRemovalProbe ^ #sub");
+        patchMethod("Object", "tsRemovalCaller:", "tsRemovalCaller: obj ^ [obj tsRemovalProbe] on: MessageNotUnderstood do: [:e | e return: #dnu]");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| coll results |",
+                        "coll := OrderedCollection new.",
+                        "results := OrderedCollection new.",
+                        "1 to: 3 do: [:i | results add: (nil tsRemovalCaller: coll)].",
+                        "OrderedCollection removeSelectorSilently: #tsRemovalProbe.",
+                        "1 to: 3 do: [:i | results add: (nil tsRemovalCaller: coll)].",
+                        "Object removeSelectorSilently: #tsRemovalProbe.",
+                        "1 to: 3 do: [:i | results add: (nil tsRemovalCaller: coll)].",
+                        "Object removeSelectorSilently: #tsRemovalCaller:.",
+                        "results asArray = #(#sub #sub #sub #super #super #super #dnu #dnu #dnu)")));
+    }
+
+    /**
+     * The target of a removed method is outdated, so that the send site can replace it. Removing a
+     * method only flushes its selector, not the method.
+     */
+    @Test
+    public void testRemovedMethodReleasesTarget() {
+        patchMethod("Object", "tsRemovedTarget", "tsRemovedTarget ^ 1");
+        patchMethod("String", "tsRemovedTarget", "tsRemovedTarget ^ 2");
+        defineSender("tsSendRemovedTarget", "tsRemovedTarget");
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendRemovedTarget: x]) = #(2 2 1)"));
+        final Dispatch0Node node = findSendNode("tsSendRemovedTarget", "tsRemovedTarget");
+        assertEquals(2, node.getNumCachedTargets());
+        assertEquals(0, node.getNumOutdatedTargets());
+        evaluate("String removeSelectorSilently: #tsRemovedTarget");
+        assertEquals(1, node.getNumOutdatedTargets());
+        assertEquals(2, node.getNumOutdatedClasses());
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendRemovedTarget: x]) = #(1 1 1)"));
+        assertEquals(0, node.getNumOutdatedClasses());
+        /* A method that replaces an inherited one must not be affected. */
+        patchMethod("Symbol", "tsRemovedTarget", "tsRemovedTarget ^ 3");
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendRemovedTarget: x]) = #(1 3 1)"));
+        assertEquals(2, node.getNumCachedTargets());
+        assertEquals(0, node.getNumOutdatedTargets());
     }
 
     @Test

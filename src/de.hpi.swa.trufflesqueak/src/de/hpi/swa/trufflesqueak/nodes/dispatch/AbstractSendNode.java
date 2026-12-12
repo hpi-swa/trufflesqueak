@@ -202,10 +202,21 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             return replaceOutdatedDirectNode(indexOf(outdatedEntry.node), target, fromCompiledCode);
         }
         /* Targets without class entries are found via lookup, which requires a method. */
-        if (directNodes.length >= CacheLimits.SEND_TARGET_CACHE_LIMIT || !canAddClass && !target.isMethod()) {
+        if (!canAddClass && !target.isMethod()) {
             return null;
         }
-        return appendDirectNode(target);
+        for (int i = 0; i < directNodes.length; i++) {
+            final AbstractDispatchDirectNode node = directNodes[i];
+            if (!node.isTargetValid() && node.getNumClasses() == 0) {
+                /*
+                 * An outdated target that no class resolves to anymore (for example, a removed
+                 * method). Without class entries, it is only part of compiled code for the
+                 * megamorphic lookup.
+                 */
+                return megamorphicLookup ? replaceOutdatedDirectNode(i, target, fromCompiledCode) : replaceDirectNode(i, target);
+            }
+        }
+        return directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT ? appendDirectNode(target) : null;
     }
 
     private AbstractDispatchDirectNode replaceOutdatedDirectNode(final int index, final DispatchTarget target, final boolean fromCompiledCode) {
@@ -393,6 +404,17 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 if (!entry.assumption.isValid()) {
                     count++;
                 }
+            }
+        }
+        return count;
+    }
+
+    /** Returns the number of cached targets that are no longer valid. */
+    public final int getNumOutdatedTargets() {
+        int count = 0;
+        for (final AbstractDispatchDirectNode node : directNodes) {
+            if (!node.isTargetValid()) {
+                count++;
             }
         }
         return count;

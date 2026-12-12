@@ -750,6 +750,21 @@ public final class SqueakImageContext {
         }
     }
 
+    /**
+     * Removing a method only flushes its selector (primitive 119), the method itself is not
+     * flushed (primitive 116). If the method that a lookup used to find is no longer installed in
+     * its class, release everything that is still bound to it: send sites can then replace its
+     * target instead of keeping a target that no lookup returns anymore.
+     */
+    private static void releaseIfRemoved(final NativeObject selector, final Object oldLookupResult) {
+        if (oldLookupResult instanceof final CompiledCodeObject oldMethod) {
+            final ClassObject methodClass = oldMethod.getMethodClassOrNullSlow();
+            if (methodClass == null || !methodClass.isNotForwarded() || methodClass.lookupInMethodDictSlow(selector) != oldMethod) {
+                oldMethod.invalidateCallTargetStable("method removed");
+            }
+        }
+    }
+
     /** Registers the assumption with the classes from {@code startClass} up to {@code lastClass}. */
     private static void registerWithClasses(final Assumption assumption, final ClassObject startClass, final ClassObject lastClass) {
         ClassObject currentClass = startClass;
@@ -795,6 +810,7 @@ public final class SqueakImageContext {
                     } else if (startClass == null || !startClass.isNotForwarded() || !lookupAssumption.isFor(startClass.lookupInMethodDictSlow(selector))) {
                         lookupAssumption.assumption.invalidate("primitive 119");
                         iterator.remove();
+                        releaseIfRemoved(selector, lookupAssumption.lookupResult.get());
                     }
                 }
             }
