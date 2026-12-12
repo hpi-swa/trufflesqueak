@@ -187,6 +187,14 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             if (node == null && outdatedEntry != null && !outdatedEntry.node.isTargetValid()) {
                 /* The method of the class was replaced: the new target takes the place of the old. */
                 node = replaceDirectNode(indexOf(outdatedEntry.node), target);
+                if (fromCompiledCode) {
+                    /*
+                     * The cache has the same form as before. Compiled code must not deoptimize
+                     * for the next replacement of the method again.
+                     */
+                    enterMegamorphicLookup();
+                    enterMegamorphicCall();
+                }
             }
             if (node == null) {
                 /* Targets without class entries are found via lookup, which requires a method. */
