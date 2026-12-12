@@ -102,6 +102,36 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         assertTrue(node.isMegamorphicCall());
     }
 
+    /**
+     * At a send site with megamorphic calls and a full target cache, a cached class whose lookup
+     * changes to a target that is not cached must lose its outdated entry.
+     */
+    @Test
+    public void testOutdatedClassWithMegamorphicCalls() {
+        final String[] classes = {"Object", "SmallInteger", "String", "Symbol", "UndefinedObject", "True", "False", "Character", "Float", "Array", "OrderedCollection"};
+        for (int i = 0; i < classes.length; i++) {
+            patchMethod(classes[i], "tsMegaOutdated", "tsMegaOutdated ^ " + i);
+        }
+        defineSender("tsSendMegaOutdated", "tsMegaOutdated");
+        assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 3 4 5 6 7 8 0 9 10 0)"));
+        final Dispatch0Node node = findSendNode("tsSendMegaOutdated", "tsMegaOutdated");
+        assertTrue(node.isMegamorphicCall());
+        assertEquals(8, node.getNumCachedClasses());
+        /* SmallInteger now inherits the method of Object, which is not among the cached targets. */
+        evaluate("SmallInteger removeSelectorSilently: #tsMegaOutdated");
+        assertEquals(1, node.getNumOutdatedClasses());
+        for (int i = 0; i < 2; i++) {
+            assertTrue(sendToAll("tsSendMegaOutdated", "#(0 2 3 4 5 6 7 8 0 9 10 0)"));
+        }
+        assertEquals(0, node.getNumOutdatedClasses());
+        assertEquals(7, node.getNumCachedClasses());
+        /* Symbol now inherits the method of String, which is cached: its entry is refreshed. */
+        evaluate("Symbol removeSelectorSilently: #tsMegaOutdated");
+        assertTrue(sendToAll("tsSendMegaOutdated", "#(0 2 2 4 5 6 7 8 0 9 10 0)"));
+        assertEquals(0, node.getNumOutdatedClasses());
+        assertEquals(7, node.getNumCachedClasses());
+    }
+
     @Test
     public void testDoesNotUnderstand() {
         patchMethod("Object", "tsSendUnknown:", "tsSendUnknown: x ^ [x tsUnknownSelector] on: MessageNotUnderstood do: [:e | e return: e message selector]");
