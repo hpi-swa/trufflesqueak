@@ -89,6 +89,55 @@ public final class BecomeOneWayTest extends AbstractSqueakTestCaseWithImage {
     }
 
     @Test
+    public void testLazyChainsWithSharedTargets() {
+        final AbstractSqueakObjectWithClassAndHash a = newDummyObject();
+        final AbstractSqueakObjectWithClassAndHash b = newDummyObject();
+        final AbstractSqueakObjectWithClassAndHash c = newDummyObject();
+        final AbstractSqueakObjectWithClassAndHash d = newDummyObject();
+        final AbstractSqueakObjectWithClassAndHash e = newDummyObject();
+
+        // A -> C and B -> C in separate calls, then C -> D must redirect both A and B to D.
+        image.objectGraphUtils.pointersBecomeOneWay(new Object[]{a}, new Object[]{c}, false);
+        image.objectGraphUtils.pointersBecomeOneWay(new Object[]{b}, new Object[]{c}, false);
+        image.objectGraphUtils.pointersBecomeOneWay(new Object[]{c}, new Object[]{d}, false);
+        assertSame(d, a.resolveForwardingPointer());
+        assertSame(d, b.resolveForwardingPointer());
+        assertSame(d, c.resolveForwardingPointer());
+        assertTrue(d.isNotForwarded());
+
+        // Extending the chain again (D -> E) must redirect all earlier sources once more.
+        image.objectGraphUtils.pointersBecomeOneWay(new Object[]{d}, new Object[]{e}, false);
+        for (final AbstractSqueakObjectWithClassAndHash object : new AbstractSqueakObjectWithClassAndHash[]{a, b, c, d}) {
+            assertSame(e, object.resolveForwardingPointer());
+        }
+        assertTrue(e.isNotForwarded());
+
+        image.objectGraphUtils.unfollow();
+        assertFalse(image.objectGraphUtils.isUnfollowNeeded());
+
+        // After a full traversal, the reverse index must not redirect objects of earlier chains.
+        final AbstractSqueakObjectWithClassAndHash f = newDummyObject();
+        image.objectGraphUtils.pointersBecomeOneWay(new Object[]{e}, new Object[]{f}, false);
+        assertSame(f, e.resolveForwardingPointer());
+        assertTrue(f.isNotForwarded());
+
+        image.objectGraphUtils.unfollow();
+
+        assertEquals(BooleanObject.TRUE, evaluate("""
+                        | a b c d refs |
+                        a := Object new.
+                        b := Object new.
+                        c := Object new.
+                        d := Object new.
+                        refs := { a. b. c }.
+                        { a } elementsForwardIdentityTo: { c }.
+                        { b } elementsForwardIdentityTo: { c }.
+                        { c } elementsForwardIdentityTo: { d }.
+                        refs allSatisfy: [ :each | each == d ]
+                        """));
+    }
+
+    @Test
     public void testLazyChainFollowedByEagerImmediateBecome() {
         assertEquals(BooleanObject.TRUE, evaluate("""
                         | a b refA refB |
