@@ -125,7 +125,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
                         break; // outdated, there is no other node for this target
                     }
                 }
-                if (megamorphicCall) {
+                if (usesMegamorphicCall(lookupResult)) {
                     return megamorphicCallNode.execute(frame, canPrimFail, selector, receiver, arguments, receiverClass, lookupResult);
                 }
             }
@@ -135,7 +135,14 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @HostCompilerDirectives.InliningCutoff
         private Object executeSlowPath(final VirtualFrame frame, final Object receiver, final Object[] arguments, final boolean fromCompiledCode) {
-            final AbstractDispatchDirectNode node = megamorphicCall ? specializeMegamorphicCall(receiver) : specialize(receiver, fromCompiledCode);
+            if (megamorphicLookup) {
+                final ClassObject receiverClass = lookupClass(receiver);
+                final Object lookupResult = lookupMethod(receiverClass);
+                if (usesMegamorphicCall(lookupResult)) {
+                    return megamorphicCallNode.execute(frame, canPrimFail, selector, receiver, arguments, receiverClass, lookupResult);
+                }
+            }
+            final AbstractDispatchDirectNode node = specialize(receiver, fromCompiledCode);
             if (node != null) {
                 return executeDirect((DispatchDirectNaryNode) node, frame, receiver, arguments);
             } else {

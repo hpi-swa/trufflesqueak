@@ -37,9 +37,12 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractDispatchDirectNode.ClassE
  * classes are cached anymore. Every receiver is looked up in the global method cache and the result
  * is compared against the cached targets, so that the call is still direct. All receiver classes
  * cost the same, independent of the order in which the send site saw them.</li>
- * <li><b>Megamorphic call</b> (more than {@link CacheLimits#SEND_TARGET_CACHE_LIMIT} targets): sends
- * that miss the cached targets use an indirect call.</li>
+ * <li><b>Megamorphic call</b> (more than {@link CacheLimits#SEND_TARGET_CACHE_LIMIT} targets): no
+ * targets are cached anymore, all sends use an indirect call. Again, all sends cost the same,
+ * independent of the order in which the send site saw their targets.</li>
  * </ol>
+ * Lookup results that are not cached as targets of the megamorphic lookup (lookup failures, objects
+ * as methods, methods with an unexpected number of arguments) use the indirect call as well.
  *
  * <p>
  * Subclasses implement {@code execute} for a specific number of arguments, with one path for the
@@ -58,7 +61,10 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
      */
     private Object interpreterCache;
     @CompilationFinal protected boolean megamorphicLookup;
+    /** All sends use the megamorphic call node, there are no direct dispatch nodes. */
     @CompilationFinal protected boolean megamorphicCall;
+    /** The megamorphic call node exists and is used for lookup results that are not cached. */
+    @CompilationFinal protected boolean megamorphicFallback;
     /** Whether a method with an unexpected number of arguments is a primitive failure (perform). */
     protected final boolean canPrimFail;
 
@@ -214,9 +220,12 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
      * @return the node, or {@code null} if the megamorphic call node must be used
      */
     private AbstractDispatchDirectNode specializeMegamorphicLookup(final DispatchTarget target, final boolean fromCompiledCode) {
+        if (megamorphicCall) {
+            return null;
+        }
         if (!target.isMethod()) {
             /* Lookup failures, objects as methods, and wrong numbers of arguments are not cached. */
-            enterMegamorphicCall();
+            enterMegamorphicFallback();
             return null;
         }
         int outdatedIndex = -1;
@@ -230,54 +239,34 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 outdatedIndex = i;
             }
         }
-        if (outdatedIndex >= 0) {
-            if (fromCompiledCode) {
-                /*
-                 * Replacing a target leaves the form of the cache unchanged. Compiled code must
-                 * not deoptimize for the next change of a method again.
-                 */
-                enterMegamorphicCall();
-            }
+        if (outdatedIndex >= 0 && !fromCompiledCode) {
             return replaceDirectNode(outdatedIndex, target);
-        } else if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT) {
-            return appendDirectNode(target);
-        } else {
-            enterMegamorphicCall();
-            return null;
         }
+        /*
+         * After a deoptimization, an outdated target is not replaced: that would leave the form
+         * of the cache unchanged, and the next change of a method would deoptimize the same
+         * compiled code again. A new target is added instead, until the cache is full.
+         */
+        if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT) {
+            return appendDirectNode(target);
+        }
+        enterMegamorphicCall();
+        return null;
     }
 
     /**
-     * Tries to add the receiver's method to the cache of a send site with megamorphic calls, if
-     * there is room for it or an outdated target that it can replace. Compiled code no longer
-     * deoptimizes at such a site.
-     *
-     * @return the node to dispatch with, or {@code null} if the megamorphic call node must be used
+     * Returns true if a send with the given lookup result uses the megamorphic call node. Only
+     * methods with the expected number of arguments are cached as targets of the megamorphic
+     * lookup (see {@link DispatchTarget#resolve}).
      */
-    protected final AbstractDispatchDirectNode specializeMegamorphicCall(final Object receiver) {
-        CompilerAsserts.neverPartOfCompilation();
-        if (hasRoomForTarget() && isMethodWithExpectedNumArgs(lookupMethod(lookupClass(receiver)))) {
-            return specialize(receiver, false);
-        } else {
-            return null;
-        }
-    }
-
-    private boolean hasRoomForTarget() {
-        if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT) {
+    protected final boolean usesMegamorphicCall(final Object lookupResult) {
+        if (megamorphicCall) {
             return true;
+        } else if (megamorphicFallback) {
+            return !(lookupResult instanceof final CompiledCodeObject method && (getNumArgs() == DispatchTarget.ANY_NUM_ARGS || method.getNumArgs() == getNumArgs()));
+        } else {
+            return false;
         }
-        for (final AbstractDispatchDirectNode node : directNodes) {
-            if (!node.isTargetValid()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Only methods with the expected number of arguments are cached (see {@link DispatchTarget#resolve}). */
-    private boolean isMethodWithExpectedNumArgs(final Object lookupResult) {
-        return lookupResult instanceof final CompiledCodeObject method && (getNumArgs() == DispatchTarget.ANY_NUM_ARGS || method.getNumArgs() == getNumArgs());
     }
 
     private ClassEntry findClassEntry(final ClassObject receiverClass) {
@@ -433,9 +422,21 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         }
     }
 
+    private void enterMegamorphicFallback() {
+        if (!megamorphicFallback) {
+            createMegamorphicCallNode();
+            megamorphicFallback = true;
+        }
+    }
+
+    /**
+     * Switches to megamorphic calls. Targets are no longer cached, so that all sends of this site
+     * cost the same.
+     */
     private void enterMegamorphicCall() {
         if (!megamorphicCall) {
-            createMegamorphicCallNode();
+            enterMegamorphicFallback();
+            directNodes = NO_NODES;
             megamorphicCall = true;
             reportPolymorphicSpecialize();
         }

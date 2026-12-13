@@ -98,45 +98,65 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
             assertTrue(sendToAll("tsSendManyTargets", "#(1 2 3 4 5 6 7 8 0 9 10 0)"));
         }
         final Dispatch0Node node = findSendNode("tsSendManyTargets", "tsManyTargets");
-        assertEquals(8, node.getNumCachedTargets());
+        /* With too many targets, none is cached: all sends use the megamorphic call. */
+        assertEquals(0, node.getNumCachedTargets());
         assertTrue(node.isMegamorphicLookup());
         assertTrue(node.isMegamorphicCall());
     }
 
     /**
-     * At a send site with megamorphic calls, no classes are cached. Targets follow changed lookups,
-     * and the target of a removed method makes room for another one.
+     * At a send site with megamorphic calls, neither classes nor targets are cached, and sends
+     * follow changed lookups.
      */
     @Test
-    public void testTargetsWithMegamorphicCalls() {
+    public void testMegamorphicCallsFollowLookups() {
         /* Symbol inherits the method of String. */
         final String[] classes = {"Object", "SmallInteger", "String", "UndefinedObject", "True", "False", "Character", "Float", "Array", "OrderedCollection"};
         for (int i = 0; i < classes.length; i++) {
-            patchMethod(classes[i], "tsMegaTargets", "tsMegaTargets ^ " + i);
+            patchMethod(classes[i], "tsMegaCalls", "tsMegaCalls ^ " + i);
         }
-        defineSender("tsSendMegaTargets", "tsMegaTargets");
-        assertTrue(sendToAll("tsSendMegaTargets", "#(1 2 2 3 4 5 6 7 0 8 9 0)"));
-        final Dispatch0Node node = findSendNode("tsSendMegaTargets", "tsMegaTargets");
+        defineSender("tsSendMegaCalls", "tsMegaCalls");
+        assertTrue(sendToAll("tsSendMegaCalls", "#(1 2 2 3 4 5 6 7 0 8 9 0)"));
+        final Dispatch0Node node = findSendNode("tsSendMegaCalls", "tsMegaCalls");
         assertTrue(node.isMegamorphicCall());
         assertEquals(0, node.getNumCachedClasses());
-        assertEquals(8, node.getNumCachedTargets());
-        /* A new method for Symbol: all cached targets are still valid, there is no room for it. */
-        patchMethod("Symbol", "tsMegaTargets", "tsMegaTargets ^ 99");
-        for (int i = 0; i < 2; i++) {
-            assertTrue(sendToAll("tsSendMegaTargets", "#(1 2 99 3 4 5 6 7 0 8 9 0)"));
+        assertEquals(0, node.getNumCachedTargets());
+        patchMethod("Symbol", "tsMegaCalls", "tsMegaCalls ^ 99");
+        assertTrue(sendToAll("tsSendMegaCalls", "#(1 2 99 3 4 5 6 7 0 8 9 0)"));
+        evaluate("Float removeSelectorSilently: #tsMegaCalls");
+        assertTrue(sendToAll("tsSendMegaCalls", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
+        assertEquals(0, node.getNumCachedTargets());
+    }
+
+    /**
+     * At a send site with megamorphic lookup, the target of a removed method is replaced, and
+     * receivers that do not understand the message do not affect the cached targets.
+     */
+    @Test
+    public void testMegamorphicLookupTargets() {
+        final String[] classes = {"SmallInteger", "String", "Float"};
+        for (int i = 0; i < classes.length; i++) {
+            patchMethod(classes[i], "tsMegaLookup", "tsMegaLookup ^ " + (i + 1));
         }
-        assertEquals(0, node.getNumOutdatedTargets());
-        assertEquals(8, node.getNumCachedTargets());
-        /* Float now inherits the method of Object. Its own method is removed and outdated. */
-        evaluate("Float removeSelectorSilently: #tsMegaTargets");
-        assertEquals(1, node.getNumOutdatedTargets());
+        defineSender("tsSendMegaLookup", "tsMegaLookup");
+        final String sendToAllOrZero = "(" + RECEIVERS + " collect: [:x | [Object new tsSendMegaLookup: x] on: MessageNotUnderstood do: [:e | e return: 0]]) = ";
         for (int i = 0; i < 2; i++) {
-            assertTrue(sendToAll("tsSendMegaTargets", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
+            assertTrue((boolean) evaluate(sendToAllOrZero + "#(1 2 2 0 0 0 0 3 0 0 0 0)"));
         }
-        /* The target of the removed method made room for another one. */
-        assertEquals(0, node.getNumOutdatedTargets());
-        assertEquals(8, node.getNumCachedTargets());
+        final Dispatch0Node node = findSendNode("tsSendMegaLookup", "tsMegaLookup");
+        assertTrue(node.isMegamorphicLookup());
+        assertFalse(node.isMegamorphicCall());
         assertEquals(0, node.getNumCachedClasses());
+        assertEquals(3, node.getNumCachedTargets());
+        evaluate("Float removeSelectorSilently: #tsMegaLookup");
+        assertEquals(1, node.getNumOutdatedTargets());
+        patchMethod("Symbol", "tsMegaLookup", "tsMegaLookup ^ 4");
+        for (int i = 0; i < 2; i++) {
+            assertTrue((boolean) evaluate(sendToAllOrZero + "#(1 2 4 0 0 0 0 0 0 0 0 0)"));
+        }
+        assertEquals(0, node.getNumOutdatedTargets());
+        assertEquals(3, node.getNumCachedTargets());
+        assertFalse(node.isMegamorphicCall());
     }
 
     @Test
