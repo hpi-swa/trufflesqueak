@@ -30,6 +30,36 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
+     * Restarting a handler context modifies a context that is active on the Truffle stack, which
+     * forces the stack to the heap.
+     */
+    @Test
+    public void testRetry() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| tries results |",
+                        "results := (1 to: 50) collect: [:i |",
+                        "  tries := 0.",
+                        "  [tries := tries + 1. tries < 3 ifTrue: [Error signal]. tries] on: Error do: [:e | e retry]].",
+                        "(results allSatisfy: [:each | each = 3])",
+                        "  and: [([Error signal. 1] on: Error do: [:e | e retryUsing: [2]]) = 2]")));
+    }
+
+    /**
+     * The frame of a block context that answers a non-local return leaves the Truffle stack without
+     * being unwound or terminated, so its context is not marked inactive. Modifying the context
+     * afterwards must not unwind over and over again.
+     */
+    @Test
+    public void testModifyContextAfterNonLocalReturn() {
+        patchMethod("Object", "tsNonLocalReturnProbe:", "tsNonLocalReturnProbe: aBlock ^ [aBlock value: thisContext. ^ 1] value");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| ctx result |",
+                        "result := nil tsNonLocalReturnProbe: [:c | ctx := c].",
+                        "ctx privRefresh.",
+                        "result = 1 and: [ctx pc = ctx method initialPC]")));
+    }
+
+    /**
      * A context that was suspended in a method must see changes to the method's bytecodes when it
      * is resumed, even if contexts of that method have been resumed before.
      */
