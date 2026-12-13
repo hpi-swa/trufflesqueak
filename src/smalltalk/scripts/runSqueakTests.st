@@ -96,16 +96,13 @@
 
     {
         AllocationTest -> #(#testOutOfMemorySignal). "allocating huge empty Arrays does not signal OutOfMemory"
-        BitBltTest -> #(#testAllAlphasRgbMul). "expects the rounding of an outdated BitBltSimulation>>#rgbMul:with:, as implemented by the VM of the Squeak 6.0 release"
-        CompilerExceptionsTest -> #(#testUnknownSelector). "selects the wrong interval, flagged as flaky in the image"
-        HelpBrowserTest -> #(#testRegistration). "the Help Browser is not registered in the world menu of the test image"
         IslandVMTweaksTestCase -> #(#testEmptyReplace #testForgivingPrims). "primitives that take their receiver as an argument are not supported"
         ObjectTest -> #(#testEvaluateWheneverChangeIn #testEvaluateWheneverChangeInTransparent). "become EmptyObject->PointersObject not yet supported"
         ObjectTest -> #(#testPinning). "pinning (primitives 183 and 184) not supported"
-        PackageDependencyTest -> #(#testBalloon #testPreferenceBrowser #testSUnit). "packages loaded into the test image add dependencies"
+        PackageDependencyTest -> #(#testPreferenceBrowser #testSUnit). "packages loaded into the test image add dependencies"
         SequenceableCollectionTest -> #(#testDoWithIndexDeprecation). "packages loaded into the test image send #doWithIndex:"
         SmallIntegerTest -> #(#testMaxVal #testMinVal #testPrintString). "assume SmallIntegers are 31 or 61 bit rather than 64 bit (long)."
-        WorldStateTest -> #(#testActiveVariablesObsoletion #testWorldVariableObsoletion). "packages loaded into the test image reference the variables"
+        WorldStateTest -> #(#testWorldVariableObsoletion). "packages loaded into the test image reference the variables"
     } collect: [:assoc | | testCase |
         testCase := assoc key.
         assoc value do: [:sel | failingTests add: (testCase selector: sel) ]].
