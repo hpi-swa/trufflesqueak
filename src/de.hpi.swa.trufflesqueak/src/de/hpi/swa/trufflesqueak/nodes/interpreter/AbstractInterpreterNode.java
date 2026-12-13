@@ -46,6 +46,7 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
@@ -124,6 +125,14 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
 
     @Override
     public abstract Object execute(VirtualFrame frame, int startPC, int startSP);
+
+    /**
+     * Stores into the sender of an active context do not require unwinding it: the context records
+     * the modified sender, and its frame returns with a NonVirtualReturn (see handleNormalReturn).
+     */
+    protected static final boolean isContextIVStoreOtherThanSender(final int index) {
+        return index != CONTEXT.SENDER_OR_NIL && index < CONTEXT.INST_SIZE;
+    }
 
     /**
      * The following Smalltalk snippet evaluates to true, proving that all methods

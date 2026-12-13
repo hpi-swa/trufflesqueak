@@ -88,4 +88,23 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
         assertEquals(128512L, context.eval("smalltalk", "'\ud83d\ude00' first asInteger").asLong());
         assertEquals(3L, context.eval("smalltalk", "'abc' size").asLong());
     }
+
+    /**
+     * Generators swap the senders of active contexts (Context>>#swapSender:), which does not
+     * require unwinding the Truffle stack.
+     */
+    @Test
+    public void testGenerators() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| squares fibs interleaved g1 g2 |",
+                        "squares := (Generator on: [:g | 1 to: 100 do: [:i | g yield: i * i]]) upToEnd.",
+                        "fibs := Generator on: [:g | | a b | a := 0. b := 1. [g yield: a. b := a + (a := b)] repeat].",
+                        "g1 := Generator on: [:g | #(1 2 3) do: [:x | g yield: x]].",
+                        "g2 := Generator on: [:g | #(#a #b #c) do: [:x | g yield: x]].",
+                        "interleaved := OrderedCollection new.",
+                        "[g1 atEnd] whileFalse: [interleaved add: g1 next; add: g2 next].",
+                        "squares = ((1 to: 100) collect: [:i | i * i]) asOrderedCollection",
+                        "  and: [(fibs next: 10) asArray = #(0 1 1 2 3 5 8 13 21 34)",
+                        "  and: [interleaved asArray = #(1 #a 2 #b 3 #c)]]")));
+    }
 }
