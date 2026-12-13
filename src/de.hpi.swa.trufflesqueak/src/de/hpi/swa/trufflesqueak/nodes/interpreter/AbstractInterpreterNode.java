@@ -85,6 +85,9 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     private static final short FOLLOW_OBJECT = 1 << 12;
     private static final short FOLLOW_OTHER = 1 << 13;
 
+    /* See returnToModifiedSender(). */
+    private static final int MAX_NESTED_RESUMES = 64;
+
     protected final CompiledCodeObject code;
     protected final boolean isBlock;
     private final boolean modifiesContext;
@@ -390,7 +393,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
             enter(currentPC, profile, BRANCH1);
             final Object sender = FrameAccess.getSender(frame);
             if (sender instanceof final ContextObject ctx && !ctx.isDead()) {
-                throw new NonVirtualReturn(result, ctx);
+                throw returnToModifiedSender(getContext(), ctx, result);
             } else {
                 throw cannotReturn(frame, pc, sp, result);
             }
@@ -476,6 +479,32 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
                 throw suspendActiveProcess(getContext(), frame.materialize());
             }
         }
+    }
+
+    /**
+     * Returns {@code value} to {@code target}, the modified sender of a returning frame. Instead
+     * of unwinding to the top-level loop with a NonVirtualReturn, a target that is not on the
+     * Truffle stack is resumed right here, and so is the sender it returns to, like the top-level
+     * loop would do. This ends with a NonVirtualReturn to the first context that is on the Truffle
+     * stack (or that cannot be resumed here), so it never returns normally.
+     */
+    @TruffleBoundary
+    private static NonVirtualReturn returnToModifiedSender(final SqueakImageContext image, final ContextObject target, final Object value) {
+        ContextObject current = target;
+        Object currentValue = value;
+        while (image.nestedResumes < MAX_NESTED_RESUMES && !current.isPotentiallyActiveOnTruffleStack() && !current.isDead() &&
+                        current.getSender() instanceof final ContextObject sender && !sender.isDead()) {
+            current.push(currentValue);
+            image.nestedResumes++;
+            try {
+                currentValue = current.getResumptionCallTarget().call(FrameAccess.newResumeArguments(current));
+            } finally {
+                image.nestedResumes--;
+            }
+            /* `current` returned normally, so to the sender it had when it was resumed. */
+            current = sender;
+        }
+        return new NonVirtualReturn(currentValue, current);
     }
 
     @TruffleBoundary

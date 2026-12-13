@@ -60,6 +60,24 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
+     * A return to a modified sender that is not on the Truffle stack resumes that sender, and the
+     * senders it returns to, in place. Here, the frames of the recursion are forced to the heap by
+     * a process switch, so the return skips one level and then returns through 98 contexts, more
+     * than are resumed in place (the rest return through the top-level loop). Without the process
+     * switch, the recursion is on the Truffle stack and the return unwinds to it.
+     */
+    @Test
+    public void testReturnsToModifiedSenders() {
+        patchMethod("Object", "tsModifiedSenderProbe:switch:", "tsModifiedSenderProbe: n switch: aBoolean " +
+                        "n = 0 ifTrue: [aBoolean ifTrue: [[nil] forkAt: Processor activePriority. Processor yield]. thisContext privSender: thisContext sender sender. ^ 0]. " +
+                        "^ (self tsModifiedSenderProbe: n - 1 switch: aBoolean) + 1");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "(nil tsModifiedSenderProbe: 100 switch: true) = 99",
+                        "  and: [(nil tsModifiedSenderProbe: 100 switch: false) = 99",
+                        "  and: [((1 to: 20) collect: [:i | nil tsModifiedSenderProbe: i switch: i odd]) = (0 to: 19) asArray]]")));
+    }
+
+    /**
      * A context that was suspended in a method must see changes to the method's bytecodes when it
      * is resumed, even if contexts of that method have been resumed before.
      */
