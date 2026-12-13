@@ -33,9 +33,10 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractDispatchDirectNode.ClassE
  * <ol>
  * <li><b>Class lookup</b>: all receiver classes are cached, a send is a series of class checks
  * followed by a direct call.</li>
- * <li><b>Megamorphic lookup</b> (more than {@link CacheLimits#SEND_CLASS_CACHE_LIMIT} classes): the
- * cached classes remain as fast path, other receivers are looked up in the global method cache.
- * The result is compared against the cached targets, so that the call is still direct.</li>
+ * <li><b>Megamorphic lookup</b> (more than {@link CacheLimits#SEND_CLASS_CACHE_LIMIT} classes): no
+ * classes are cached anymore. Every receiver is looked up in the global method cache and the result
+ * is compared against the cached targets, so that the call is still direct. All receiver classes
+ * cost the same, independent of the order in which the send site saw them.</li>
  * <li><b>Megamorphic call</b> (more than {@link CacheLimits#SEND_TARGET_CACHE_LIMIT} targets): sends
  * that miss the cached targets use an indirect call.</li>
  * </ol>
@@ -96,9 +97,9 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                     return entry.assumption.isValid() ? entry.node : null;
                 }
             }
-            if (megamorphicLookup) {
-                return findDirectNodeByLookup(receiverClass);
-            }
+            return null;
+        } else if (megamorphicLookup) {
+            return findDirectNodeByLookup(lookupClass(receiver));
         }
         return null;
     }
@@ -131,10 +132,10 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
      * Whenever compiled code deoptimizes in this node, the cache must change in a way that changes
      * the compiled code, and it must never return to an earlier form. Otherwise, the same code is
      * compiled again and deoptimizes again (a deopt cycle). The cache therefore only grows until
-     * it is megamorphic: classes and targets are never removed, outdated ones are replaced in
-     * place. If compiled code finds an outdated class or target, which happens at send sites whose
-     * classes or methods change frequently, the corresponding lookup becomes megamorphic and no
-     * longer deoptimizes.
+     * it is megamorphic: classes and targets are not removed, outdated ones are replaced in place.
+     * If compiled code finds an outdated class or target, which happens at send sites whose classes
+     * or methods change frequently, the corresponding lookup becomes megamorphic and no longer
+     * deoptimizes.
      *
      * @param fromCompiledCode whether compiled code deoptimized to get here
      * @return the node to dispatch with, or {@code null} if the megamorphic call node must be used
@@ -146,36 +147,30 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         try {
             final LookupClassGuard guard = LookupClassGuard.create(receiver);
             final ClassObject receiverClass = guard.getSqueakClassInternal(this);
-            final ClassEntry outdatedEntry = findClassEntry(receiverClass);
+            final ClassEntry outdatedEntry = megamorphicLookup ? null : findClassEntry(receiverClass);
             if (outdatedEntry != null && outdatedEntry.assumption.isValid()) {
                 return outdatedEntry.node; // added in the meantime
             }
             final Object lookupResult = receiverClass.lookupInMethodDictSlow(selector);
             final DispatchTarget target = DispatchTarget.resolve(selector, receiverClass, lookupResult, getNumArgs(), canPrimFail);
-            if (megamorphicCall) {
-                /* Compiled code no longer deoptimizes here, anything can be updated. */
-                return updateMegamorphic(guard, receiverClass, lookupResult, target, outdatedEntry);
-            }
-            if (outdatedEntry != null && fromCompiledCode) {
-                enterMegamorphicLookup();
+            if (megamorphicLookup) {
+                return specializeMegamorphicLookup(target, fromCompiledCode);
             }
             final boolean canAddClass = outdatedEntry != null || countClasses() < CacheLimits.SEND_CLASS_CACHE_LIMIT;
-            final AbstractDispatchDirectNode node = findOrCreateDirectNode(target, outdatedEntry, canAddClass, fromCompiledCode);
+            final AbstractDispatchDirectNode node = canAddClass && !(outdatedEntry != null && fromCompiledCode) ? findOrCreateDirectNode(target, outdatedEntry) : null;
             if (node == null) {
+                /*
+                 * Too many classes or targets, or compiled code found an outdated class. The
+                 * megamorphic lookup is a new form of the cache, whatever happened before.
+                 */
                 enterMegamorphicLookup();
-                enterMegamorphicCall();
-                return null;
+                return specializeMegamorphicLookup(target, false);
             }
+            final ClassEntry entry = new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node);
             if (outdatedEntry != null) {
-                replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
-            } else if (canAddClass) {
-                node.addClassEntry(new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
+                replaceClassEntry(outdatedEntry, entry);
             } else {
-                enterMegamorphicLookup();
-                if (!target.isMethod()) {
-                    enterMegamorphicCall();
-                    return null;
-                }
+                node.addClassEntry(entry);
             }
             return node;
         } finally {
@@ -185,64 +180,83 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     }
 
     /**
-     * Returns the node for the target, which is created or replaces an outdated node if
-     * necessary.
+     * Returns the node for the target of a send site that caches classes. The node is created, or
+     * replaces an outdated node, if necessary.
      *
      * @return the node, or {@code null} if there is no room for it
      */
-    private AbstractDispatchDirectNode findOrCreateDirectNode(final DispatchTarget target, final ClassEntry outdatedEntry, final boolean canAddClass, final boolean fromCompiledCode) {
+    private AbstractDispatchDirectNode findOrCreateDirectNode(final DispatchTarget target, final ClassEntry outdatedEntry) {
         for (int i = 0; i < directNodes.length; i++) {
             final AbstractDispatchDirectNode node = directNodes[i];
             if (node.getTarget().isSameAs(target)) {
-                return node.isTargetValid() ? node : replaceOutdatedDirectNode(i, target, fromCompiledCode);
+                return node.isTargetValid() ? node : replaceDirectNode(i, target);
             }
         }
         if (outdatedEntry != null && !outdatedEntry.node.isTargetValid()) {
             /* The method of the class was replaced: the new target takes the place of the old. */
-            return replaceOutdatedDirectNode(indexOf(outdatedEntry.node), target, fromCompiledCode);
-        }
-        /* Targets without class entries are found via lookup, which requires a method. */
-        if (!canAddClass && !target.isMethod()) {
-            return null;
+            return replaceDirectNode(indexOf(outdatedEntry.node), target);
         }
         for (int i = 0; i < directNodes.length; i++) {
             final AbstractDispatchDirectNode node = directNodes[i];
             if (!node.isTargetValid() && node.getNumClasses() == 0) {
-                /*
-                 * An outdated target that no class resolves to anymore (for example, a removed
-                 * method). Without class entries, it is only part of compiled code for the
-                 * megamorphic lookup.
-                 */
-                return megamorphicLookup ? replaceOutdatedDirectNode(i, target, fromCompiledCode) : replaceDirectNode(i, target);
+                /* An outdated target that no class resolves to anymore (e.g., a removed method). */
+                return replaceDirectNode(i, target);
             }
         }
         return directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT ? appendDirectNode(target) : null;
     }
 
-    private AbstractDispatchDirectNode replaceOutdatedDirectNode(final int index, final DispatchTarget target, final boolean fromCompiledCode) {
-        final AbstractDispatchDirectNode node = replaceDirectNode(index, target);
-        if (fromCompiledCode) {
-            /*
-             * The cache has the same form as before. Compiled code must not deoptimize for the
-             * next change of the method again.
-             */
-            enterMegamorphicLookup();
+    /**
+     * Returns the node for the target of a send site with megamorphic lookup, where targets are
+     * found by comparing the lookup result.
+     *
+     * @param fromCompiledCode whether compiled code with megamorphic lookup deoptimized to get here
+     * @return the node, or {@code null} if the megamorphic call node must be used
+     */
+    private AbstractDispatchDirectNode specializeMegamorphicLookup(final DispatchTarget target, final boolean fromCompiledCode) {
+        if (!target.isMethod()) {
+            /* Lookup failures, objects as methods, and wrong numbers of arguments are not cached. */
             enterMegamorphicCall();
+            return null;
         }
-        return node;
+        int outdatedIndex = -1;
+        for (int i = 0; i < directNodes.length; i++) {
+            final AbstractDispatchDirectNode node = directNodes[i];
+            if (node.isTargetValid()) {
+                if (node.getTarget().isSameAs(target)) {
+                    return node; // added in the meantime
+                }
+            } else if (outdatedIndex < 0 || node.getTarget().isSameAs(target)) {
+                outdatedIndex = i;
+            }
+        }
+        if (outdatedIndex >= 0) {
+            if (fromCompiledCode) {
+                /*
+                 * Replacing a target leaves the form of the cache unchanged. Compiled code must
+                 * not deoptimize for the next change of a method again.
+                 */
+                enterMegamorphicCall();
+            }
+            return replaceDirectNode(outdatedIndex, target);
+        } else if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT) {
+            return appendDirectNode(target);
+        } else {
+            enterMegamorphicCall();
+            return null;
+        }
     }
 
     /**
-     * Updates the cache of a send site with megamorphic calls for a receiver that missed it, if
-     * that can help: the class of the receiver has an outdated entry, or there is room for its
-     * method (or an outdated target that it can replace).
+     * Tries to add the receiver's method to the cache of a send site with megamorphic calls, if
+     * there is room for it or an outdated target that it can replace. Compiled code no longer
+     * deoptimizes at such a site.
      *
      * @return the node to dispatch with, or {@code null} if the megamorphic call node must be used
      */
     protected final AbstractDispatchDirectNode specializeMegamorphicCall(final Object receiver) {
         CompilerAsserts.neverPartOfCompilation();
-        final ClassObject receiverClass = lookupClass(receiver);
-        if (findClassEntry(receiverClass) != null || hasRoomForTarget() && isMethodWithExpectedNumArgs(lookupMethod(receiverClass))) {
+        if (hasRoomForTarget() && isMethodWithExpectedNumArgs(lookupMethod(lookupClass(receiver)))) {
             return specialize(receiver, false);
         } else {
             return null;
@@ -261,7 +275,7 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         return false;
     }
 
-    /** Only methods get a target without a class entry (see {@link DispatchTarget#resolve}). */
+    /** Only methods with the expected number of arguments are cached (see {@link DispatchTarget#resolve}). */
     private boolean isMethodWithExpectedNumArgs(final Object lookupResult) {
         return lookupResult instanceof final CompiledCodeObject method && (getNumArgs() == DispatchTarget.ANY_NUM_ARGS || method.getNumArgs() == getNumArgs());
     }
@@ -275,45 +289,6 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             }
         }
         return null;
-    }
-
-    /**
-     * Updates the cache of a send site with megamorphic calls. Compiled code no longer
-     * deoptimizes at such a site, so outdated classes and targets can be replaced or removed
-     * freely.
-     */
-    private AbstractDispatchDirectNode updateMegamorphic(final LookupClassGuard guard, final ClassObject receiverClass, final Object lookupResult, final DispatchTarget target,
-                    final ClassEntry outdatedEntry) {
-        AbstractDispatchDirectNode node = null;
-        int outdatedNodeIndex = -1;
-        for (int i = 0; i < directNodes.length; i++) {
-            if (!directNodes[i].isTargetValid()) {
-                outdatedNodeIndex = i;
-            }
-            if (directNodes[i].getTarget().isSameAs(target)) {
-                node = directNodes[i].isTargetValid() ? directNodes[i] : replaceDirectNode(i, target);
-                break;
-            }
-        }
-        if (node == null) {
-            if (!target.isMethod() && outdatedEntry == null) {
-                return null; // only reachable through a class entry
-            } else if (outdatedNodeIndex >= 0) {
-                node = replaceDirectNode(outdatedNodeIndex, target);
-            } else if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT) {
-                node = appendDirectNode(target);
-            } else {
-                if (outdatedEntry != null) {
-                    /* No room for the new target of the class: do not find its old entry again. */
-                    outdatedEntry.node.removeClassEntry(outdatedEntry);
-                }
-                return null;
-            }
-        }
-        if (outdatedEntry != null) {
-            replaceClassEntry(outdatedEntry, new ClassEntry(guard, receiverClass, DispatchUtils.createLookupAssumption(receiverClass, lookupResult, selector, target), node));
-        }
-        return node;
     }
 
     private AbstractDispatchDirectNode createDirectNode(final DispatchTarget target) {
@@ -361,8 +336,8 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
     }
 
     private void updateInterpreterCache() {
-        final int numClasses = countClasses();
-        if (megamorphicLookup || numClasses > 1) {
+        final int numClasses = megamorphicLookup ? 0 : countClasses();
+        if (numClasses > 1) {
             if (directNodes.length == 1) {
                 interpreterCache = directNodes[0].getClassEntries(); // never modified in place
             } else {
@@ -432,8 +407,27 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         return selector;
     }
 
+    /**
+     * Switches to the megamorphic lookup. Classes are no longer cached, and only valid targets that
+     * the lookup can find (methods) are kept.
+     */
     private void enterMegamorphicLookup() {
         if (!megamorphicLookup) {
+            int numKept = 0;
+            for (final AbstractDispatchDirectNode node : directNodes) {
+                if (node.getTarget().isMethod() && node.isTargetValid()) {
+                    numKept++;
+                }
+            }
+            final AbstractDispatchDirectNode[] newNodes = new AbstractDispatchDirectNode[numKept];
+            int i = 0;
+            for (final AbstractDispatchDirectNode node : directNodes) {
+                if (node.getTarget().isMethod() && node.isTargetValid()) {
+                    node.clearClassEntries();
+                    newNodes[i++] = node;
+                }
+            }
+            directNodes = insert(newNodes);
             megamorphicLookup = true;
             reportPolymorphicSpecialize();
         }

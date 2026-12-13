@@ -80,7 +80,8 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
             assertTrue(sendToAll("tsSendOverflow", "#(1 2 2 1 1 1 1 1 1 1 1 1)"));
         }
         final Dispatch0Node node = findSendNode("tsSendOverflow", "tsOverflow");
-        assertEquals(8, node.getNumCachedClasses());
+        /* With too many classes, none is cached: all of them are looked up and cost the same. */
+        assertEquals(0, node.getNumCachedClasses());
         assertEquals(2, node.getNumCachedTargets());
         assertTrue(node.isMegamorphicLookup());
         assertFalse(node.isMegamorphicCall());
@@ -103,45 +104,39 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
-     * At a send site with megamorphic calls and a full target cache, a cached class whose lookup
-     * changes must not keep its outdated entry: the entry moves to the new target if that is
-     * cached, and is removed if there is no room for the new target.
+     * At a send site with megamorphic calls, no classes are cached. Targets follow changed lookups,
+     * and the target of a removed method makes room for another one.
      */
     @Test
-    public void testOutdatedClassWithMegamorphicCalls() {
+    public void testTargetsWithMegamorphicCalls() {
         /* Symbol inherits the method of String. */
         final String[] classes = {"Object", "SmallInteger", "String", "UndefinedObject", "True", "False", "Character", "Float", "Array", "OrderedCollection"};
         for (int i = 0; i < classes.length; i++) {
-            patchMethod(classes[i], "tsMegaOutdated", "tsMegaOutdated ^ " + i);
+            patchMethod(classes[i], "tsMegaTargets", "tsMegaTargets ^ " + i);
         }
-        defineSender("tsSendMegaOutdated", "tsMegaOutdated");
-        assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 2 3 4 5 6 7 0 8 9 0)"));
-        final Dispatch0Node node = findSendNode("tsSendMegaOutdated", "tsMegaOutdated");
+        defineSender("tsSendMegaTargets", "tsMegaTargets");
+        assertTrue(sendToAll("tsSendMegaTargets", "#(1 2 2 3 4 5 6 7 0 8 9 0)"));
+        final Dispatch0Node node = findSendNode("tsSendMegaTargets", "tsMegaTargets");
         assertTrue(node.isMegamorphicCall());
-        assertEquals(8, node.getNumCachedClasses());
+        assertEquals(0, node.getNumCachedClasses());
         assertEquals(8, node.getNumCachedTargets());
         /* A new method for Symbol: all cached targets are still valid, there is no room for it. */
-        patchMethod("Symbol", "tsMegaOutdated", "tsMegaOutdated ^ 99");
-        assertEquals(1, node.getNumOutdatedClasses());
-        assertEquals(0, node.getNumOutdatedTargets());
+        patchMethod("Symbol", "tsMegaTargets", "tsMegaTargets ^ 99");
         for (int i = 0; i < 2; i++) {
-            assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 99 3 4 5 6 7 0 8 9 0)"));
-        }
-        assertEquals(0, node.getNumOutdatedClasses());
-        assertEquals(7, node.getNumCachedClasses());
-        /* Float now inherits the method of Object, which is cached: its entry moves there. */
-        evaluate("Float removeSelectorSilently: #tsMegaOutdated");
-        assertEquals(1, node.getNumOutdatedClasses());
-        assertEquals(1, node.getNumOutdatedTargets());
-        assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
-        assertEquals(0, node.getNumOutdatedClasses());
-        assertEquals(7, node.getNumCachedClasses());
-        /* The target of the removed method makes room for another one. */
-        for (int i = 0; i < 2; i++) {
-            assertTrue(sendToAll("tsSendMegaOutdated", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
+            assertTrue(sendToAll("tsSendMegaTargets", "#(1 2 99 3 4 5 6 7 0 8 9 0)"));
         }
         assertEquals(0, node.getNumOutdatedTargets());
         assertEquals(8, node.getNumCachedTargets());
+        /* Float now inherits the method of Object. Its own method is removed and outdated. */
+        evaluate("Float removeSelectorSilently: #tsMegaTargets");
+        assertEquals(1, node.getNumOutdatedTargets());
+        for (int i = 0; i < 2; i++) {
+            assertTrue(sendToAll("tsSendMegaTargets", "#(1 2 99 3 4 5 6 0 0 8 9 0)"));
+        }
+        /* The target of the removed method made room for another one. */
+        assertEquals(0, node.getNumOutdatedTargets());
+        assertEquals(8, node.getNumCachedTargets());
+        assertEquals(0, node.getNumCachedClasses());
     }
 
     @Test

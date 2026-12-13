@@ -93,21 +93,11 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
                     }
                 }
             } else {
-                /* Determine the target first, so that there is only one call per target. */
-                Object targetKey = null;
+                /* No class guards here: all receiver classes cost the same. */
+                final ClassObject receiverClass = lookupClass(receiver);
+                final Object lookupResult = lookupMethod(receiverClass);
                 for (final AbstractDispatchDirectNode node : nodes) {
-                    if (node.matchesClass(receiver)) {
-                        targetKey = node.getTargetKey();
-                        break;
-                    }
-                }
-                ClassObject receiverClass = null;
-                if (targetKey == null) {
-                    receiverClass = lookupClass(receiver);
-                    targetKey = lookupMethod(receiverClass);
-                }
-                for (final AbstractDispatchDirectNode node : nodes) {
-                    if (targetKey == node.getTargetKey()) {
+                    if (lookupResult == node.getTargetKey()) {
                         if (node.isTargetValid()) {
                             return ((DispatchDirect0Node) node).execute(frame, receiver);
                         }
@@ -115,11 +105,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
                     }
                 }
                 if (megamorphicCall) {
-                    if (receiverClass == null) {
-                        receiverClass = lookupClass(receiver);
-                        targetKey = lookupMethod(receiverClass);
-                    }
-                    return megamorphicCallNode.execute(frame, canPrimFail, selector, receiver, receiverClass, targetKey);
+                    return megamorphicCallNode.execute(frame, canPrimFail, selector, receiver, receiverClass, lookupResult);
                 }
             }
             CompilerDirectives.transferToInterpreterAndInvalidate();

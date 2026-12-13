@@ -91,6 +91,11 @@ abstract class AbstractDispatchDirectNode extends AbstractNode {
         classEntries = newEntries;
     }
 
+    final void clearClassEntries() {
+        CompilerAsserts.neverPartOfCompilation();
+        classEntries = ClassEntry.NONE;
+    }
+
     final void replaceClassEntry(final ClassEntry oldEntry, final ClassEntry newEntry) {
         CompilerAsserts.neverPartOfCompilation();
         final ClassEntry[] newEntries = classEntries.clone();
