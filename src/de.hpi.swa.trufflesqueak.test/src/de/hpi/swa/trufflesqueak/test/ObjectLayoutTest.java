@@ -19,9 +19,12 @@ import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectReadNodeGen;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectWriteNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 
@@ -160,6 +163,62 @@ public final class ObjectLayoutTest extends AbstractSqueakTestCaseWithDummyImage
             assertSame(object, image.specialObjectsArray);
         }
         assertUnsetPrimitiveFields(obj);
+    }
+
+    @Test
+    public void testCachedAccessWithObsoleteLayouts() {
+        final ClassObject dummyClass = createFreshTestClass();
+        final PointersObject obj1 = instantiate(dummyClass);
+        final PointersObject obj2 = instantiate(dummyClass);
+        writeAndValidate(obj1, 0, 1L);
+        writeAndValidate(obj2, 0, 2L);
+        final ObjectLayout layout = obj1.getLayout();
+        assertSame(layout, obj2.getLayout());
+
+        final AbstractPointersObjectReadNode readNode0 = AbstractPointersObjectReadNodeGen.create();
+        final AbstractPointersObjectReadNode readNode1 = AbstractPointersObjectReadNodeGen.create();
+        final AbstractPointersObjectWriteNode writeNode0 = AbstractPointersObjectWriteNodeGen.create();
+        final AbstractPointersObjectWriteNode writeNode1 = AbstractPointersObjectWriteNodeGen.create();
+        assertEquals(1L, readNode0.execute(obj1, 0));
+        assertSame(NilObject.SINGLETON, readNode1.execute(obj2, 1));
+        writeNode1.executeNil(obj2, 1);
+
+        /* The layout evolves in place: cached nodes must not use the old location of the slot. */
+        writeAndValidate(obj1, 1, 11L);
+        assertSame(layout, obj1.getLayout());
+        assertEquals(11L, readNode1.execute(obj1, 1));
+        assertSame(NilObject.SINGLETON, readNode1.execute(obj2, 1));
+        writeNode1.execute(obj2, 1, 12L);
+        assertEquals(12L, readNode1.execute(obj2, 1));
+
+        /* Generalizing a slot creates a new layout and makes obj2 obsolete. */
+        writeNode0.execute(obj1, 0, dummyClass);
+        assertNotSame(layout, obj1.getLayout());
+        assertSame(layout, obj2.getLayout());
+        assertFalse(layout.isValid());
+        assertSame(dummyClass, readNode0.execute(obj1, 0));
+
+        /* Reads never migrate obsolete objects. */
+        assertEquals(2L, readNode0.execute(obj2, 0));
+        assertEquals(12L, readNode1.execute(obj2, 1));
+        assertSame("Read should not migrate object", layout, obj2.getLayout());
+
+        /* Writes do not migrate them either if the value fits their layout. */
+        writeNode0.execute(obj2, 0, 3L);
+        writeNode1.execute(obj2, 1, 13L);
+        assertSame("Write should not migrate object", layout, obj2.getLayout());
+        assertEquals(3L, readNode0.execute(obj2, 0));
+        assertEquals(3L, obj2.primitive0);
+        assertEquals(13L, readNode1.execute(obj2, 1));
+
+        /* Otherwise, the object is migrated to the latest layout. */
+        writeNode0.execute(obj2, 0, image.bitmapClass);
+        assertSame("Write should migrate object", dummyClass.getLayout(), obj2.getLayout());
+        assertTrue(obj2.getLayout().isValid());
+        assertSame(image.bitmapClass, readNode0.execute(obj2, 0));
+        assertEquals(13L, readNode1.execute(obj2, 1));
+        assertSame(dummyClass, readNode0.execute(obj1, 0));
+        assertEquals(11L, readNode1.execute(obj1, 1));
     }
 
     private static void assertUnsetPrimitiveFields(final AbstractPointersObject obj) {
