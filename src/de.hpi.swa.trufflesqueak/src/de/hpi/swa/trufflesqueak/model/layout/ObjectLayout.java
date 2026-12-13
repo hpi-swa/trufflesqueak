@@ -23,7 +23,7 @@ import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
 public final class ObjectLayout {
     @CompilationFinal(dimensions = 1) private SlotLocation[] locations;
-    private final int numPrimitiveExtension;
+    @CompilationFinal private int numPrimitiveExtension;
     private final int numObjectExtension;
 
     @CompilationFinal private Assumption isValidAssumption = createValidAssumption();
@@ -71,16 +71,21 @@ public final class ObjectLayout {
 
         assert !newLocations[index].isUninitialized();
         assert slotLocationsAreConsecutive(newLocations) : "Locations are not consecutive";
-        if (oldLocation.isUninitialized() && countPrimitiveExtension(newLocations) == numPrimitiveExtension && countObjectExtension(newLocations) == numObjectExtension) {
+        if (oldLocation.isUninitialized() && countObjectExtension(newLocations) == numObjectExtension) {
             /*
              * The slot gets a location that is unset in all objects with this layout (unused
              * storage is always nil or not marked as used), so they remain valid instances.
              * Evolve in place instead of making them obsolete, which would require migrating each
              * of them (e.g., ~12,000 variables in DeltaBlue are created before `determinedBy`,
-             * initialized with nil, is assigned for the first time). All code that depends on the
-             * old locations was invalidated with the old assumption.
+             * initialized with nil, is assigned for the first time). If the location is in the
+             * primitive extension, existing objects have a shorter (or no) extension array and
+             * grow it when the slot is written for the first time (see SlotLocation#isAllocated).
+             * Reads check the used map first. Locations in the object extension are read without
+             * such a check, so the object extension must not grow in place. All code that
+             * depends on the old locations was invalidated with the old assumption.
              */
             locations = newLocations;
+            numPrimitiveExtension = countPrimitiveExtension(newLocations);
             isValidAssumption = createValidAssumption();
             return this;
         }

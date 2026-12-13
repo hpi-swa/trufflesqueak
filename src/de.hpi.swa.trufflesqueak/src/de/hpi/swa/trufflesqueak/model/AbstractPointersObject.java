@@ -97,12 +97,9 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
         object0 = anotherObject.object0;
         object1 = anotherObject.object1;
         object2 = anotherObject.object2;
-        if (anotherObject.primitiveExtension != null) {
-            UnsafeUtils.copyLongs(anotherObject.primitiveExtension, 0, primitiveExtension, 0, anotherObject.primitiveExtension.length);
-        }
-        if (anotherObject.objectExtension != null) {
-            ArrayUtils.arraycopy(anotherObject.objectExtension, 0, objectExtension, 0, anotherObject.objectExtension.length);
-        }
+        /* Extensions of objects with the same layout can differ in length (see SlotLocation). */
+        primitiveExtension = anotherObject.primitiveExtension == null ? null : anotherObject.primitiveExtension.clone();
+        objectExtension = anotherObject.objectExtension == null ? null : anotherObject.objectExtension.clone();
     }
 
     @Override
@@ -174,45 +171,30 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
                 values[i] = oldValue;
             }
         }
-        final int oldLayoutNumPrimitiveExtension = oldLayout.getNumPrimitiveExtension();
+        /*
+         * Bring the extensions to the sizes of the new layout. They can be shorter than the old
+         * layout suggests if that layout evolved in place (see SlotLocation).
+         */
         final int newLayoutNumPrimitiveExtension = newLayout.getNumPrimitiveExtension();
-        if (oldLayoutNumPrimitiveExtension != newLayoutNumPrimitiveExtension) {
-            // primitiveExtension has grown ...
-            if (primitiveExtension == null) {
-                assert oldLayoutNumPrimitiveExtension == 0;
-                // ... primitiveExtension now needed
-                primitiveExtension = newLayout.getFreshPrimitiveExtension();
-            } else {
-                if (newLayoutNumPrimitiveExtension == 0) {
-                    // ... primitiveExtension no longer needed
-                    primitiveExtension = null;
-                } else {
-                    // ... resize primitiveExtension
-                    primitiveExtension = Arrays.copyOf(primitiveExtension, newLayoutNumPrimitiveExtension);
-                }
-            }
+        if (newLayoutNumPrimitiveExtension == 0) {
+            primitiveExtension = null;
+        } else if (primitiveExtension == null) {
+            primitiveExtension = newLayout.getFreshPrimitiveExtension();
+        } else if (primitiveExtension.length != newLayoutNumPrimitiveExtension) {
+            primitiveExtension = Arrays.copyOf(primitiveExtension, newLayoutNumPrimitiveExtension);
         }
-        final int oldLayoutNumObjectExtension = oldLayout.getNumObjectExtension();
         final int newLayoutNumObjectExtension = newLayout.getNumObjectExtension();
-        if (oldLayoutNumObjectExtension != newLayoutNumObjectExtension) {
-            // objectExtension has grown ...
-            if (objectExtension == null) {
-                assert oldLayoutNumObjectExtension == 0;
-                // ... objectExtension now needed
-                objectExtension = newLayout.getFreshObjectExtension();
-            } else if (newLayoutNumObjectExtension == 0) {
-                // ... objectExtension no longer needed
-                objectExtension = null;
-            } else {
-                // ... resize objectExtension
-                objectExtension = Arrays.copyOf(objectExtension, newLayoutNumObjectExtension);
-                for (int i = oldLayoutNumObjectExtension; i < newLayoutNumObjectExtension; i++) {
-                    objectExtension[i] = NilObject.SINGLETON;
-                }
+        if (newLayoutNumObjectExtension == 0) {
+            objectExtension = null;
+        } else if (objectExtension == null) {
+            objectExtension = newLayout.getFreshObjectExtension();
+        } else if (objectExtension.length != newLayoutNumObjectExtension) {
+            final int oldLength = objectExtension.length;
+            objectExtension = Arrays.copyOf(objectExtension, newLayoutNumObjectExtension);
+            for (int i = oldLength; i < newLayoutNumObjectExtension; i++) {
+                objectExtension[i] = NilObject.SINGLETON;
             }
         }
-        assert newLayoutNumPrimitiveExtension == 0 || newLayoutNumPrimitiveExtension == primitiveExtension.length;
-        assert newLayoutNumObjectExtension == 0 || newLayoutNumObjectExtension == objectExtension.length;
 
         for (int i = 0; i < instSize; i++) {
             final Object value = values[i];
@@ -223,8 +205,18 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
             }
         }
         layout = newLayout;
-        assert layout.getNumPrimitiveExtension() == 0 || layout.getNumPrimitiveExtension() == primitiveExtension.length;
-        assert layout.getNumObjectExtension() == 0 || layout.getNumObjectExtension() == objectExtension.length;
+    }
+
+    /** See SlotLocation: called when a slot in an extension is written for the first time. */
+    public final long[] growPrimitiveExtension(final int minLength) {
+        final int newLength = Math.max(minLength, layout.getNumPrimitiveExtension());
+        final long[] oldExtension = primitiveExtension;
+        final long[] newExtension = new long[newLength];
+        if (oldExtension != null) {
+            System.arraycopy(oldExtension, 0, newExtension, 0, oldExtension.length);
+        }
+        primitiveExtension = newExtension;
+        return newExtension;
     }
 
     public final void becomeLayout(final AbstractPointersObject other) {
