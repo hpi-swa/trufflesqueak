@@ -18,6 +18,7 @@ import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -36,6 +37,31 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFacto
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectWriteNodeGen;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
+/**
+ * <h3>Objects with obsolete layouts</h3>
+ *
+ * When the layout of a class evolves, all existing instances keep their (now obsolete) layout. An
+ * obsolete layout still describes correctly where the values of its objects are stored, so such
+ * objects can be accessed without migrating them. Migrating them is preferable nonetheless, because
+ * every additional layout makes accesses polymorphic. Compiled code handles them as follows:
+ * <ol>
+ * <li><b>Migrate and deoptimize</b> ({@code doReadInvalid}, {@code doWriteInvalid}): the slow path
+ * does not merge back into the fast path, so it is free as long as it is not taken. The
+ * deoptimization must not invalidate the code, because migrating an object does not change the
+ * state of the node. Compiled code is therefore left once per obsolete object, which is fine for
+ * the usual case of a few instances created before the layout of their class settled, but not if
+ * a layout change makes thousands of live objects obsolete at once. Each obsolete layout
+ * therefore has a budget of such deoptimizations.</li>
+ * <li><b>Access in place</b> ({@code doReadObsolete}, {@code doWriteObsolete}): once the budget of
+ * a layout is exhausted, nodes cache it like a valid layout, which needs neither a boundary call
+ * nor a deoptimization. Objects are then only migrated when a value does not fit their layout.</li>
+ * <li><b>Migrate behind a boundary</b> ({@code doReadObsoleteGeneric},
+ * {@code doWriteObsoleteGeneric}): if a node sees too many different obsolete layouts. This keeps
+ * the fast path for valid layouts, but the boundary call kills all memory when it merges back.</li>
+ * </ol>
+ * Truffle's object model takes a similar approach: reads never look at the validity of a shape, and
+ * writes update obsolete shapes behind a boundary without deoptimizing.
+ */
 public class AbstractPointersObjectNodes {
     @GenerateInline(false)
     @GenerateUncached
@@ -73,21 +99,42 @@ public class AbstractPointersObjectNodes {
             return accessorNode.executeRead(object);
         }
 
-        @Specialization(guards = "!object.getLayout().isValid()", excludeForUncached = true)
-        protected static final Object doReadInvalid(final AbstractPointersObject object, final long index) {
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout", "cachedLayout.isObsoleteWithoutDeoptBudget()"}, //
+                        limit = "POINTERS_LAYOUT_CACHE_LIMIT", excludeForUncached = true)
+        protected static final Object doReadObsolete(final AbstractPointersObject object, final long index,
+                        @Cached("index") final long cachedIndex,
+                        @Cached("object.getLayout()") final ObjectLayout cachedLayout,
+                        @Cached("create(cachedLayout.getLocation(index), true)") final AbstractSlotLocationAccessorNode accessorNode) {
+            return accessorNode.executeRead(object);
+        }
+
+        @Specialization(guards = {"!layout.isValid()", "layout.hasObsoleteDeoptBudget()"}, excludeForUncached = true)
+        protected static final Object doReadInvalid(final AbstractPointersObject object, final long index,
+                        @Bind("object.getLayout()") final ObjectLayout layout) {
+            final boolean inCompiledCode = CompilerDirectives.inCompiledCode();
             /*
-             * Migrating an object with an obsolete layout is rare (once per object after a layout
-             * change). Deoptimize instead of calling a boundary: a boundary call kills all memory
-             * and its merge back into the fast path prevents read elimination in compiled code.
+             * Migrate before deoptimizing: with the call in between, Graal cannot combine this
+             * deoptimization with the invalidating one of the fall-through behind this
+             * specialization (which would invalidate the code for every obsolete object).
              */
+            object.updateLayout();
             CompilerDirectives.transferToInterpreter();
-            object.updateLayout(); // ensure layout is updated
+            if (inCompiledCode) {
+                layout.consumeObsoleteDeoptBudget();
+            }
+            return doReadGeneric(object, index);
+        }
+
+        @Specialization(guards = "!object.getLayout().isValid()", replaces = {"doReadObsolete", "doReadInvalid"}, excludeForUncached = true)
+        protected static final Object doReadObsoleteGeneric(final AbstractPointersObject object, final long index) {
+            object.updateLayout();
             return doReadGeneric(object, index);
         }
 
         @TruffleBoundary
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doReadCached", "doReadInvalid"})
+        @Specialization(replaces = {"doReadCached", "doReadObsoleteGeneric"})
         protected static final Object doReadGeneric(final AbstractPointersObject object, final long index) {
             return object.getLayout().getLocation(index).read(object);
         }
@@ -135,17 +182,49 @@ public class AbstractPointersObjectNodes {
             }
         }
 
-        @Specialization(guards = "!object.getLayout().isValid()")
-        protected static final void doWriteInvalid(final AbstractPointersObject object, final long index, final Object value) {
-            /* Rare; deoptimize to keep the boundary out of compiled code (see doReadInvalid). */
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout", "cachedLayout.isObsoleteWithoutDeoptBudget()"}, //
+                        limit = "POINTERS_LAYOUT_CACHE_LIMIT", excludeForUncached = true)
+        protected static final void doWriteObsolete(final AbstractPointersObject object, final long index, final Object value,
+                        @Bind final Node node,
+                        @Cached("index") final long cachedIndex,
+                        @Cached("object.getLayout()") final ObjectLayout cachedLayout,
+                        @Cached("create(cachedLayout.getLocation(index), false)") final AbstractSlotLocationAccessorNode accessorNode,
+                        @Cached final InlinedBranchProfile migrateProfile) {
+            if (accessorNode.canStore(value)) {
+                try {
+                    accessorNode.executeWrite(object, value);
+                } catch (final IllegalWriteException e) {
+                    throw CompilerDirectives.shouldNotReachHere("write must succeed", e);
+                }
+            } else {
+                /* Migrates the object behind a boundary. Must not deoptimize (budget exhausted). */
+                migrateProfile.enter(node);
+                doWriteGeneric(object, index, value);
+            }
+        }
+
+        @Specialization(guards = {"!layout.isValid()", "layout.hasObsoleteDeoptBudget()"}, excludeForUncached = true)
+        protected static final void doWriteInvalid(final AbstractPointersObject object, final long index, final Object value,
+                        @Bind("object.getLayout()") final ObjectLayout layout) {
+            final boolean inCompiledCode = CompilerDirectives.inCompiledCode();
+            object.updateLayout(); // before deoptimizing, see doReadInvalid
             CompilerDirectives.transferToInterpreter();
+            if (inCompiledCode) {
+                layout.consumeObsoleteDeoptBudget();
+            }
+            doWriteGeneric(object, index, value);
+        }
+
+        @Specialization(guards = "!object.getLayout().isValid()", replaces = {"doWriteObsolete", "doWriteInvalid"})
+        protected static final void doWriteObsoleteGeneric(final AbstractPointersObject object, final long index, final Object value) {
             object.updateLayout();
             doWriteGeneric(object, index, value);
         }
 
         @TruffleBoundary
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doWriteCached", "doWriteInvalid"})
+        @Specialization(replaces = {"doWriteCached", "doWriteObsoleteGeneric"})
         protected static final void doWriteGeneric(final AbstractPointersObject object, final long index, final Object value) {
             try {
                 object.getLayout().getLocation(index).write(object, value);
@@ -165,6 +244,13 @@ public class AbstractPointersObjectNodes {
         }
     }
 
+    /*
+     * The nodes below cache layouts to make the instance size a constant and delegate accesses to
+     * named instance variables to the nodes above, which handle obsolete layouts. Neither the
+     * instance size nor the variable part depend on the layout of an object, so objects with
+     * obsolete layouts are not migrated here. Their specializations only keep such objects from
+     * replacing the cached specializations with the generic ones.
+     */
     @GenerateInline
     @GenerateUncached
     @GenerateCached(false)
@@ -177,15 +263,13 @@ public class AbstractPointersObjectNodes {
             return cachedLayout.getInstSize();
         }
 
-        @TruffleBoundary
-        @Specialization(guards = "!object.getLayout().isValid()")
-        protected static final int doSizeInvalid(final AbstractPointersObject object) {
-            object.updateLayout(); // ensure layout is updated
+        @Specialization(guards = "object.getLayout().isObsolete()")
+        protected static final int doSizeObsolete(final AbstractPointersObject object) {
             return doSizeGeneric(object);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doSizeCached", "doSizeInvalid"})
+        @Specialization(replaces = {"doSizeCached", "doSizeObsolete"})
         protected static final int doSizeGeneric(final AbstractPointersObject object) {
             return object.getLayout().getInstSize();
         }
@@ -207,16 +291,14 @@ public class AbstractPointersObjectNodes {
             return readNode.execute(object, cachedIndex);
         }
 
-        @TruffleBoundary
-        @Specialization(guards = {"index < object.instsize()", "!object.getLayout().isValid()"})
-        protected static final Object doReadInvalid(final VariablePointersObject object, final long index,
+        @Specialization(guards = {"index < object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final Object doReadObsolete(final VariablePointersObject object, final long index,
                         @Shared("readNode") @Cached final AbstractPointersObjectReadNode readNode) {
-            object.updateLayout(); // ensure layout is updated
             return doReadGeneric(object, index, readNode);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doReadCached", "doReadInvalid"})
+        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doReadCached", "doReadObsolete"})
         protected static final Object doReadGeneric(final VariablePointersObject object, final long index,
                         @Shared("readNode") @Cached final AbstractPointersObjectReadNode readNode) {
             return readNode.execute(object, index);
@@ -230,14 +312,13 @@ public class AbstractPointersObjectNodes {
             return object.getFromVariablePart(cachedIndex - cachedLayout.getInstSize());
         }
 
-        @Specialization(guards = {"index >= object.instsize()", "!object.getLayout().isValid()"})
-        protected static final Object doReadFromVariablePartInvalid(final VariablePointersObject object, final long index) {
-            object.updateLayout(); // ensure layout is updated
+        @Specialization(guards = {"index >= object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final Object doReadFromVariablePartObsolete(final VariablePointersObject object, final long index) {
             return doReadFromVariablePartGeneric(object, index);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = "index >= object.instsize()", replaces = {"doReadFromVariablePartCached", "doReadFromVariablePartInvalid"})
+        @Specialization(guards = "index >= object.instsize()", replaces = {"doReadFromVariablePartCached", "doReadFromVariablePartObsolete"})
         protected static final Object doReadFromVariablePartGeneric(final VariablePointersObject object, final long index) {
             return object.getFromVariablePart(index - object.instsize());
         }
@@ -259,16 +340,14 @@ public class AbstractPointersObjectNodes {
             writeNode.execute(object, cachedIndex, value);
         }
 
-        @TruffleBoundary
-        @Specialization(guards = {"index < object.instsize()", "!object.getLayout().isValid()"})
-        protected static final void doWriteInvalid(final VariablePointersObject object, final long index, final Object value,
+        @Specialization(guards = {"index < object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final void doWriteObsolete(final VariablePointersObject object, final long index, final Object value,
                         @Shared("writeNode") @Cached final AbstractPointersObjectWriteNode writeNode) {
-            object.updateLayout(); // ensure layout is updated
             doWriteGeneric(object, index, value, writeNode);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doWriteCached", "doWriteInvalid"})
+        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doWriteCached", "doWriteObsolete"})
         protected static final void doWriteGeneric(final VariablePointersObject object, final long index, final Object value,
                         @Shared("writeNode") @Cached final AbstractPointersObjectWriteNode writeNode) {
             writeNode.execute(object, index, value);
@@ -282,14 +361,13 @@ public class AbstractPointersObjectNodes {
             object.putIntoVariablePart(cachedIndex - cachedLayout.getInstSize(), value);
         }
 
-        @Specialization(guards = {"index >= object.instsize()", "!object.getLayout().isValid()"})
-        protected static final void doReadFromVariablePartInvalid(final VariablePointersObject object, final long index, final Object value) {
-            object.updateLayout(); // ensure layout is updated
+        @Specialization(guards = {"index >= object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final void doWriteIntoVariablePartObsolete(final VariablePointersObject object, final long index, final Object value) {
             doWriteIntoVariablePartGeneric(object, index, value);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = "index >= object.instsize()", replaces = {"doWriteIntoVariablePartCached", "doReadFromVariablePartInvalid"})
+        @Specialization(guards = "index >= object.instsize()", replaces = {"doWriteIntoVariablePartCached", "doWriteIntoVariablePartObsolete"})
         protected static final void doWriteIntoVariablePartGeneric(final VariablePointersObject object, final long index, final Object value) {
             object.putIntoVariablePart(index - object.instsize(), value);
         }
@@ -311,16 +389,14 @@ public class AbstractPointersObjectNodes {
             return readNode.execute(object, cachedIndex);
         }
 
-        @TruffleBoundary
-        @Specialization(guards = {"index < object.instsize()", "!object.getLayout().isValid()"})
-        protected static final Object doReadInvalid(final WeakVariablePointersObject object, final long index,
+        @Specialization(guards = {"index < object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final Object doReadObsolete(final WeakVariablePointersObject object, final long index,
                         @Shared("readNode") @Cached final AbstractPointersObjectReadNode readNode) {
-            object.updateLayout(); // ensure layout is updated
             return doReadGeneric(object, index, readNode);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doReadCached", "doReadInvalid"})
+        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doReadCached", "doReadObsolete"})
         protected static final Object doReadGeneric(final WeakVariablePointersObject object, final long index,
                         @Shared("readNode") @Cached final AbstractPointersObjectReadNode readNode) {
             return readNode.execute(object, index);
@@ -336,16 +412,15 @@ public class AbstractPointersObjectNodes {
             return object.getFromWeakVariablePart(node, cachedIndex - cachedLayout.getInstSize(), weakRefProfile);
         }
 
-        @Specialization(guards = {"index >= object.instsize()", "!object.getLayout().isValid()"})
-        protected static final Object doReadFromVariablePartInvalid(final WeakVariablePointersObject object, final long index,
+        @Specialization(guards = {"index >= object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final Object doReadFromVariablePartObsolete(final WeakVariablePointersObject object, final long index,
                         @Bind final Node node,
                         @Shared("weakRefProfile") @Cached final InlinedConditionProfile weakRefProfile) {
-            object.updateLayout(); // ensure layout is updated
             return doReadFromVariablePartGeneric(object, index, node, weakRefProfile);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = "index >= object.instsize()", replaces = {"doReadFromVariablePartCached", "doReadFromVariablePartInvalid"})
+        @Specialization(guards = "index >= object.instsize()", replaces = {"doReadFromVariablePartCached", "doReadFromVariablePartObsolete"})
         protected static final Object doReadFromVariablePartGeneric(final WeakVariablePointersObject object, final long index,
                         @Bind final Node node,
                         @Shared("weakRefProfile") @Cached final InlinedConditionProfile weakRefProfile) {
@@ -369,16 +444,14 @@ public class AbstractPointersObjectNodes {
             writeNode.execute(object, cachedIndex, value);
         }
 
-        @TruffleBoundary
-        @Specialization(guards = {"index < object.instsize()", "!object.getLayout().isValid()"})
-        protected static final void doWriteInvalid(final WeakVariablePointersObject object, final long index, final Object value,
+        @Specialization(guards = {"index < object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final void doWriteObsolete(final WeakVariablePointersObject object, final long index, final Object value,
                         @Shared("writeNode") @Cached final AbstractPointersObjectWriteNode writeNode) {
-            object.updateLayout(); // ensure layout is updated
             doWriteGeneric(object, index, value, writeNode);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doWriteCached", "doWriteInvalid"})
+        @Specialization(guards = {"index < object.instsize()"}, replaces = {"doWriteCached", "doWriteObsolete"})
         protected static final void doWriteGeneric(final WeakVariablePointersObject object, final long index, final Object value,
                         @Shared("writeNode") @Cached final AbstractPointersObjectWriteNode writeNode) {
             writeNode.execute(object, index, value);
@@ -395,17 +468,16 @@ public class AbstractPointersObjectNodes {
             object.putIntoWeakVariablePart(node, cachedIndex - cachedLayout.getInstSize(), value, image, primitiveProfile);
         }
 
-        @Specialization(guards = {"index >= object.instsize()", "!object.getLayout().isValid()"})
-        protected static final void doWriteIntoVariablePartInvalid(final WeakVariablePointersObject object, final long index, final Object value,
+        @Specialization(guards = {"index >= object.instsize()", "object.getLayout().isObsolete()"})
+        protected static final void doWriteIntoVariablePartObsolete(final WeakVariablePointersObject object, final long index, final Object value,
                         @Bind final Node node,
                         @Bind final SqueakImageContext image,
                         @Shared("weakRefProfile") @Cached final InlinedConditionProfile weakRefProfile) {
-            object.updateLayout(); // ensure layout is updated
             doWriteIntoVariablePartGeneric(object, index, value, node, image, weakRefProfile);
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = "index >= object.instsize()", replaces = {"doWriteIntoVariablePartCached", "doWriteIntoVariablePartInvalid"})
+        @Specialization(guards = "index >= object.instsize()", replaces = {"doWriteIntoVariablePartCached", "doWriteIntoVariablePartObsolete"})
         protected static final void doWriteIntoVariablePartGeneric(final WeakVariablePointersObject object, final long index, final Object value,
                         @Bind final Node node,
                         @Bind final SqueakImageContext image,
