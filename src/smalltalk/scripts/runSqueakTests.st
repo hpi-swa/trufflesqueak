@@ -1,8 +1,6 @@
 [
     | isLinux isMacOS isWin alphabetically ignoredTests failingTests flakyTests testSuite result retries exitCode |
 
-    ToolSet default: CommandLineToolSet.
-
     FileStream stdout nextPutAll: 'Setting author information for testing ...'; cr; flush.
     Utilities
         authorName: 'TruffleSqueak';
@@ -62,7 +60,7 @@
         "ignored tests"
         BitmapStreamTests -> #(#testMatrixTransform2x3WithImageSegment #testShortIntegerArrayWithImageSegment #testShortPointArrayWithImageSegment #testShortRunArrayWithImageSegment #testWordArrayWithImageSegment). "image segments not supported"
         CompiledCodeInspectorTest -> #(#testDebugConstruction). "times out while inspecting a WeakSet (takes 4s on the OpenSmalltalk VM)"
-        DebuggerTests -> #(#test01UserInterrupt #test03AsyncronousExceptions #test17HandleBlockCannotReturn #test18HandleNestedBlockCannotReturn #test20TerminateProcess #test23TerminateDoubleErrorInEnsure #test24TerminateTripleErrorInEnsure). "require a debugger UI, fail or lock up with CommandLineToolSet (also on the OpenSmalltalk VM)"
+        DebuggerTests -> #(#test01UserInterrupt #test17HandleBlockCannotReturn #test18HandleNestedBlockCannotReturn #test20TerminateProcess #test23TerminateDoubleErrorInEnsure #test24TerminateTripleErrorInEnsure). "require a debugger UI, fail or lock up with CommandLineToolSet (also on the OpenSmalltalk VM)"
         FileSystemGitTests -> #(#testEntrySize). "opens a dialog and waits for user input"
         HtmlReadWriterTest -> #(#test16ImgTag). "requires internet access to download an image"
         LocaleTest -> #(#test04InstallFont). "requires internet access to download a font"
