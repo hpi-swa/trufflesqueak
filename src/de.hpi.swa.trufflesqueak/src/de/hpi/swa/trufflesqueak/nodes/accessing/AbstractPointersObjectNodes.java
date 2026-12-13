@@ -18,6 +18,7 @@ import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -36,6 +37,31 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFacto
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectWriteNodeGen;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
+/**
+ * <h3>Objects with obsolete layouts</h3>
+ *
+ * When the layout of a class evolves, all existing instances keep their (now obsolete) layout. An
+ * obsolete layout still describes correctly where the values of its objects are stored, so such
+ * objects can be accessed without migrating them. Migrating them is preferable nonetheless, because
+ * every additional layout makes accesses polymorphic. Compiled code handles them as follows:
+ * <ol>
+ * <li><b>Migrate and deoptimize</b> ({@code doReadInvalid}, {@code doWriteInvalid}): the slow path
+ * does not merge back into the fast path, so it is free as long as it is not taken. The
+ * deoptimization must not invalidate the code, because migrating an object does not change the
+ * state of the node. Compiled code is therefore left once per obsolete object, which is fine for
+ * the usual case of a few instances created before the layout of their class settled, but not if
+ * a layout change makes thousands of live objects obsolete at once. Each obsolete layout
+ * therefore has a budget of such deoptimizations.</li>
+ * <li><b>Access in place</b> ({@code doReadObsolete}, {@code doWriteObsolete}): once the budget of
+ * a layout is exhausted, nodes cache it like a valid layout, which needs neither a boundary call
+ * nor a deoptimization. Objects are then only migrated when a value does not fit their layout.</li>
+ * <li><b>Migrate behind a boundary</b> ({@code doReadObsoleteGeneric},
+ * {@code doWriteObsoleteGeneric}): if a node sees too many different obsolete layouts. This keeps
+ * the fast path for valid layouts, but the boundary call kills all memory when it merges back.</li>
+ * </ol>
+ * Truffle's object model takes a similar approach: reads never look at the validity of a shape, and
+ * writes update obsolete shapes behind a boundary without deoptimizing.
+ */
 public class AbstractPointersObjectNodes {
     @GenerateInline(false)
     @GenerateUncached
@@ -73,21 +99,42 @@ public class AbstractPointersObjectNodes {
             return accessorNode.executeRead(object);
         }
 
-        @Specialization(guards = "!object.getLayout().isValid()", excludeForUncached = true)
-        protected static final Object doReadInvalid(final AbstractPointersObject object, final long index) {
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout", "cachedLayout.isObsoleteWithoutDeoptBudget()"}, //
+                        limit = "POINTERS_LAYOUT_CACHE_LIMIT", excludeForUncached = true)
+        protected static final Object doReadObsolete(final AbstractPointersObject object, final long index,
+                        @Cached("index") final long cachedIndex,
+                        @Cached("object.getLayout()") final ObjectLayout cachedLayout,
+                        @Cached("create(cachedLayout.getLocation(index), true)") final AbstractSlotLocationAccessorNode accessorNode) {
+            return accessorNode.executeRead(object);
+        }
+
+        @Specialization(guards = {"!layout.isValid()", "layout.hasObsoleteDeoptBudget()"}, excludeForUncached = true)
+        protected static final Object doReadInvalid(final AbstractPointersObject object, final long index,
+                        @Bind("object.getLayout()") final ObjectLayout layout) {
+            final boolean inCompiledCode = CompilerDirectives.inCompiledCode();
             /*
-             * Migrating an object with an obsolete layout is rare (once per object after a layout
-             * change). Deoptimize instead of calling a boundary: a boundary call kills all memory
-             * and its merge back into the fast path prevents read elimination in compiled code.
+             * Migrate before deoptimizing: with the call in between, Graal cannot combine this
+             * deoptimization with the invalidating one of the fall-through behind this
+             * specialization (which would invalidate the code for every obsolete object).
              */
+            object.updateLayout();
             CompilerDirectives.transferToInterpreter();
-            object.updateLayout(); // ensure layout is updated
+            if (inCompiledCode) {
+                layout.consumeObsoleteDeoptBudget();
+            }
+            return doReadGeneric(object, index);
+        }
+
+        @Specialization(guards = "!object.getLayout().isValid()", replaces = {"doReadObsolete", "doReadInvalid"}, excludeForUncached = true)
+        protected static final Object doReadObsoleteGeneric(final AbstractPointersObject object, final long index) {
+            object.updateLayout();
             return doReadGeneric(object, index);
         }
 
         @TruffleBoundary
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doReadCached", "doReadInvalid"})
+        @Specialization(replaces = {"doReadCached", "doReadObsoleteGeneric"})
         protected static final Object doReadGeneric(final AbstractPointersObject object, final long index) {
             return object.getLayout().getLocation(index).read(object);
         }
@@ -135,17 +182,49 @@ public class AbstractPointersObjectNodes {
             }
         }
 
-        @Specialization(guards = "!object.getLayout().isValid()")
-        protected static final void doWriteInvalid(final AbstractPointersObject object, final long index, final Object value) {
-            /* Rare; deoptimize to keep the boundary out of compiled code (see doReadInvalid). */
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"cachedIndex == index", "object.getLayout() == cachedLayout", "cachedLayout.isObsoleteWithoutDeoptBudget()"}, //
+                        limit = "POINTERS_LAYOUT_CACHE_LIMIT", excludeForUncached = true)
+        protected static final void doWriteObsolete(final AbstractPointersObject object, final long index, final Object value,
+                        @Bind final Node node,
+                        @Cached("index") final long cachedIndex,
+                        @Cached("object.getLayout()") final ObjectLayout cachedLayout,
+                        @Cached("create(cachedLayout.getLocation(index), false)") final AbstractSlotLocationAccessorNode accessorNode,
+                        @Cached final InlinedBranchProfile migrateProfile) {
+            if (accessorNode.canStore(value)) {
+                try {
+                    accessorNode.executeWrite(object, value);
+                } catch (final IllegalWriteException e) {
+                    throw CompilerDirectives.shouldNotReachHere("write must succeed", e);
+                }
+            } else {
+                /* Migrates the object behind a boundary. Must not deoptimize (budget exhausted). */
+                migrateProfile.enter(node);
+                doWriteGeneric(object, index, value);
+            }
+        }
+
+        @Specialization(guards = {"!layout.isValid()", "layout.hasObsoleteDeoptBudget()"}, excludeForUncached = true)
+        protected static final void doWriteInvalid(final AbstractPointersObject object, final long index, final Object value,
+                        @Bind("object.getLayout()") final ObjectLayout layout) {
+            final boolean inCompiledCode = CompilerDirectives.inCompiledCode();
+            object.updateLayout(); // before deoptimizing, see doReadInvalid
             CompilerDirectives.transferToInterpreter();
+            if (inCompiledCode) {
+                layout.consumeObsoleteDeoptBudget();
+            }
+            doWriteGeneric(object, index, value);
+        }
+
+        @Specialization(guards = "!object.getLayout().isValid()", replaces = {"doWriteObsolete", "doWriteInvalid"})
+        protected static final void doWriteObsoleteGeneric(final AbstractPointersObject object, final long index, final Object value) {
             object.updateLayout();
             doWriteGeneric(object, index, value);
         }
 
         @TruffleBoundary
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = {"doWriteCached", "doWriteInvalid"})
+        @Specialization(replaces = {"doWriteCached", "doWriteObsoleteGeneric"})
         protected static final void doWriteGeneric(final AbstractPointersObject object, final long index, final Object value) {
             try {
                 object.getLayout().getLocation(index).write(object, value);
