@@ -641,7 +641,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     }
                     case BC.CALL_PRIMITIVE: {
                         pc += 2;
-                        if (getByte(bc, pc) == BC.EXTENDED_STORE) {
+                        if (getUnsignedInt(bc, pc) == BC.EXTENDED_STORE) {
                             assert sp > 0;
                             FrameAccess.setStackValue(frame, sp - 1, getErrorObject());
                         }
