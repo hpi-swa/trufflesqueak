@@ -90,7 +90,8 @@ public final class CheckForInterruptsState {
             try {
                 while (!Thread.interrupted()) {
                     /*
-                     * Check for wake up interrupts; all other interrupt sources signal immediately.
+                     * Check for wake up interrupts, cleared weak references, and socket events;
+                     * all other interrupt sources signal immediately.
                      */
                     if (nextWakeUpTickTrigger()) {
                         SHOULD_TRIGGER.setOpaque(CheckForInterruptsState.this, true);
