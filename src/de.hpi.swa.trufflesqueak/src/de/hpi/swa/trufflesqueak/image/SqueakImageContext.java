@@ -14,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.logging.Level;
@@ -1485,9 +1486,9 @@ public final class SqueakImageContext {
         assert message.getLibraryClass() == InteropLibrary.class;
         return interopMessageToSelectorMap.computeIfAbsent(message, _ -> {
             final String libraryName = message.getLibraryClass().getSimpleName();
-            final String libraryPrefix = libraryName.substring(0, 1).toLowerCase() + libraryName.substring(1, libraryName.length() - 7);
+            final String libraryPrefix = libraryName.substring(0, 1).toLowerCase(Locale.ROOT) + libraryName.substring(1, libraryName.length() - 7);
             final String messageName = message.getSimpleName();
-            final String messageCapitalized = messageName.substring(0, 1).toUpperCase() + messageName.substring(1);
+            final String messageCapitalized = messageName.substring(0, 1).toUpperCase(Locale.ROOT) + messageName.substring(1);
             final String suffix;
             switch (message.getParameterCount()) {
                 case 1 -> suffix = "";
