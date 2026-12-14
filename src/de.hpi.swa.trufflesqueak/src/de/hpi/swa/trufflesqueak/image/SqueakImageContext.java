@@ -718,7 +718,7 @@ public final class SqueakImageContext {
     public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult, final CompiledCodeObject fallbackMethod) {
         final CompiledCodeObject calledMethod = lookupResult instanceof final CompiledCodeObject method ? method : fallbackMethod;
         synchronized (lookupAssumptions) {
-            final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.computeIfAbsent(selector, s -> new WeakHashMap<>());
+            final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.computeIfAbsent(selector, _ -> new WeakHashMap<>());
             final LookupAssumption existing = assumptionsOfSelector.get(startClass);
             if (existing != null) {
                 /*
