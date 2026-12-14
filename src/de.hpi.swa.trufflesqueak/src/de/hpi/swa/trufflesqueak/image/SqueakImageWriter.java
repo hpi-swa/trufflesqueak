@@ -267,7 +267,7 @@ public final class SqueakImageWriter {
         final int headerSlots = numSlots < SqueakImageConstants.OVERFLOW_SLOTS ? 1 : 2;
         final int offset = (headerSlots - 1) * SqueakImageConstants.WORD_SIZE;
         final long oop = nextChunk + offset;
-        nextChunk += (headerSlots + Math.max(numSlots, 1 /* at least an alignment word */)) * SqueakImageConstants.WORD_SIZE;
+        nextChunk += (long) (headerSlots + Math.max(numSlots, 1 /* at least an alignment word */)) * SqueakImageConstants.WORD_SIZE;
 
         assert !oopMap.containsKey(object);
         oopMap.put(object, oop);
