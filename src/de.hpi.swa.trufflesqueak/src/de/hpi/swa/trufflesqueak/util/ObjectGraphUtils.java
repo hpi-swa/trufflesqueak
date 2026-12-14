@@ -44,13 +44,6 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 public final class ObjectGraphUtils {
     private static final int ADDITIONAL_SPACE = 10_000;
     private static int lastSeenObjects = 500_000;
-    private static final int USABLE_THREAD_COUNT = Math.min(Runtime.getRuntime().availableProcessors(), 4);
-    /* Daemon threads: the idle pool must not keep the JVM of an embedder alive. */
-    private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(USABLE_THREAD_COUNT, r -> {
-        final Thread thread = new Thread(r, "TruffleSqueakObjectGraphUtils");
-        thread.setDaemon(true);
-        return thread;
-    });
 
     private final SqueakImageContext image;
     private final boolean trackOperations;
@@ -107,10 +100,10 @@ public final class ObjectGraphUtils {
 
         final ObjectTracer roots = ObjectTracer.fromRoots(image, true, FrameHandling.SCAN);
 
-        final Runnable[] tasks = new Runnable[USABLE_THREAD_COUNT];
-        final List<ArrayDeque<AbstractSqueakObjectWithHash>> objectsList = new ArrayList<>(USABLE_THREAD_COUNT);
-        final int initialSize = (lastSeenObjects + ADDITIONAL_SPACE) / USABLE_THREAD_COUNT;
-        for (int i = 0; i < USABLE_THREAD_COUNT; i++) {
+        final Runnable[] tasks = new Runnable[Workers.COUNT];
+        final List<ArrayDeque<AbstractSqueakObjectWithHash>> objectsList = new ArrayList<>(Workers.COUNT);
+        final int initialSize = (lastSeenObjects + ADDITIONAL_SPACE) / Workers.COUNT;
+        for (int i = 0; i < Workers.COUNT; i++) {
             final ArrayDeque<AbstractSqueakObjectWithHash> objects = new ArrayDeque<>(initialSize);
             objectsList.add(objects);
             tasks[i] = new AllInstancesTask(roots, objects, becomeMap);
@@ -168,9 +161,9 @@ public final class ObjectGraphUtils {
         // Scrub the stack frames if targetClass is null.
         final ObjectTracer roots = ObjectTracer.fromRoots(image, true, targetClass == null ? FrameHandling.SCRUB : FrameHandling.SCAN);
 
-        final Runnable[] tasks = new Runnable[USABLE_THREAD_COUNT];
-        final List<ArrayDeque<AbstractSqueakObjectWithHash>> objectsList = new ArrayList<>(USABLE_THREAD_COUNT);
-        for (int i = 0; i < USABLE_THREAD_COUNT; i++) {
+        final Runnable[] tasks = new Runnable[Workers.COUNT];
+        final List<ArrayDeque<AbstractSqueakObjectWithHash>> objectsList = new ArrayList<>(Workers.COUNT);
+        for (int i = 0; i < Workers.COUNT; i++) {
             final ArrayDeque<AbstractSqueakObjectWithHash> objects = new ArrayDeque<>();
             objectsList.add(objects);
             tasks[i] = new AllInstancesOfTask(targetClass, roots, objects, becomeMap);
@@ -389,8 +382,8 @@ public final class ObjectGraphUtils {
     }
 
     private void becomeOneWayManyPairs(final ObjectTracer roots) {
-        final Runnable[] tasks = new Runnable[USABLE_THREAD_COUNT];
-        for (int i = 0; i < USABLE_THREAD_COUNT; i++) {
+        final Runnable[] tasks = new Runnable[Workers.COUNT];
+        for (int i = 0; i < Workers.COUNT; i++) {
             tasks[i] = new BecomeOneWayManyPairsTask(roots, becomeMap);
         }
         runTasks(tasks); // TODO: run these tasks async?
@@ -499,9 +492,9 @@ public final class ObjectGraphUtils {
 
         // Mark and trace all non-ephemeron objects. Mark and trace ephemerons that have
         // been signaled or whose keys have been marked. Save all other ephemerons for later.
-        final Runnable[] tasks = new Runnable[USABLE_THREAD_COUNT];
+        final Runnable[] tasks = new Runnable[Workers.COUNT];
         final ArrayDeque<EphemeronObject> ephemeronsToBeTraced = new ArrayDeque<>();
-        for (int i = 0; i < USABLE_THREAD_COUNT; i++) {
+        for (int i = 0; i < Workers.COUNT; i++) {
             tasks[i] = new EphemeronsTask(roots, ephemeronsToBeTraced);
         }
         runTasks(tasks);
@@ -565,9 +558,9 @@ public final class ObjectGraphUtils {
 
     private static void runTasks(final Runnable[] tasks) {
         try {
-            final Future<?>[] futures = new Future<?>[USABLE_THREAD_COUNT];
-            for (int i = 0; i < USABLE_THREAD_COUNT; i++) {
-                futures[i] = EXECUTOR.submit(tasks[i]);
+            final Future<?>[] futures = new Future<?>[Workers.COUNT];
+            for (int i = 0; i < Workers.COUNT; i++) {
+                futures[i] = Workers.EXECUTOR.submit(tasks[i]);
             }
             for (Future<?> future : futures) {
                 future.get();
@@ -740,5 +733,19 @@ public final class ObjectGraphUtils {
         public long getMillis() {
             return MILLIS[ordinal()];
         }
+    }
+
+    /**
+     * Initialized at run time (see native-image.properties), so that a native image uses the number
+     * of processors of the machine it runs on, not of the machine it was built on.
+     */
+    private static final class Workers {
+        private static final int COUNT = Math.min(Runtime.getRuntime().availableProcessors(), 4);
+        /* Daemon threads: the idle pool must not keep the JVM of an embedder alive. */
+        private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(COUNT, r -> {
+            final Thread thread = new Thread(r, "TruffleSqueakObjectGraphUtils");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 }
