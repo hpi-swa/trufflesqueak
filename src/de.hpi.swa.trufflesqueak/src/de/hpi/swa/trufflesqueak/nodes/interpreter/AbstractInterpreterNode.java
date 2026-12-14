@@ -459,10 +459,12 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         assert !modifiesContext || assertInactiveFlagIsExact(FrameAccess.getReceiver(frame));
         if (modifiesContext && FrameAccess.getReceiver(frame) instanceof final ContextObject context && context.isPotentiallyActiveOnTruffleStack()) {
             /*
-             * Contexts are marked inactive when their frame leaves the Truffle stack by unwinding
-             * (see StartContextRootNode and ResumeContextRootNode), and a normal return terminates
-             * them. So a context that is not marked inactive and not dead is active, without
-             * walking the Truffle stack.
+             * Contexts are marked inactive when their frame leaves the Truffle stack, by unwinding
+             * (see StartContextRootNode and ResumeContextRootNode) or by returning (see
+             * FrameAccess#terminateFrame). So a context with a frame that is not marked inactive
+             * is active, without walking the Truffle stack. Whether the context is dead does not
+             * matter: terminateTo: and stores of nil into the pc terminate contexts whose frames
+             * are still on the Truffle stack.
              */
             if (isActiveOnTruffleStack(context)) {
                 /*
@@ -486,7 +488,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
 
     @TruffleBoundary
     private static boolean isActiveOnTruffleStack(final ContextObject context) {
-        if (context.hasTruffleFrame() && !context.isDead()) {
+        if (context.hasTruffleFrame()) {
             return true;
         }
         context.markAsInactiveOnTruffleStack();

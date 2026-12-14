@@ -444,9 +444,14 @@ public final class FrameAccess {
         FrameAccess.setStackValue(frame, stackPointer - 1, value);
     }
 
+    /** Terminates a frame that leaves the Truffle stack by returning. */
     public static void terminateFrame(final Frame frame) {
         setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);
         setSender(frame, NilObject.SINGLETON);
+        final ContextObject context = getContext(frame);
+        if (context != null) {
+            context.markAsInactiveOnTruffleStack();
+        }
     }
 
     public static boolean isTruffleSqueakFrame(final Frame frame) {

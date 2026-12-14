@@ -60,6 +60,18 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
+     * terminateTo: terminates contexts whose frames are still on the Truffle stack. Such a context
+     * is dead, but modifying it must still force the stack to the heap first.
+     */
+    @Test
+    public void testModifyOnStackContextAfterTerminateTo() {
+        patchMethod("Object", "tsTerminateToAndRefresh",
+                        "tsTerminateToAndRefresh | ctx | ctx := thisContext. " +
+                                        "^ [thisContext terminateTo: ctx sender. ctx privRefresh. ctx privRefresh. ctx push: nil. 42] value");
+        assertEquals(42L, evaluate("nil tsTerminateToAndRefresh"));
+    }
+
+    /**
      * A context that was suspended in a method must see changes to the method's bytecodes when it
      * is resumed, even if contexts of that method have been resumed before.
      */
