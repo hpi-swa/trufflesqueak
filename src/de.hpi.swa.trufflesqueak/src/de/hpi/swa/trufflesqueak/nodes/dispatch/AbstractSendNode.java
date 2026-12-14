@@ -104,9 +104,10 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 }
             }
             return null;
-        } else if (megamorphicLookup) {
+        } else if (megamorphicLookup && !megamorphicCall) {
             return findDirectNodeByLookup(lookupClass(receiver));
         }
+        /* Nothing is cached, or all sends use the megamorphic call: the slow path looks up. */
         return null;
     }
 
