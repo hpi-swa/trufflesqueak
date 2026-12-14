@@ -16,6 +16,7 @@ import com.oracle.truffle.api.profiles.IntValueProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.CannotReturnToTarget;
+import de.hpi.swa.trufflesqueak.exceptions.Returns.NonLocalReturn;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
@@ -70,8 +71,12 @@ public final class ResumeContextRootNode extends AbstractRootNode {
             } else {
                 return interpretBytecodeWithBoundary(truffleFrame, pc, sp);
             }
-        } catch (final NonVirtualReturn | ProcessSwitch | CannotReturnToTarget e) {
-            /* The frame leaves the Truffle stack, its context continues on the heap. */
+        } catch (final NonLocalReturn | NonVirtualReturn | ProcessSwitch | CannotReturnToTarget e) {
+            /*
+             * The frame leaves the Truffle stack, its context continues on the heap. Unlike in
+             * StartContextRootNode, the context already exists here, so a non-local return from or
+             * through this frame can be covered as well.
+             */
             context.markAsInactiveOnTruffleStack();
             throw e;
         }
