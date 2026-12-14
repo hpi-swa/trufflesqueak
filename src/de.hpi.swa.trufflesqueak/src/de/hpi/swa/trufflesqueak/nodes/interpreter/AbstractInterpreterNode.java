@@ -456,16 +456,43 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     }
 
     protected final void ensureContextReceiverIsNotActive(final VirtualFrame frame, final int pc, final int sp) {
+        assert !modifiesContext || assertInactiveFlagIsExact(FrameAccess.getReceiver(frame));
         if (modifiesContext && FrameAccess.getReceiver(frame) instanceof final ContextObject context && context.isPotentiallyActiveOnTruffleStack()) {
-            // Fast-path optimization: Preemptively mark the Context as inactive.
-            context.markAsInactiveOnTruffleStack();
-            if (context.isActuallyActiveOnTruffleStack()) {
-                // The context was actually active. Throwing ProcessSwitch will unwind the
-                // Truffle stack and force all contexts to the heap.
+            /*
+             * Contexts are marked inactive when their frame leaves the Truffle stack, by unwinding
+             * (see StartContextRootNode and ResumeContextRootNode) or by returning (see
+             * FrameAccess#terminateFrame). So a context with a frame that is not marked inactive
+             * is active, without walking the Truffle stack. Whether the context is dead does not
+             * matter: terminateTo: and stores of nil into the pc terminate contexts whose frames
+             * are still on the Truffle stack.
+             */
+            if (isActiveOnTruffleStack(context)) {
+                /*
+                 * Throwing ProcessSwitch unwinds the Truffle stack and forces all contexts to the
+                 * heap, which marks them inactive. Also mark the receiver: its flag can be stale
+                 * (e.g., after a non-local return from its frame), and would otherwise make this
+                 * check unwind again after the method is resumed, forever.
+                 */
+                context.markAsInactiveOnTruffleStack();
                 FrameAccess.externalizePCAndSP(frame, pc, sp);
                 throw suspendActiveProcess(getContext(), frame.materialize());
             }
         }
+    }
+
+    @TruffleBoundary
+    private static boolean assertInactiveFlagIsExact(final Object receiver) {
+        assert !(receiver instanceof final ContextObject context && !context.isPotentiallyActiveOnTruffleStack() && context.isActuallyActiveOnTruffleStack()) : "Context marked inactive is on the Truffle stack: " + receiver;
+        return true;
+    }
+
+    @TruffleBoundary
+    private static boolean isActiveOnTruffleStack(final ContextObject context) {
+        if (context.hasTruffleFrame()) {
+            return true;
+        }
+        context.markAsInactiveOnTruffleStack();
+        return false;
     }
 
     /*
