@@ -296,6 +296,18 @@ public final class MiscUtils {
     }
 
     @TruffleBoundary
+    public static long runtimeMaxMemory() {
+        return Runtime.getRuntime().maxMemory();
+    }
+
+    /** Memory that can still be allocated without a GC (including uncommitted heap). */
+    @TruffleBoundary
+    public static long runtimeAvailableMemory() {
+        final Runtime runtime = Runtime.getRuntime();
+        return runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory());
+    }
+
+    @TruffleBoundary
     public static long runtimeTotalMemory() {
         return Runtime.getRuntime().totalMemory();
     }

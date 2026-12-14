@@ -71,6 +71,22 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "out")));
     }
 
+    /**
+     * The GC primitive must clear weak slots of objects that are no longer strongly reachable (also
+     * when a lazy one-way become forwarded them), keep all others, and answer the available memory.
+     */
+    @Test
+    public void testGarbageCollectClearsWeakSlots() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| weak kept old new free |",
+                        "kept := Object new. old := Object new. new := Array new: 2.",
+                        "weak := WeakArray new: 4.",
+                        "weak at: 1 put: Object new; at: 2 put: kept; at: 3 put: old; at: 4 put: 42.",
+                        "old becomeForward: new.",
+                        "free := Smalltalk garbageCollect.",
+                        "(weak at: 1) isNil and: [(weak at: 2) == kept and: [(weak at: 3) == new and: [(weak at: 4) = 42 and: [free > 0]]]]")));
+    }
+
     @Test
     public void testParseEmptyFirstLine() {
         assertTrue(context.eval("smalltalk", "").isNull());

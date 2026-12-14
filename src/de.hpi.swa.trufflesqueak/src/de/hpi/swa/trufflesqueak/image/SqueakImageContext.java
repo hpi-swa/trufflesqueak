@@ -1480,6 +1480,11 @@ public final class SqueakImageContext {
      * INTEROP
      */
 
+    /** Selectors cached on the Java side that must stay reachable for the Smalltalk GC. */
+    public Iterable<NativeObject> getInteropSelectors() {
+        return interopMessageToSelectorMap.values();
+    }
+
     @TruffleBoundary
     public NativeObject toInteropSelector(final Message message) {
         assert message.getLibraryClass() == InteropLibrary.class;
