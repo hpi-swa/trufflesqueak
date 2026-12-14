@@ -90,11 +90,20 @@ public final class CheckForInterruptsState {
             try {
                 while (!Thread.interrupted()) {
                     /*
-                     * Check for wake up interrupts; all other interrupt sources signal immediately.
+                     * Check for wake up interrupts, cleared weak references, and socket events;
+                     * all other interrupt sources signal immediately.
                      */
                     if (nextWakeUpTickTrigger()) {
                         SHOULD_TRIGGER.setOpaque(CheckForInterruptsState.this, true);
                         wakeupVM();
+                    }
+                    /*
+                     * The Java GC clears weak references at any time, not only when the image asks for
+                     * a collection. Drain the queue (otherwise it retains every cleared reference) and
+                     * let the image finalize, as OpenSmalltalkVM does after each of its collections.
+                     */
+                    if (drainWeakPointersQueue()) {
+                        setPendingFinalizations();
                     }
                     image.squeakSocketContext.pollEvents(interruptCheckNanos, CheckForInterruptsState.this);
                 }
@@ -298,7 +307,7 @@ public final class CheckForInterruptsState {
         nextWakeupTick = 0;
         interruptPending = false;
         hasPendingFinalizations = false;
-        clearWeakPointersQueue();
+        drainWeakPointersQueue();
         semaphoresToSignal.clear();
         clearShouldTrigger();
     }
@@ -310,9 +319,15 @@ public final class CheckForInterruptsState {
         clear();
     }
 
-    private void clearWeakPointersQueue() {
+    /** Removes all cleared weak references from the queue and reports whether there were any. */
+    public boolean drainWeakPointersQueue() {
+        int count = 0;
         while (image.weakPointersQueue.poll() != null) {
-            // Poll until empty.
+            count++;
         }
+        if (LogUtils.GC_IS_LOGGABLE_FINE && count > 0) {
+            LogUtils.GC.log(Level.FINE, "Number of garbage collected WeakPointersObjects: {0}", count);
+        }
+        return count > 0;
     }
 }
