@@ -7,9 +7,7 @@
 package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 
 import java.lang.management.ManagementFactory;
-import java.lang.ref.ReferenceQueue;
 import java.util.List;
-import java.util.logging.Level;
 import javax.management.InstanceNotFoundException;
 import javax.management.MBeanException;
 import javax.management.MBeanServer;
@@ -814,11 +812,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                 forceFullGC();
             }
 
-            if (LogUtils.GC_IS_LOGGABLE_FINE) {
-                logAndDrainWeakPointersQueue(image);
-            } else {
-                image.interrupt.drainWeakPointersQueue();
-            }
+            image.interrupt.drainWeakPointersQueue();
             if (image.containsEphemerons) {
                 image.objectGraphUtils.checkEphemerons();
             }
@@ -841,16 +835,6 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             } catch (InstanceNotFoundException | ReflectionException | MBeanException e) {
                 LogUtils.MAIN.warning("Invoking gcRun failed: " + e);
             }
-        }
-
-        @TruffleBoundary
-        private static void logAndDrainWeakPointersQueue(final SqueakImageContext image) {
-            final ReferenceQueue<AbstractSqueakObject> queue = image.weakPointersQueue;
-            int count = 0;
-            while (queue.poll() != null) {
-                count++;
-            }
-            LogUtils.GC.log(Level.FINE, "Number of garbage collected WeakPointersObjects: {0}", count);
         }
     }
 

@@ -324,10 +324,13 @@ public final class CheckForInterruptsState {
 
     /** Removes all cleared weak references from the queue and reports whether there were any. */
     public boolean drainWeakPointersQueue() {
-        boolean hasCleared = false;
+        int count = 0;
         while (image.weakPointersQueue.poll() != null) {
-            hasCleared = true;
+            count++;
         }
-        return hasCleared;
+        if (LogUtils.GC_IS_LOGGABLE_FINE && count > 0) {
+            LogUtils.GC.log(Level.FINE, "Number of garbage collected WeakPointersObjects: {0}", count);
+        }
+        return count > 0;
     }
 }
