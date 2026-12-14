@@ -306,7 +306,7 @@ public final class CheckForInterruptsState {
         nextWakeupTick = 0;
         interruptPending = false;
         hasPendingFinalizations = false;
-        clearWeakPointersQueue();
+        drainWeakPointersQueue();
         semaphoresToSignal.clear();
         clearShouldTrigger();
     }
@@ -316,10 +316,6 @@ public final class CheckForInterruptsState {
         isActive = true;
         shutdown();
         clear();
-    }
-
-    private void clearWeakPointersQueue() {
-        drainWeakPointersQueue();
     }
 
     /** Removes all cleared weak references from the queue and reports whether there were any. */
