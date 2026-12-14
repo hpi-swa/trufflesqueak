@@ -10,7 +10,6 @@ public final class CacheLimits {
     public static final int EXECUTE_METHOD_CACHE_LIMIT = 4;
     public static final int INDIRECT_PRIMITIVE_CACHE_LIMIT = 2;
     public static final int INLINE_BLOCK_CACHE_LIMIT = 4;
-    public static final int NEW_CACHE_LIMIT = 3;
     /** Maximum number of receiver classes cached per send site. */
     public static final int SEND_CLASS_CACHE_LIMIT = 8;
     /** Maximum number of targets (methods) with a direct call per send site. */

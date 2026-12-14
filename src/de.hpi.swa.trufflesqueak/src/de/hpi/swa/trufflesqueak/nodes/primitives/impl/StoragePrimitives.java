@@ -11,7 +11,7 @@ import java.util.List;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
-import com.oracle.truffle.api.dsl.Cached.Exclusive;
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -40,7 +40,6 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectBecomeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectInstSizeNode;
-import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -106,85 +105,79 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 70)
     public abstract static class PrimNewNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization(guards = {"receiver == cachedReceiver"}, assumptions = {"cachedReceiver.getClassFormatStable()"}, limit = "NEW_CACHE_LIMIT")
-        protected static final AbstractSqueakObjectWithHash newDirect(@SuppressWarnings("unused") final ClassObject receiver,
-                        @Bind final Node node,
-                        @Cached("receiver.withEnsuredBehaviorHash()") final ClassObject cachedReceiver,
-                        @Exclusive @Cached final SqueakObjectNewNode newNode) {
-            try {
-                return newNode.execute(node, cachedReceiver);
-            } catch (final OutOfMemoryError e) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
-            }
+        /* The class is a constant here, so the allocation folds to the one for its format and layout. */
+        @SuppressWarnings("unused")
+        @Specialization(guards = "receiver == cachedReceiver", assumptions = "cachedReceiver.getLayout().getValidAssumption()", limit = "1")
+        protected static final AbstractSqueakObjectWithHash newDirect(final ClassObject receiver,
+                        @Cached("receiver.withEnsuredBehaviorHash()") final ClassObject cachedReceiver) {
+            return newInstance(cachedReceiver);
         }
 
         @ReportPolymorphism.Megamorphic
         @Specialization(replaces = "newDirect")
-        protected static final AbstractSqueakObjectWithHash newIndirect(final ClassObject receiver,
-                        @Bind final Node node,
-                        @Exclusive @Cached final SqueakObjectNewNode newNode) {
+        protected static final AbstractSqueakObjectWithHash newIndirect(final ClassObject receiver) {
             receiver.ensureBehaviorHash();
-            try {
-                return newNode.execute(node, receiver);
-            } catch (final OutOfMemoryError e) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
-            }
+            return newInstance(receiver);
+        }
+    }
+
+    private static AbstractSqueakObjectWithHash newInstance(final ClassObject classObject) {
+        try {
+            return classObject.newInstance();
+        } catch (final OutOfMemoryError e) {
+            CompilerDirectives.transferToInterpreter();
+            throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+        }
+    }
+
+    private static AbstractSqueakObjectWithHash newInstance(final ClassObject classObject, final int size) {
+        try {
+            return classObject.newInstance(size);
+        } catch (final OutOfMemoryError e) {
+            CompilerDirectives.transferToInterpreter();
+            throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 71)
     protected abstract static class PrimNewWithArgNode extends AbstractPrimitiveNode implements Primitive1 {
-        @Specialization(guards = {"receiver == cachedReceiver", "isInstantiable(cachedReceiver, size)"}, assumptions = {"cachedReceiver.getClassFormatStable()"}, limit = "NEW_CACHE_LIMIT")
-        protected static final AbstractSqueakObjectWithHash newWithArgDirect(@SuppressWarnings("unused") final ClassObject receiver, final long size,
+        @SuppressWarnings("unused")
+        @Specialization(guards = "receiver == cachedReceiver", assumptions = "cachedReceiver.getLayout().getValidAssumption()", limit = "1")
+        protected static final AbstractSqueakObjectWithHash newWithArgDirect(final ClassObject receiver, final long size,
                         @Bind final Node node,
                         @Cached(value = "createIdentityProfile()", inline = true) final InlinedIntValueProfile sizeProfile,
-                        @Cached("receiver.withEnsuredBehaviorHash()") final ClassObject cachedReceiver,
-                        @Exclusive @Cached final SqueakObjectNewNode newNode) {
-            try {
-                return newNode.execute(node, cachedReceiver, sizeProfile.profile(node, (int) size));
-            } catch (final OutOfMemoryError e) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
-            }
+                        @Cached("receiver.withEnsuredBehaviorHash()") final ClassObject cachedReceiver) {
+            return newInstance(cachedReceiver, sizeProfile.profile(node, checkSize(cachedReceiver, size)));
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(replaces = "newWithArgDirect", guards = "isInstantiable(receiver, size)")
-        protected static final AbstractSqueakObjectWithHash newWithArg(final ClassObject receiver, final long size,
-                        @Bind final Node node,
-                        @Exclusive @Cached final SqueakObjectNewNode newNode) {
+        @Specialization(replaces = "newWithArgDirect")
+        protected static final AbstractSqueakObjectWithHash newWithArgIndirect(final ClassObject receiver, final long size) {
             receiver.ensureBehaviorHash();
-            try {
-                return newNode.execute(node, receiver, (int) size);
-            } catch (final OutOfMemoryError e) {
-                CompilerDirectives.transferToInterpreter();
+            return newInstance(receiver, checkSize(receiver, size));
+        }
+
+        private static int checkSize(final ClassObject receiver, final long size) {
+            if (size == 0 || receiver.isVariable() && 0 < size && size <= Integer.MAX_VALUE) {
+                return (int) size;
+            }
+            /* Keep the error paths out of compiled code. */
+            CompilerDirectives.transferToInterpreter();
+            if (size < 0) {
+                throw PrimitiveFailed.BAD_ARGUMENT;
+            } else if (!receiver.isVariable()) {
+                throw PrimitiveFailed.BAD_RECEIVER;
+            } else {
                 throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
             }
         }
 
-        protected static final boolean isInstantiable(final ClassObject receiver, final long size) {
-            return size == 0 || receiver.isVariable() && 0 <= size && size <= Integer.MAX_VALUE;
-        }
-
+        @Fallback
         @SuppressWarnings("unused")
-        @Specialization(guards = "exceedsInt(size)")
-        protected static final Object doInsufficientObjectMemory(final ClassObject receiver, final long size) {
-            throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
-        }
-
-        @SuppressWarnings("unused")
-        @Specialization(guards = "isBadArgument(receiver, value)")
-        protected static final Object doBadArgument(final Object receiver, final Object value) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
-        }
-
-        protected static final boolean isBadArgument(final Object receiver, final Object value) {
-            return !(receiver instanceof ClassObject) || // not a class
-                            !(value instanceof final Long l) || // size not a number
-                            l < 0; // negative size
+        protected static final Object doBadArgument(final Object receiver, final Object size) {
+            CompilerDirectives.transferToInterpreter();
+            throw PrimitiveFailed.BAD_ARGUMENT; // not a class or size not a number
         }
     }
 

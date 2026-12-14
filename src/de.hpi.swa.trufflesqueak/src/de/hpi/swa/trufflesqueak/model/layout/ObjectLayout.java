@@ -12,6 +12,7 @@ import java.util.BitSet;
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.dsl.Idempotent;
 
@@ -185,6 +186,17 @@ public final class ObjectLayout {
 
     public void invalidate() {
         isValidAssumption.invalidate("Layout no longer valid");
+    }
+
+    /**
+     * Invalidates all code that depends on this layout, but keeps the layout valid for the objects
+     * that use it.
+     */
+    @TruffleBoundary
+    public void renewValidAssumption(final String reason) {
+        final Assumption oldAssumption = isValidAssumption;
+        isValidAssumption = createValidAssumption();
+        oldAssumption.invalidate(reason);
     }
 
     public boolean isValid() {

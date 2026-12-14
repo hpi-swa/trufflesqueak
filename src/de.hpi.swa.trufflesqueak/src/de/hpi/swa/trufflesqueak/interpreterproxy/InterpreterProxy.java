@@ -31,7 +31,6 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS;
 import de.hpi.swa.trufflesqueak.nodes.accessing.NativeObjectNodes.NativeObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
-import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectNewNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
@@ -674,7 +673,7 @@ public final class InterpreterProxy implements AutoCloseable {
     private long instantiateClassIndexableSize(final long classPointer, final long size) {
         final Object object = objectRegistryGet(classPointer);
         if (object instanceof final ClassObject classObject) {
-            final AbstractSqueakObject newObject = SqueakObjectNewNode.executeUncached(classObject, MiscUtils.toIntExact(size));
+            final AbstractSqueakObject newObject = classObject.newInstance(MiscUtils.toIntExact(size));
             return oopFor(newObject);
         } else {
             if (LogUtils.INTERPRETER_PROXY.isLoggable(Level.SEVERE)) {
