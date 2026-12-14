@@ -168,6 +168,7 @@ suite = {
             "requires": [
                 "java.desktop",
                 "java.management",
+                "jdk.management",
             ],
             "checkstyle": "de.hpi.swa.trufflesqueak",
             "jacoco": "include",
@@ -252,6 +253,8 @@ suite = {
             "default_vm_args": [
                 "--vm.-add-exports=java.base/jdk.internal.module=de.hpi.swa.trufflesqueak",
                 "--vm.-enable-native-access=de.hpi.swa.trufflesqueak.sdl3",
+                # Start with a small heap, the default initial heap size is 1/64 of the physical memory
+                "--vm.Xms32m",
             ],
         },
         "libsmalltalkvm": {
