@@ -18,55 +18,50 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 
 public final class DispatchUtils {
-    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult) {
-        final ClassObject targetClass;
-        final Assumption callTargetStable;
-        if (lookupResult instanceof CompiledCodeObject method) {
-            assert method.isCompiledMethod();
-            targetClass = method.getMethodClassSlow();
-            callTargetStable = method.getCallTargetStable();
-        } else {
-            /* DNU or OAM, return assumptions for all superclasses. */
-            targetClass = null;
-            callTargetStable = null;
-        }
-        return createAssumptions(startClass, targetClass, callTargetStable);
+    /**
+     * Returns the assumption for the result of looking up {@code selector} in {@code startClass}
+     * and calling {@code target} for it (see {@link SqueakImageContext#getLookupAssumption}).
+     */
+    static Assumption createLookupAssumption(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
+        return startClass.getImage().getLookupAssumption(startClass, selector, lookupResult, lookupResult instanceof CompiledCodeObject ? null : target.method());
     }
 
-    static Assumption[] createAssumptions(final ClassObject startClass, final ClassObject targetClass, final Assumption callTargetStable) {
-        if (startClass == targetClass) {
-            startClass.ensureBehaviorHash();
-            if (callTargetStable == null) {
-                return new Assumption[]{startClass.getClassHierarchyAndMethodDictStable()};
-            } else {
-                return new Assumption[]{startClass.getClassHierarchyAndMethodDictStable(), callTargetStable};
-            }
-        } else {
-            final ArrayList<Assumption> list = new ArrayList<>();
-            if (callTargetStable != null) {
-                list.add(callTargetStable);
-            }
-            ClassObject currentClass = startClass;
-            while (currentClass != null) {
-                /* Selectors are flushed in the classes of the class table (primitive 119). */
-                currentClass.ensureBehaviorHash();
-                list.add(currentClass.getClassHierarchyAndMethodDictStable());
-                if (currentClass == targetClass) {
-                    break;
-                } else {
-                    currentClass = currentClass.getSuperclassOrNull();
-                }
-            }
-            // TODO: the receiverClass can be an outdated version of methodClass. In this case, a
-            // list of assumptions for the entire class hierarchy is returned. Maybe this can/should
-            // be avoided.
-            return list.toArray(new Assumption[0]);
+    /**
+     * Creates the assumptions for the result of a lookup in {@code startClass} that resolved to
+     * {@code target}.
+     *
+     * @param selector the selector, or {@code null} if unknown
+     */
+    static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
+        if (selector != null) {
+            return new Assumption[]{createLookupAssumption(startClass, lookupResult, selector, target)};
         }
+        /*
+         * Without a selector, the lookup cannot be checked again when a selector is flushed:
+         * depend on any flush, on the classes that the lookup went through, and on the method.
+         */
+        final ArrayList<Assumption> list = new ArrayList<>();
+        list.add(startClass.getImage().getAnySelectorLookupStable());
+        if (target.method() != null) {
+            list.add(target.method().getCallTargetStable());
+        }
+        final ClassObject definingClass = lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null;
+        ClassObject currentClass = startClass;
+        while (currentClass != null) {
+            list.add(currentClass.getClassHierarchyAndMethodDictStable());
+            if (currentClass == definingClass) {
+                break;
+            } else {
+                currentClass = currentClass.getSuperclassOrNull();
+            }
+        }
+        return list.toArray(new Assumption[0]);
     }
 
     static void logMissingPrimitive(final AbstractPrimitiveNode primitiveNode, final CompiledCodeObject code) {

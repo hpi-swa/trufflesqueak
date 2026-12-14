@@ -30,6 +30,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
+import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
 /*
@@ -51,6 +52,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @CompilationFinal private ObjectLayout layout;
     /* Shared by all send sites that cache this class, created lazily. */
     private LookupClassGuard lookupClassGuard;
+    /* Lookup assumptions whose lookup went through this class (see SqueakImageContext#getLookupAssumption). */
+    private DependentAssumptions dependentLookupAssumptions;
 
     public ClassObject(final SqueakImageContext image) {
         super();
@@ -548,30 +551,6 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return null;
     }
 
-    public void flushCachesForSelector(final NativeObject selector) {
-        final VariablePointersObject methodDictionary = getResolvedMethodDict();
-        if (methodDictionary == null) {
-            return;
-        }
-        final Object[] methodDictVariablePart = methodDictionary.getVariablePart();
-        for (int i = 0; i < methodDictVariablePart.length; i++) {
-            if (selector == methodDictVariablePart[i]) {
-                final Object lookupResult = AbstractPointersObjectReadNode.getUncached().executeArray(methodDictionary, METHOD_DICT.VALUES).getObjectStorage()[i];
-                if (lookupResult instanceof final CompiledCodeObject codeObject && codeObject.hasCallTargetStable()) {
-                    codeObject.flushCacheBySelector();
-                } else {
-                    /*
-                     * No send depends on this method yet, so it may be new in this class. In this
-                     * case, lookups that went through this class are outdated: they found a method
-                     * of a superclass or no method at all (doesNotUnderstand:).
-                     */
-                    invalidateClassHierarchyAndMethodDictStableAssumption("method added");
-                }
-                return;
-            }
-        }
-    }
-
     public int getBasicInstanceSize() {
         return (int) (format & 0xffff);
     }
@@ -634,6 +613,21 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         if (classHierarchyAndMethodDictStable != null) {
             classHierarchyAndMethodDictStable.invalidate(reason);
         }
+        if (dependentLookupAssumptions != null) {
+            dependentLookupAssumptions.invalidateAll(reason);
+            dependentLookupAssumptions = null;
+        }
+    }
+
+    /**
+     * Registers an assumption that must be invalidated when the superclass or the method
+     * dictionary of this class changes.
+     */
+    public void addDependentLookupAssumption(final Assumption assumption) {
+        if (dependentLookupAssumptions == null) {
+            dependentLookupAssumptions = new DependentAssumptions(64);
+        }
+        dependentLookupAssumptions.add(assumption);
     }
 
     private CyclicAssumption classFormatStable() {
