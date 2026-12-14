@@ -229,13 +229,18 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
             return null;
         }
         int outdatedIndex = -1;
+        boolean sameTargetIsOutdated = false;
         for (int i = 0; i < directNodes.length; i++) {
             final AbstractDispatchDirectNode node = directNodes[i];
+            final boolean isSameTarget = node.getTarget().isSameAs(target);
             if (node.isTargetValid()) {
-                if (node.getTarget().isSameAs(target)) {
+                if (isSameTarget) {
                     return node; // added in the meantime
                 }
-            } else if (outdatedIndex < 0 || node.getTarget().isSameAs(target)) {
+            } else if (isSameTarget) {
+                outdatedIndex = i;
+                sameTargetIsOutdated = true;
+            } else if (outdatedIndex < 0) {
                 outdatedIndex = i;
             }
         }
@@ -245,9 +250,11 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         /*
          * After a deoptimization, an outdated target is not replaced: that would leave the form
          * of the cache unchanged, and the next change of a method would deoptimize the same
-         * compiled code again. A new target is added instead, until the cache is full.
+         * compiled code again. A new target is added instead, until the cache is full. If the
+         * outdated target is the same method (its call target was invalidated in place), a new
+         * node would be a second one for that method, and the lookups stop at the first one.
          */
-        if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT) {
+        if (directNodes.length < CacheLimits.SEND_TARGET_CACHE_LIMIT && !sameTargetIsOutdated) {
             return appendDirectNode(target);
         }
         enterMegamorphicCall();
@@ -348,6 +355,14 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
         } else {
             interpreterCache = null;
         }
+    }
+
+    /**
+     * For tests, which only run in the interpreter: specializes for the receiver like compiled
+     * code that deoptimized in this node.
+     */
+    public final void specializeLikeCompiledCode(final Object receiver) {
+        specialize(receiver, true);
     }
 
     /** Returns the number of receiver classes in the cache. */

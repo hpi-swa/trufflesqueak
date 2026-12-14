@@ -159,6 +159,47 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         assertFalse(node.isMegamorphicCall());
     }
 
+    /**
+     * A method whose call target is invalidated in place (primitive 116) is still the same lookup
+     * result. Compiled code must not add a second target for it: lookups would stop at the
+     * outdated one and deoptimize again and again.
+     */
+    @Test
+    public void testInPlaceInvalidationWithMegamorphicLookup() {
+        final String[] classes = {"SmallInteger", "String", "Float"};
+        for (int i = 0; i < classes.length; i++) {
+            patchMethod(classes[i], "tsMegaInPlace", "tsMegaInPlace ^ " + (i + 1));
+        }
+        patchMethod("Object", "tsMegaInPlace", "tsMegaInPlace ^ 0");
+        defineSender("tsSendMegaInPlace", "tsMegaInPlace");
+        final String expected = "#(1 2 2 0 0 0 0 3 0 0 0 0)";
+        assertTrue(sendToAll("tsSendMegaInPlace", expected));
+        final Dispatch0Node node = findSendNode("tsSendMegaInPlace", "tsMegaInPlace");
+        assertTrue(node.isMegamorphicLookup());
+        assertEquals(4, node.getNumCachedTargets());
+
+        /* From the interpreter, the outdated target is replaced. */
+        evaluate("(SmallInteger >> #tsMegaInPlace) flushCache");
+        assertEquals(1, node.getNumOutdatedTargets());
+        assertTrue(sendToAll("tsSendMegaInPlace", expected));
+        assertEquals(0, node.getNumOutdatedTargets());
+        assertEquals(4, node.getNumCachedTargets());
+        assertFalse(node.isMegamorphicCall());
+
+        /* Compiled code must change the form of the cache, and cannot add the method again. */
+        evaluate("(SmallInteger >> #tsMegaInPlace) flushCache");
+        assertEquals(1, node.getNumOutdatedTargets());
+        context.enter();
+        try {
+            node.specializeLikeCompiledCode(3L);
+        } finally {
+            context.leave();
+        }
+        assertTrue(node.isMegamorphicCall());
+        assertEquals(0, node.getNumCachedTargets());
+        assertTrue(sendToAll("tsSendMegaInPlace", expected));
+    }
+
     @Test
     public void testDoesNotUnderstand() {
         patchMethod("Object", "tsSendUnknown:", "tsSendUnknown: x ^ [x tsUnknownSelector] on: MessageNotUnderstood do: [:e | e return: e message selector]");
