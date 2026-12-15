@@ -1266,8 +1266,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         protected static final Object doReadBuffer(final Object receiver, final Object object, final long byteOffset, final NativeObject destination, final long destinationOffset, final long length,
                         @CachedLibrary("object") final InteropLibrary lib) {
             if (destinationOffset < 0 || length < 0 || length > destination.getByteLength() - destinationOffset) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_INDEX;
+                throw PrimitiveFailed.throwBadIndexInInterpreter();
             }
             try {
                 lib.readBuffer(object, byteOffset, destination.getByteStorage(), (int) destinationOffset, (int) length);

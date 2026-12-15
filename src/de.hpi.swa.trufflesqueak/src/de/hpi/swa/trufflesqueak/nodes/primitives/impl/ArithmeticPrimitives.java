@@ -10,7 +10,6 @@ import static de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers.isZero;
 
 import java.util.List;
 
-import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -547,8 +546,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                 if (receiver == 0) {
                     return 0L;
                 } else if (arg > Integer.MAX_VALUE) {
-                    CompilerDirectives.transferToInterpreter();
-                    throw PrimitiveFailed.BAD_ARGUMENT;
+                    throw PrimitiveFailed.throwBadArgumentInInterpreter();
                 }
                 return LargeIntegers.shiftLeftPositive(getContext(node), receiver, (int) arg);
             } else {
@@ -1846,7 +1844,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
 
         @Fallback
         protected static final double doFallback(@SuppressWarnings("unused") final Object value) {
-            throw PrimitiveFailed.BAD_RECEIVER;
+            throw PrimitiveFailed.throwBadReceiverInInterpreter();
         }
     }
 

@@ -234,8 +234,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver) {
-            CompilerDirectives.transferToInterpreter();
-            throw PrimitiveFailed.BAD_NUMBER_OF_ARGUMENTS;
+            throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
         }
     }
 

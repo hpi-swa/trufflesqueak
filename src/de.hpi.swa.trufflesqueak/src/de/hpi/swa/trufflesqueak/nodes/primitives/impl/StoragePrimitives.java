@@ -57,8 +57,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
 
         protected final Object performPointersBecomeOneWay(final ArrayObject fromArray, final ArrayObject toArray, final boolean copyHash) {
             if (!fromArray.isObjectType() || !toArray.isObjectType() || fromArray.getObjectLength() != toArray.getObjectLength()) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_ARGUMENT;
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
             // Need to operate on copy of `fromPointers` because itself might also be changed.
             final Object[] fromPointers = fromArray.getObjectStorage().clone();
@@ -125,8 +124,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         try {
             return classObject.newInstance();
         } catch (final OutOfMemoryError e) {
-            CompilerDirectives.transferToInterpreter();
-            throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            throw PrimitiveFailed.throwInsufficientObjectMemoryInInterpreter();
         }
     }
 
@@ -134,8 +132,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         try {
             return classObject.newInstance(size);
         } catch (final OutOfMemoryError e) {
-            CompilerDirectives.transferToInterpreter();
-            throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+            throw PrimitiveFailed.throwInsufficientObjectMemoryInInterpreter();
         }
     }
 
@@ -176,8 +173,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @Fallback
         @SuppressWarnings("unused")
         protected static final Object doBadArgument(final Object receiver, final Object size) {
-            CompilerDirectives.transferToInterpreter();
-            throw PrimitiveFailed.BAD_ARGUMENT; // not a class or size not a number
+            throw PrimitiveFailed.throwBadArgumentInInterpreter(); // not a class or size not a number
         }
     }
 
@@ -193,13 +189,13 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isArrayObject(receiver)"})
         protected static final Object doBadReceiver(final Object receiver, final ArrayObject argument) {
-            throw PrimitiveFailed.BAD_RECEIVER;
+            throw PrimitiveFailed.throwBadReceiverInInterpreter();
         }
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isArrayObject(argument)"})
         protected static final Object doBadArgument(final ArrayObject receiver, final Object argument) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 
@@ -295,8 +291,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
                 newMethod.initializeHeader(header);
                 return newMethod;
             } catch (final OutOfMemoryError e) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.INSUFFICIENT_OBJECT_MEMORY;
+                throw PrimitiveFailed.throwInsufficientObjectMemoryInInterpreter();
             }
         }
     }
@@ -340,19 +335,19 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final ArrayObject doBadSize(final ArrayObject receiver, final ArrayObject other,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @Shared("sizeNode") @Cached final ArrayObjectSizeNode sizeNode) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
 
         @Specialization(guards = {"!isArrayObject(receiver)"})
         @SuppressWarnings("unused")
         protected static final ArrayObject doBadReceiver(final Object receiver, final ArrayObject other) {
-            throw PrimitiveFailed.BAD_RECEIVER;
+            throw PrimitiveFailed.throwBadReceiverInInterpreter();
         }
 
         @Specialization(guards = {"!isArrayObject(other)"})
         @SuppressWarnings("unused")
         protected static final ArrayObject doBadArgument(final ArrayObject receiver, final Object other) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 
@@ -571,13 +566,13 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isArrayObject(receiver)"})
         protected static final Object doBadReceiver(final Object receiver, final ArrayObject argument) {
-            throw PrimitiveFailed.BAD_RECEIVER;
+            throw PrimitiveFailed.throwBadReceiverInInterpreter();
         }
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isArrayObject(argument)"})
         protected static final Object doBadArgument(final ArrayObject receiver, final Object argument) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 
@@ -595,13 +590,13 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isArrayObject(receiver)"})
         protected static final Object doBadReceiver(final Object receiver, final ArrayObject argument, final boolean copyHash) {
-            throw PrimitiveFailed.BAD_RECEIVER;
+            throw PrimitiveFailed.throwBadReceiverInInterpreter();
         }
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isArrayObject(argument)"})
         protected static final Object doBadArgument(final ArrayObject receiver, final Object argument, final boolean copyHash) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 

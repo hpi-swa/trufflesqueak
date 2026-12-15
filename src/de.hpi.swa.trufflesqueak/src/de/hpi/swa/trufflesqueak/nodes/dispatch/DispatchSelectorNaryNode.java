@@ -230,8 +230,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         protected static final void checkNumArguments(final int expectedNumArguments, final int actualNumArguments) {
             if (actualNumArguments != expectedNumArguments) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_NUMBER_OF_ARGUMENTS;
+                throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
             }
         }
 

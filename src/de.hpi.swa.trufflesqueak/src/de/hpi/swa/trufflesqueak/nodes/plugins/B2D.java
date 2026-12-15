@@ -23,7 +23,6 @@ import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
-import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ERROR_TABLE;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
@@ -4325,7 +4324,7 @@ public final class B2D {
         loadPointfrom(GW_POINT_2, via);
         loadPointfrom(GW_POINT_3, end);
         if (failed()) {
-            throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
         transformPoints(3);
         nSegments = loadAndSubdivideBezierFromviatoisWide(false);
@@ -4366,16 +4365,16 @@ public final class B2D {
             pointsIsArray = false;
             length = slotSizeOf((NativeObject) points);
             if (!(length == nSegments * 3 || length == nSegments * 6)) {
-                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
         } else {
             /* Must be Array of points */
             if (!isArray(points)) {
-                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
             length = slotSizeOf((ArrayObject) points);
             if (length != nSegments * 3) {
-                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
             pointsIsArray = true;
         }
@@ -4454,7 +4453,7 @@ public final class B2D {
         final boolean pointsShort;
 
         if (failed()) {
-            throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
         final int failureCode = quickLoadEngineFromrequiredState(receiver, GE_STATE_UNLOCKED);
         if (failureCode != 0) {
@@ -4600,16 +4599,16 @@ public final class B2D {
             pointsIsArray = false;
             length = slotSizeOf((NativeObject) points);
             if (!(length == nPoints || nPoints * 2 == length)) {
-                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
         } else {
             /* Must be Array of points */
             if (!isArray(points)) {
-                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
             length = slotSizeOf((ArrayObject) points);
             if (length != nPoints) {
-                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
             pointsIsArray = true;
         }
@@ -5027,7 +5026,7 @@ public final class B2D {
             throw PrimitiveFailed.andTransferToInterpreter(GEF_WRONG_FILL);
         }
         if (slotSizeOf(bitsOop) < lastExportedRightXGet() - lastExportedLeftXGet()) {
-            throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
         if (failed()) {
             return;
@@ -5322,7 +5321,7 @@ public final class B2D {
         loadPointfrom(GW_POINT_1, fetchPointerofObject(0, rectOop));
         loadPointfrom(GW_POINT_2, fetchPointerofObject(1, rectOop));
         if (failed()) {
-            throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.BAD_ARGUMENT.ordinal());
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
         clipMinXPut(point1GetX());
         clipMinYPut(point1GetY());

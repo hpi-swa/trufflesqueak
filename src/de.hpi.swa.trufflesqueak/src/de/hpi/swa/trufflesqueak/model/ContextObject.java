@@ -1009,8 +1009,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
              * write (see AbstractInterpreterNode#ensureContextReceiverIsNotActive), so there is
              * always a primitive that can fail.
              */
-            CompilerDirectives.transferToInterpreter();
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
 
         // Extract all state from the Truffle frame using the existing slow-path getters
