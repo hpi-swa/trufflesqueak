@@ -501,7 +501,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     public long at0(final long index) {
         final int offset = getBytecodeOffset();
         if (index < offset) {
-            throw PrimitiveFailed.BAD_INDEX;
+            throw PrimitiveFailed.throwBadIndexInInterpreter();
         } else {
             return Byte.toUnsignedLong(bytes[(int) index - offset]);
         }
@@ -510,7 +510,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     public void atput0(final long index, final long value) {
         final int offset = getBytecodeOffset();
         if (index < offset) {
-            throw PrimitiveFailed.BAD_INDEX;
+            throw PrimitiveFailed.throwBadIndexInInterpreter();
         } else {
             final int byteIndex = (int) index - offset;
             final boolean canHavePrimitive = hasPrimitive() && bytes.length >= 3;

@@ -283,8 +283,7 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                 }
                 final long n = anInt >> 2;
                 if (k + n > pastEnd) {
-                    CompilerDirectives.transferToInterpreter();
-                    throw PrimitiveFailed.BAD_INDEX;
+                    throw PrimitiveFailed.throwBadIndexInInterpreter();
                 }
                 switch (anInt & 3) {
                     case 0 -> { // skip
@@ -360,8 +359,7 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedBranchProfile foundProfile,
                         @Cached final InlinedBranchProfile notFoundProfile) {
             if (!key.isByteType() || !body.isByteType() || !matchTable.isByteType() || matchTable.getByteLength() < 256) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_ARGUMENT;
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
             final int keyLength = key.getByteLength();
             if (keyLength != 0) {

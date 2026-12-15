@@ -31,6 +31,39 @@ public final class PrimitiveFailed extends ControlFlowException {
         return primFailCode;
     }
 
+    /*
+     * Failures caused by an erroneous receiver, argument, index, or number of arguments are not
+     * expected to be handled by fallback code other than by signaling an error. The following
+     * helpers keep such failure paths out of compiled code. Failures that depend on values rather
+     * than on types or shapes (e.g. out-of-bounds indices or zero divisors) may be caught and
+     * handled frequently, and should throw the shared instances behind a profile instead.
+     */
+
+    public static PrimitiveFailed throwBadReceiverInInterpreter() {
+        CompilerDirectives.transferToInterpreter();
+        throw BAD_RECEIVER;
+    }
+
+    public static PrimitiveFailed throwBadArgumentInInterpreter() {
+        CompilerDirectives.transferToInterpreter();
+        throw BAD_ARGUMENT;
+    }
+
+    public static PrimitiveFailed throwBadIndexInInterpreter() {
+        CompilerDirectives.transferToInterpreter();
+        throw BAD_INDEX;
+    }
+
+    public static PrimitiveFailed throwBadNumberOfArgumentsInInterpreter() {
+        CompilerDirectives.transferToInterpreter();
+        throw BAD_NUMBER_OF_ARGUMENTS;
+    }
+
+    public static PrimitiveFailed throwInsufficientObjectMemoryInInterpreter() {
+        CompilerDirectives.transferToInterpreter();
+        throw INSUFFICIENT_OBJECT_MEMORY;
+    }
+
     public static PrimitiveFailed andTransferToInterpreter() {
         CompilerDirectives.transferToInterpreter();
         throw GENERIC_ERROR;

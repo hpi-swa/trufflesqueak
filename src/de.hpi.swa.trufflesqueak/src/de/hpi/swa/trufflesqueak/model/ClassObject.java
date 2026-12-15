@@ -382,8 +382,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             case 10: // 32-bit indexable
                 if (image.isFloatClass(this)) {
                     if (extraSize != 2) {
-                        CompilerDirectives.transferToInterpreter();
-                        throw PrimitiveFailed.BAD_RECEIVER;
+                        throw PrimitiveFailed.throwBadReceiverInInterpreter();
                     }
                     return new FloatObject();
                 } else {
@@ -402,8 +401,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
                      * Immediate classes, unused formats, and compiled methods, which are created
                      * with primitive 79.
                      */
-                    CompilerDirectives.transferToInterpreter();
-                    throw PrimitiveFailed.BAD_RECEIVER;
+                    throw PrimitiveFailed.throwBadReceiverInInterpreter();
                 }
         }
     }

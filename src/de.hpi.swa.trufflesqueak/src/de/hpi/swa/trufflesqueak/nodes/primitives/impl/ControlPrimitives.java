@@ -261,7 +261,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         @SuppressWarnings("unused")
         protected static final Object failBadArgument(final Object receiver, final Object arg1) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 
@@ -292,7 +292,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Fallback
         @SuppressWarnings("unused")
         protected static final Object failBadArgument(final Object receiver, final Object arg1, final Object arg2) {
-            throw PrimitiveFailed.BAD_ARGUMENT;
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 
@@ -467,8 +467,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
                 return dispatchNode.execute(frame, lookupClass, receiver, getObjectArrayNode.execute(node, arguments));
             } else {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_ARGUMENT;
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
         }
 
@@ -488,8 +487,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                     return callNode.call(method.getCallTarget(), callArguments);
                 }
             } else {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_ARGUMENT;
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
         }
     }
@@ -1068,8 +1066,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class AbstractPrimExecuteMethodNode extends AbstractPrimitiveWithFrameNode {
         protected static final CompiledCodeObject checkNumArguments(final CompiledCodeObject method, final int numArguments) {
             if (method.getNumArgs() != numArguments) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_NUMBER_OF_ARGUMENTS;
+                throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
             }
             return method;
         }
@@ -1273,8 +1270,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached(value = "createOrNull(cachedMethodObject)") final DispatchPrimitiveNode dispatchPrimitiveNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode toObjectArrayNode) {
             if (numArguments != cachedMethodObject.getNumArgs()) {
-                CompilerDirectives.transferToInterpreter();
-                throw PrimitiveFailed.BAD_NUMBER_OF_ARGUMENTS;
+                throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
             }
             return dispatchPrimitiveNode.execute(frame, target, toObjectArrayNode.execute(node, argumentArray));
         }
@@ -1294,8 +1290,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             } else {
                 final int arraySize = sizeNode.execute(node, argumentArray);
                 if (arraySize != methodObject.getNumArgs()) {
-                    CompilerDirectives.transferToInterpreter();
-                    throw PrimitiveFailed.BAD_NUMBER_OF_ARGUMENTS;
+                    throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
                 }
                 final MaterializedFrame frameOrNull = needsFrameProfile.profile(node, dispatchPrimitiveNode.needsFrame()) ? frame.materialize() : null;
                 final Object[] arguments = toObjectArrayNode.execute(node, argumentArray);
