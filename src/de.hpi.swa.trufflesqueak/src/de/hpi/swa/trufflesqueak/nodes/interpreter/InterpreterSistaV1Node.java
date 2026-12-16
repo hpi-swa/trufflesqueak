@@ -284,7 +284,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 }
                 case BC.POP_INTO_RCVR_VAR_0, BC.POP_INTO_RCVR_VAR_1, BC.POP_INTO_RCVR_VAR_2, BC.POP_INTO_RCVR_VAR_3, BC.POP_INTO_RCVR_VAR_4, BC.POP_INTO_RCVR_VAR_5, BC.POP_INTO_RCVR_VAR_6, BC.POP_INTO_RCVR_VAR_7: {
                     setData(currentPC, insert(SqueakObjectAtPut0NodeGen.create()));
-                    if (b - BC.POP_INTO_RCVR_VAR_0 < CONTEXT.INST_SIZE) {
+                    if (isContextIVStoreOtherThanSender(b - BC.POP_INTO_RCVR_VAR_0)) {
                         hasPotentialContextIVStore = true;
                     }
                     break;
@@ -362,7 +362,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 case BC.EXT_STORE_AND_POP_RECEIVER_VARIABLE, BC.EXT_STORE_RECEIVER_VARIABLE: {
                     setData(currentPC, insert(SqueakObjectAtPut0NodeGen.create()));
                     final int index = getByteExtended(bc, pc++, vstate.getExtA());
-                    if (index < CONTEXT.INST_SIZE) {
+                    if (isContextIVStoreOtherThanSender(index)) {
                         hasPotentialContextIVStore = true;
                     }
                     vstate.resetExtAB();
