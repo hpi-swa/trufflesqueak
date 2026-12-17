@@ -321,8 +321,7 @@ jobs:
         # mx passes its own --parallelism, which overrides NATIVE_IMAGE_OPTIONS; extra arguments come last
         echo "EXTRA_IMAGE_BUILDER_ARGUMENTS=--parallelism=2" >> $GITHUB_ENV
       if: ${{ runner.os == 'macOS' }}
-    - &report_memory_macos
-      name: Report memory usage on macOS
+    - name: Report memory usage on macOS
       run: |
         echo "Top 10 processes by memory usage:"
         ps -axm -o pid=,rss=,pmem=,comm= | awk '
@@ -352,7 +351,6 @@ jobs:
         echo %STANDALONE_HOME%/bin>>%GITHUB_PATH%
         echo [%STANDALONE_HOME%/bin added to $PATH]
       if: ${{ runner.os == 'Windows' }}
-    - *report_memory_macos
     - *archive_standalone
     - *run_system_reporter
     - *deploy_standalone
