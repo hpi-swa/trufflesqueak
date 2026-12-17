@@ -92,3 +92,4 @@ trufflesqueak --vm.ea --download-image cuis-7.5-test -- -s src/image-tests/runCu
 - Use `--vm.ea --vm.agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=8000` to start in debug mode.
 - Use `--experimental-options --engine.Compilation=false` to stay on the interpreter.
 - Prefer the JVM standalone while exploring or debugging; switch to native only when needed.
+- Native builds omit node source positions to keep Native Image's memory usage low, so deopt locations and stack traces of compiled code can be imprecise. To investigate deopts in a native standalone, rebuild with `NATIVE_IMAGE_OPTIONS="-H:+UnlockExperimentalVMOptions -H:+IncludeNodeSourcePositions -H:-UnlockExperimentalVMOptions" mx --env native build`.

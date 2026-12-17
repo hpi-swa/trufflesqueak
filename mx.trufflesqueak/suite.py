@@ -264,7 +264,6 @@ suite = {
             ],
             "build_args": [
                 "-Dorg.graalvm.launcher.class=de.hpi.swa.trufflesqueak.launcher.TruffleSqueakLauncher",
-                "-H:+IncludeNodeSourcePositions",  # for improved stack traces on deopts
                 "-H:+DetectUserDirectoriesInImageHeap",
             ],
             "dynamicBuildArgs": "libsmalltalkvm_build_args",
