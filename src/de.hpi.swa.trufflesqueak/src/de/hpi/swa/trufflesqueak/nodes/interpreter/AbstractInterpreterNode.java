@@ -497,8 +497,25 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
      * Stack operations
      */
 
+    /**
+     * Pushes a value that was read from the heap (or returned by a send) and may therefore be a
+     * forwarded object. Values that are already in a frame are pushed with {@link #pushFrameValue}.
+     */
     protected final void pushFollowed(final VirtualFrame frame, final int currentPC, final int sp, final Object value) {
         push(frame, sp, followForwarded(currentPC, value));
+    }
+
+    /**
+     * Pushes the receiver, an argument, a temporary, or a stack value. In method activations these
+     * are never forwarded (see {@code FrameAccess#resolveForwardedFrameArguments}). The receiver
+     * and the copied values of block activations come from the closure, a heap object.
+     */
+    protected final void pushFrameValue(final VirtualFrame frame, final int currentPC, final int sp, final Object value) {
+        if (isBlock) {
+            pushFollowed(frame, currentPC, sp, value);
+        } else {
+            push(frame, sp, value);
+        }
     }
 
     protected static final void push(final VirtualFrame frame, final int sp, final Object value) {

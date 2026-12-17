@@ -427,18 +427,7 @@ public final class ObjectGraphUtils {
             if (!FrameAccess.isTruffleSqueakFrame(current)) {
                 return null; // skip
             }
-            final Object[] arguments = current.getArguments();
-            for (int i = 0; i < arguments.length; i++) {
-                final Object argument = arguments[i];
-                if (argument != null) {
-                    final Object migratedValue = fromToMap.get(argument);
-                    if (migratedValue != null) {
-                        arguments[i] = migratedValue;
-                    }
-                    patchClosure(arguments[i], fromToMap);
-                }
-                tracer.accept(arguments[i]);
-            }
+            pointersBecomeOneWayFrame(current, tracer, fromToMap);
 
             final ContextObject context = FrameAccess.getContext(current);
             if (context != null) {
@@ -446,21 +435,44 @@ public final class ObjectGraphUtils {
                 if (toContext instanceof final ContextObject o) {
                     FrameAccess.setContext(current, o);
                 }
-                tracer.accept(FrameAccess.getContext(current));
-            }
-
-            FrameAccess.iterateStackObjectsWithReplacement(current, false, stackObject -> {
-                if (stackObject != null) {
-                    final Object migratedObject = fromToMap.get(stackObject);
-                    final Object currentObject = Objects.requireNonNullElse(migratedObject, stackObject);
-                    patchClosure(currentObject, fromToMap);
-                    tracer.accept(currentObject);
-                    return migratedObject;
-                } else {
-                    return null;
+                final ContextObject currentContext = FrameAccess.getContext(current);
+                tracer.accept(currentContext);
+                /*
+                 * A resumed context executes on its own frame, not on the frame of the resuming
+                 * root node. Values in the frames of active contexts must never be forwarded (the
+                 * interpreter does not check all of them), so update that frame as well.
+                 */
+                if (currentContext.hasTruffleFrame() && currentContext.getTruffleFrame() != current) {
+                    pointersBecomeOneWayFrame(currentContext.getTruffleFrame(), tracer, fromToMap);
                 }
-            });
+            }
             return null; // continue
+        });
+    }
+
+    private static void pointersBecomeOneWayFrame(final Frame current, final Consumer<Object> tracer, final UnmodifiableEconomicMap<Object, Object> fromToMap) {
+        final Object[] arguments = current.getArguments();
+        for (int i = 0; i < arguments.length; i++) {
+            final Object argument = arguments[i];
+            if (argument != null) {
+                final Object migratedValue = fromToMap.get(argument);
+                if (migratedValue != null) {
+                    arguments[i] = migratedValue;
+                }
+                patchClosure(arguments[i], fromToMap);
+            }
+            tracer.accept(arguments[i]);
+        }
+        FrameAccess.iterateStackObjectsWithReplacement(current, false, stackObject -> {
+            if (stackObject != null) {
+                final Object migratedObject = fromToMap.get(stackObject);
+                final Object currentObject = Objects.requireNonNullElse(migratedObject, stackObject);
+                patchClosure(currentObject, fromToMap);
+                tracer.accept(currentObject);
+                return migratedObject;
+            } else {
+                return null;
+            }
         });
     }
 

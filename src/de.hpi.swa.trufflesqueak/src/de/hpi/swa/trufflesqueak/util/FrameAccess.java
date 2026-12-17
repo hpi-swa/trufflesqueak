@@ -407,6 +407,45 @@ public final class FrameAccess {
         }
     }
 
+    /*
+     * The receiver, the arguments, and the temporaries of a method activation are never forwarded
+     * objects, so the interpreter does not check them when it pushes them. Become updates the
+     * frames of active contexts, other frames are resolved when they are resumed, and the values of
+     * a send were in the sender's frame. The remaining sources are resolved where their values are
+     * turned into frame arguments: argument arrays of perform primitives, arguments from outside
+     * (interop), and the arguments of a primitive that failed (it may have run a become). The
+     * exception are block activations: their receiver and copied values come from the closure, a
+     * heap object, and are checked when they are pushed (see
+     * AbstractInterpreterNode#pushFrameValue).
+     */
+
+    /** Resolves receiver and arguments (in place), see above. */
+    public static Object[] resolveForwardedFrameArguments(final Object[] frameArguments) {
+        for (int i = ArgumentIndices.RECEIVER; i < frameArguments.length; i++) {
+            frameArguments[i] = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(frameArguments[i]);
+        }
+        return frameArguments;
+    }
+
+    /** Answers the values without forwarded objects (a copy if there were any), see above. */
+    public static Object[] resolveForwarded(final Object[] values) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] instanceof final AbstractSqueakObjectWithClassAndHash object && !object.isNotForwarded()) {
+                return resolveForwardedCopy(values);
+            }
+        }
+        return values;
+    }
+
+    @TruffleBoundary
+    private static Object[] resolveForwardedCopy(final Object[] values) {
+        final Object[] copy = values.clone();
+        for (int i = 0; i < copy.length; i++) {
+            copy[i] = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(copy[i]);
+        }
+        return copy;
+    }
+
     /**
      * Resolves any forwarding pointers stored in a resumed frame's receiver, arguments, copied
      * values, and live stack slots. The sender and the closure are skipped because contexts and

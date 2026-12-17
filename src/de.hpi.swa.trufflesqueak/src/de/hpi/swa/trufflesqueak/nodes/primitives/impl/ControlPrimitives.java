@@ -277,7 +277,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached("selector") final NativeObject cachedSelector,
                         @Cached("createForPerform(cachedSelector)") final DispatchNaryNode dispatchNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode) {
-            final Object[] arguments = getObjectArrayNode.execute(node, argumentsArray);
+            final Object[] arguments = FrameAccess.resolveForwarded(getObjectArrayNode.execute(node, argumentsArray));
             return dispatchNode.execute(frame, receiver, arguments);
         }
 
@@ -287,7 +287,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached final DispatchIndirectNaryNode dispatchNode) {
-            final Object[] arguments = getObjectArrayNode.execute(node, argumentsArray);
+            final Object[] arguments = FrameAccess.resolveForwarded(getObjectArrayNode.execute(node, argumentsArray));
             return dispatchNode.execute(frame, true, selector, receiver, arguments);
         }
 
@@ -467,7 +467,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final Object performCached(final VirtualFrame frame, final Object receiver, final ArrayObject arguments, final ClassObject lookupClass,
                         final InheritsFromNode inheritsFromNode, final DirectedSuperDispatchNaryPrimNode dispatchNode, final ArrayObjectToObjectArrayCopyNode getObjectArrayNode, final Node node) {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
-                return dispatchNode.execute(frame, lookupClass, receiver, getObjectArrayNode.execute(node, arguments));
+                return dispatchNode.execute(frame, lookupClass, receiver, FrameAccess.resolveForwarded(getObjectArrayNode.execute(node, arguments)));
             } else {
                 throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
@@ -480,7 +480,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
                 final Object lookupResult = getContext(node).lookup(lookupClass, selector);
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), sizeNode.execute(node, arguments), true, selector, lookupClass, lookupResult);
-                final Object[] argumentArray = getObjectArrayNode.execute(node, arguments);
+                final Object[] argumentArray = FrameAccess.resolveForwarded(getObjectArrayNode.execute(node, arguments));
                 final Object result = tryPrimitiveNode.execute(frame, method, receiver, argumentArray);
                 if (result != null) {
                     return result;
@@ -702,7 +702,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class AbstractPrimDoPrimitiveWithArgsNode extends AbstractPrimitiveWithFrameNode {
         protected static final Object primitiveWithArgs(final VirtualFrame frame, final Object receiver, final ArrayObject argumentArray, final DispatchPrimitiveNode dispatchPrimitiveNode,
                         final ArrayObjectToObjectArrayCopyNode toObjectArrayNode, final Node inlineTarget) {
-            return dispatchPrimitiveNode.execute(frame, receiver, toObjectArrayNode.execute(inlineTarget, argumentArray));
+            return dispatchPrimitiveNode.execute(frame, receiver, FrameAccess.resolveForwarded(toObjectArrayNode.execute(inlineTarget, argumentArray)));
         }
 
         @TruffleBoundary(transferToInterpreterOnException = false)
@@ -713,7 +713,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             if (primitiveNode == null) {
                 throw PrimitiveFailed.BAD_NUMBER_OF_ARGUMENTS;
             } else {
-                final Object[] a = ArrayObjectToObjectArrayCopyNode.executeUncached(argumentArray);
+                final Object[] a = FrameAccess.resolveForwarded(ArrayObjectToObjectArrayCopyNode.executeUncached(argumentArray));
                 return switch (primitiveNode) {
                     case Primitive0 p -> p.execute(frame, receiver);
                     case Primitive1 p -> p.execute(frame, receiver, a[0]);
@@ -1283,7 +1283,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             if (numArguments != cachedMethodObject.getNumArgs()) {
                 throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
             }
-            return dispatchPrimitiveNode.execute(frame, target, toObjectArrayNode.execute(node, argumentArray));
+            return dispatchPrimitiveNode.execute(frame, target, FrameAccess.resolveForwarded(toObjectArrayNode.execute(node, argumentArray)));
         }
 
         @Megamorphic
@@ -1304,7 +1304,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                     throw PrimitiveFailed.throwBadNumberOfArgumentsInInterpreter();
                 }
                 final MaterializedFrame frameOrNull = needsFrameProfile.profile(node, dispatchPrimitiveNode.needsFrame()) ? frame.materialize() : null;
-                final Object[] arguments = toObjectArrayNode.execute(node, argumentArray);
+                final Object[] arguments = FrameAccess.resolveForwarded(toObjectArrayNode.execute(node, argumentArray));
                 return tryPrimitive(dispatchPrimitiveNode, frameOrNull, target, arguments);
             }
         }

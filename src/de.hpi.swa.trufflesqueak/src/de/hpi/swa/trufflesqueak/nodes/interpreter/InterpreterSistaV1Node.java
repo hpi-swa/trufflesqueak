@@ -1720,14 +1720,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     private int handlePushTemporaryVariable(final VirtualFrame frame, final int pc, @SuppressWarnings("unused") final VirtualState vstate, final int index) {
-        pushFollowed(frame, pc, vstate.sp++, FrameAccess.getStackValue(frame, index));
+        pushFrameValue(frame, pc, vstate.sp++, FrameAccess.getStackValue(frame, index));
         return pc + 1;
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.PUSH_RECEIVER, safepoint = false)
     private int handlePushReceiver(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
-        pushFollowed(frame, pc, vstate.sp++, FrameAccess.getReceiver(frame));
+        pushFrameValue(frame, pc, vstate.sp++, FrameAccess.getReceiver(frame));
         return pc + 1;
     }
 
@@ -1789,7 +1789,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.DUPLICATE_TOP, safepoint = false)
     private int handleDuplicateTop(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
-        pushFollowed(frame, pc, vstate.sp, top(frame, vstate.sp));
+        pushFrameValue(frame, pc, vstate.sp, top(frame, vstate.sp));
         vstate.sp++;
         return pc + 1;
     }
@@ -1821,7 +1821,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.LONG_PUSH_TEMPORARY_VARIABLE, safepoint = false)
     private int handleLongPushTemporaryVariable(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
-        pushFollowed(frame, pc, vstate.sp++, FrameAccess.getStackValue(frame, getUnsignedInt(state.bytecode, pc + 1)));
+        pushFrameValue(frame, pc, vstate.sp++, FrameAccess.getStackValue(frame, getUnsignedInt(state.bytecode, pc + 1)));
         return pc + 2;
     }
 
