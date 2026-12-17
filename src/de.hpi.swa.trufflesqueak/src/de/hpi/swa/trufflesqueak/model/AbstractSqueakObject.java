@@ -142,7 +142,7 @@ public abstract class AbstractSqueakObject implements TruffleObject {
                     if (result != null) {
                         return result;
                     } else {
-                        return callNode.call(method.getCallTarget(), FrameAccess.newWith(NilObject.SINGLETON, null, receiver, arguments));
+                        return callNode.call(method.getCallTarget(), FrameAccess.resolveForwardedFrameArguments(FrameAccess.newWith(NilObject.SINGLETON, null, receiver, arguments)));
                     }
                 } else {
                     if (LogUtils.INTEROP.isLoggable(Level.WARNING)) {

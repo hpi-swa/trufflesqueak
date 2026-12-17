@@ -252,7 +252,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
                         @Cached("create(method)") final HandlePrimitiveFailedNode handlePrimitiveFailedNode,
                         @Cached("create(method.getCallTarget())") final DirectCallNode callNode) {
             handlePrimitiveFailedNode.execute(node, pf);
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2));
+            return callNode.call(FrameAccess.resolveForwardedFrameArguments(FrameAccess.newWith(frame, null, receiver, arg1, arg2)));
         }
     }
 
@@ -339,7 +339,12 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
                 if (result != null) {
                     return result;
                 } else {
-                    return callNode.call(method.getCallTarget(), argumentsNode.execute(node, frame, receiver, arg1, arg2, receiverClass, lookupResult, selector));
+                    final Object[] frameArguments = argumentsNode.execute(node, frame, receiver, arg1, arg2, receiverClass, lookupResult, selector);
+                    if (method.hasPrimitive()) {
+                        /* The primitive failed. It may have run a become after the arguments were popped. */
+                        FrameAccess.resolveForwardedFrameArguments(frameArguments);
+                    }
+                    return callNode.call(method.getCallTarget(), frameArguments);
                 }
             }
         }

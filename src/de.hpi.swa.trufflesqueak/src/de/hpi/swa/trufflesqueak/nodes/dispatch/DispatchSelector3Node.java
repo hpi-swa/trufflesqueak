@@ -246,7 +246,7 @@ public final class DispatchSelector3Node extends DispatchSelectorNode {
                         @Cached("create(method)") final HandlePrimitiveFailedNode handlePrimitiveFailedNode,
                         @Cached("create(method.getCallTarget())") final DirectCallNode callNode) {
             handlePrimitiveFailedNode.execute(node, pf);
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3));
+            return callNode.call(FrameAccess.resolveForwardedFrameArguments(FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3)));
         }
     }
 
