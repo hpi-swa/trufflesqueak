@@ -20,7 +20,6 @@ import java.util.logging.Level;
 
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.Equivalence;
-import org.graalvm.collections.MapCursor;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
@@ -49,6 +48,12 @@ public final class ObjectGraphUtils {
     private final boolean trackOperations;
 
     private final EconomicMap<Object, Object> becomeMap = EconomicMap.create(Equivalence.IDENTITY);
+    /*
+     * Reverse index of becomeMap (target -> sources), so that a lazy become only needs to update the
+     * entries it adds or redirects. becomeMap is only cleared by the next full heap traversal, so
+     * processing all of its entries on every call made a series of lazy becomes quadratic.
+     */
+    private final EconomicMap<Object, ArrayList<Object>> becomeSources = EconomicMap.create(Equivalence.IDENTITY);
 
     public ObjectGraphUtils(final SqueakImageContext image) {
         this.image = image;
@@ -301,6 +306,7 @@ public final class ObjectGraphUtils {
     public Object pointersBecomeOneWay(final Object receiver, final Object[] fromPointers, final Object[] toPointers, final boolean copyHash) {
         final long startTime = System.nanoTime();
         boolean useForwardingPointers = true;
+        final ArrayList<Object> changedSources = new ArrayList<>(fromPointers.length);
         for (int i = 0; i < fromPointers.length; i++) {
             /*
              * Heap slots are only updated lazily, so both arrays may still contain objects that
@@ -312,13 +318,11 @@ public final class ObjectGraphUtils {
                 continue; // Appeared earlier in fromPointers, the first occurrence wins.
             }
             Object to = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(toPointers[i]);
-            Object next;
-            while ((next = becomeMap.get(to)) != null) {
-                to = next; // Appeared earlier in fromPointers, use its target instead.
-            }
+            /* Appeared earlier in fromPointers, use its target instead (becomeMap is always flat). */
+            to = becomeMap.get(to, to);
             if (from != to) {
                 /* `from` is not a key and `to` has no successor, so becomeMap stays acyclic. */
-                becomeMap.put(from, to);
+                putBecomeEntry(from, to, changedSources);
                 if (from instanceof final AbstractSqueakObjectWithClassAndHash f && to instanceof final AbstractSqueakObjectWithClassAndHash t) {
                     if (copyHash) {
                         t.setSqueakHash(MiscUtils.toIntExact(f.getOrCreateSqueakHash()));
@@ -330,18 +334,18 @@ public final class ObjectGraphUtils {
         }
         Object result = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(receiver);
         if (!becomeMap.isEmpty()) {
-            flattenForwardPointers();
             if (result != null) {
                 result = becomeMap.get(result, result);
             }
             /*
              * Also needed on the eager path: forwardTo invalidates assumptions that caches (e.g., of
              * a replaced method) depend on, and the heap traversal does not reach those caches.
+             * Entries from earlier lazy calls that were not redirected already forward to their
+             * target.
              */
-            final MapCursor<Object, Object> cursor = becomeMap.getEntries();
-            while (cursor.advance()) {
-                /* Entries from earlier lazy calls may already forward to `to`; avoid redundant invalidations. */
-                if (cursor.getKey() instanceof final AbstractSqueakObjectWithClassAndHash from && cursor.getValue() instanceof final AbstractSqueakObjectWithClassAndHash to &&
+            for (final Object source : changedSources) {
+                /* A redirected entry may already forward to its target; avoid redundant invalidations. */
+                if (source instanceof final AbstractSqueakObjectWithClassAndHash from && becomeMap.get(from) instanceof final AbstractSqueakObjectWithClassAndHash to &&
                                 (from.isNotForwarded() || from.getForwardingPointer() != to)) {
                     from.forwardTo(to);
                 }
@@ -363,21 +367,31 @@ public final class ObjectGraphUtils {
     }
 
     /**
-     * Collapses multi-hop chains ({@code A -> B -> C}) in {@link #becomeMap} so every entry points
-     * directly to its terminal target. Chains can arise within a single bulk batch or across
-     * consecutive lazy calls before {@link #becomeMap} is cleared by a full heap traversal. Terminates
-     * because {@link #pointersBecomeOneWay} keeps {@link #becomeMap} acyclic.
+     * Adds {@code from -> to} to {@link #becomeMap} and redirects all entries that pointed to
+     * {@code from} (e.g., {@code A -> B} followed by {@code B -> C}) directly to {@code to}, so that
+     * every entry points to its terminal target. Chains can arise within a single bulk batch or
+     * across consecutive lazy calls before {@link #becomeMap} is cleared by a full heap traversal.
      */
-    private void flattenForwardPointers() {
-        final MapCursor<Object, Object> cursor = becomeMap.getEntries();
-        while (cursor.advance()) {
-            Object target = cursor.getValue();
-            Object next;
-            while ((next = becomeMap.get(target)) != null) {
-                target = next;
+    private void putBecomeEntry(final Object from, final Object to, final ArrayList<Object> changedSources) {
+        assert !becomeMap.containsKey(from) && !becomeMap.containsKey(to) && from != to;
+        becomeMap.put(from, to);
+        changedSources.add(from);
+        final ArrayList<Object> sourcesOfFrom = becomeSources.removeKey(from);
+        if (sourcesOfFrom != null) {
+            for (final Object source : sourcesOfFrom) {
+                becomeMap.put(source, to);
+                changedSources.add(source);
             }
-            cursor.setValue(target);
         }
+        ArrayList<Object> sourcesOfTo = becomeSources.get(to);
+        if (sourcesOfTo == null) {
+            /* Common case of a single chain (A -> B, then B -> C): reuse the list of `from`. */
+            sourcesOfTo = sourcesOfFrom != null ? sourcesOfFrom : new ArrayList<>(1);
+            becomeSources.put(to, sourcesOfTo);
+        } else if (sourcesOfFrom != null) {
+            sourcesOfTo.addAll(sourcesOfFrom);
+        }
+        sourcesOfTo.add(from);
     }
 
     public boolean isUnfollowNeeded() {
@@ -588,6 +602,7 @@ public final class ObjectGraphUtils {
     private void postProcessBecomeMap(final ClassObject classObjectOrNull) {
         image.purgeDuplicateAndUnreachableClassTableEntriesFor(classObjectOrNull, becomeMap);
         becomeMap.clear();
+        becomeSources.clear();
     }
 
     public static final class ObjectTracer {
