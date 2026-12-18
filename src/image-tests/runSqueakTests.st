@@ -3,6 +3,14 @@
 
     ToolSet default: CommandLineToolSet.
 
+    "Send a mouse event away from 0@0, where tests create morphs. Without any mouse events (e.g., when headless),
+     the current event is at 0@0 and buttons created there appear hovered (see ToolBuilderTests>>#testGetButtonColor)."
+    [:hand :center |
+        hand handleEvent: (MouseMoveEvent new
+            setType: #mouseMove startPoint: center endPoint: center trail: #()
+            buttons: 0 hand: hand stamp: Time millisecondClockValue)]
+                value: Project current world activeHand value: Display boundingBox center.
+
     FileStream stdout nextPutAll: 'Setting author information for testing ...'; cr; flush.
     Utilities
         authorName: 'TruffleSqueak';
@@ -191,7 +199,6 @@
         BitBltSimulationTest -> #(#testAlphaCompositing2Simulated #testAlphaCompositingSimulated). "simulated primitive fails if the JVM collects garbage while loading BitBlt state (see BitBltSimulation>>#loadBitBltFrom:warping:)"
         DebuggerTests -> #(#test02UnhandledException). "fails on most CI jobs except on Linux aarch64, cause unknown"
         FloatTest -> #(#testCompiledConstants). "recompiles all methods with float literals, may exceed the default timeout on slower CI runners"
-        MorphicToolBuilderTests -> #(#testGetButtonColor). "fails if the hand is over 0@0, where tests create morphs (e.g., when headless or depending on mouse events)"
         ObjectTest -> #(#testIfNotNilDoDeprecation). "scans all methods three times, may exceed the default timeout on slower CI runners"
         SHParserST80Test -> #(#testNumbers). "fails rarely, cause unknown"
         StringSocketTestCase -> #(#testBogusInput1 #testBogusInput2). "delays too short, see https://github.com/squeak-smalltalk/squeak-object-memory/issues/179"
