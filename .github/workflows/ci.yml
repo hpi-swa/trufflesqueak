@@ -17,7 +17,6 @@ concurrency:
 env:
   # JVMCI_VERSION_CHECK: 'warn' # version of EA build does not always match
   GRAALVM_VERSION: '25.6.5.1'
-  NATIVE_IMAGE_OPTIONS: '-J-XX:MaxRAMPercentage=100'
   PGO_FILE_CUIS: '${{ github.workspace }}/trufflesqueak-cuis.iprof'
   PGO_FILE_SQUEAK: '${{ github.workspace }}/trufflesqueak-squeak.iprof'
   PGO_LCOV_FILE_CUIS: '${{ github.workspace }}/lcov-cuis.info'
@@ -306,20 +305,33 @@ jobs:
       run: |
         echo "Disabling Spotlight indexing..."
         sudo mdutil -a -i off
-        sudo mdutil -a -d
-        sudo launchctl bootout system /System/Library/LaunchDaemons/com.apple.metadata.mds.plist
-        sudo pkill -f "mds|mds_stores|mdworker_shared|Spotlight|corespotlightd"
+        # Do not kill Spotlight processes: launchd restarts them right away, which costs CPU during the build
+        launchctl disable "gui/$(id -u)/com.apple.Spotlight" || true
+        launchctl bootout "gui/$(id -u)/com.apple.Spotlight" || true
 
         echo "Forcing disk cache to be purged..."
         sudo purge
 
-        echo "Top processes sorted by memory usage:"
-        ps -emo pid,pmem,pcpu,comm | head 2>/dev/null
+        echo "Limiting native-image builds to 55% of system memory..."
+        # The macOS runners only have 7 GB, of which less than 4 GB stay resident for the builder.
+        # Compact object headers shrink the builder's heap.
+        echo "NATIVE_IMAGE_OPTIONS=-J-XX:MaxRAMPercentage=55 -J-XX:+UseCompactObjectHeaders" >> $GITHUB_ENV
+
+        echo "Setting '--parallelism=2' for native-image builds..."
+        # mx passes its own --parallelism, which overrides NATIVE_IMAGE_OPTIONS; extra arguments come last
+        echo "EXTRA_IMAGE_BUILDER_ARGUMENTS=--parallelism=2" >> $GITHUB_ENV
+      if: ${{ runner.os == 'macOS' }}
+    - name: Report memory usage on macOS
+      run: |
+        echo "Top 10 processes by memory usage:"
+        ps -axm -o pid=,rss=,pmem=,comm= | awk '
+          BEGIN { printf "%7s %10s %6s  %s\n", "PID", "RSS", "%MEM", "COMMAND" }
+          NR <= 10 { cmd = $4; for (i = 5; i <= NF; i++) cmd = cmd " " $i
+                     printf "%7d %7.1f MB %6s  %s\n", $1, $2 / 1024, $3, cmd }'
         echo ""
         memory_pressure
         echo ""
-        echo "Setting '--parallelism=1' for native-image builds..."
-        echo "NATIVE_IMAGE_OPTIONS=--parallelism=1 ${NATIVE_IMAGE_OPTIONS}" >> $GITHUB_ENV
+        sysctl vm.swapusage vm.compressor_mode
       if: ${{ runner.os == 'macOS' }}
     - name: Build TruffleSqueak standalone
       run: |
