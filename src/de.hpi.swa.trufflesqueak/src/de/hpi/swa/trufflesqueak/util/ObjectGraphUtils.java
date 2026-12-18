@@ -368,20 +368,22 @@ public final class ObjectGraphUtils {
         assert !becomeMap.containsKey(from) && !becomeMap.containsKey(to) && from != to;
         becomeMap.put(from, to);
         changedSources.add(from);
-        ArrayList<Object> sourcesOfTo = becomeSources.get(to);
-        if (sourcesOfTo == null) {
-            sourcesOfTo = new ArrayList<>(1);
-            becomeSources.put(to, sourcesOfTo);
-        }
-        sourcesOfTo.add(from);
         final ArrayList<Object> sourcesOfFrom = becomeSources.removeKey(from);
         if (sourcesOfFrom != null) {
             for (final Object source : sourcesOfFrom) {
                 becomeMap.put(source, to);
                 changedSources.add(source);
             }
+        }
+        ArrayList<Object> sourcesOfTo = becomeSources.get(to);
+        if (sourcesOfTo == null) {
+            /* Common case of a single chain (A -> B, then B -> C): reuse the list of `from`. */
+            sourcesOfTo = sourcesOfFrom != null ? sourcesOfFrom : new ArrayList<>(1);
+            becomeSources.put(to, sourcesOfTo);
+        } else if (sourcesOfFrom != null) {
             sourcesOfTo.addAll(sourcesOfFrom);
         }
+        sourcesOfTo.add(from);
     }
 
     public boolean isUnfollowNeeded() {
