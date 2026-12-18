@@ -120,6 +120,9 @@ public final class BecomeOneWayTest extends AbstractSqueakTestCaseWithImage {
         image.objectGraphUtils.pointersBecomeOneWay(new Object[]{e}, new Object[]{f}, false);
         assertSame(f, e.resolveForwardingPointer());
         assertTrue(f.isNotForwarded());
+        for (final AbstractSqueakObjectWithClassAndHash object : new AbstractSqueakObjectWithClassAndHash[]{a, b, c, d}) {
+            assertSame(e, object.getForwardingPointer());
+        }
 
         image.objectGraphUtils.unfollow();
 
