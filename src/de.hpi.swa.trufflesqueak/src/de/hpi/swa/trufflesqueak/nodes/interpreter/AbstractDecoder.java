@@ -28,6 +28,12 @@ public abstract class AbstractDecoder {
 
     public abstract int pcPreviousTo(CompiledCodeObject code, int pc);
 
+    /**
+     * Returns whether the bytecodes of the given method are small and simple enough to be inlined
+     * even in first-tier compilations (see {@link com.oracle.truffle.api.nodes.RootNode#isTrivial()}).
+     */
+    public abstract boolean isTrivial(CompiledCodeObject code);
+
     public abstract int determineMaxNumStackSlots(CompiledCodeObject code, int initialPC, int maxPC, int initialSP);
 
     protected abstract int decodeNumBytes(CompiledCodeObject code, int index);
