@@ -310,10 +310,8 @@ public final class ObjectGraphUtils {
                 continue; // Appeared earlier in fromPointers, the first occurrence wins.
             }
             Object to = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(toPointers[i]);
-            Object next;
-            while ((next = becomeMap.get(to)) != null) {
-                to = next; // Appeared earlier in fromPointers, use its target instead.
-            }
+            /* Appeared earlier in fromPointers, use its target instead (becomeMap is always flat). */
+            to = becomeMap.get(to, to);
             if (from != to) {
                 /* `from` is not a key and `to` has no successor, so becomeMap stays acyclic. */
                 putBecomeEntry(from, to, changedSources);
