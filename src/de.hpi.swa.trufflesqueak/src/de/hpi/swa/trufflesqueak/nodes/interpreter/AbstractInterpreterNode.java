@@ -494,11 +494,66 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     }
 
     /*
+     * Like followForwarded(int, Object), but for a value read from a slot: a forwarded value is also
+     * replaced in that slot (like the OpenSmalltalk VM does when it follows a forwarder). Heap slots
+     * are only updated lazily after a become, so otherwise, compiled code would deoptimize on every
+     * read of such a slot until the next full heap traversal (e.g., the Smalltalk compiler forwards
+     * hoisted temp nodes that are still referenced from the parse tree).
+     */
+    private Object followForwardedReceiverVariable(final int currentPC, final Object value, final Object receiver, final int index) {
+        final byte profile = getProfile(currentPC);
+        if (value instanceof final AbstractSqueakObjectWithClassAndHash object) {
+            enter(currentPC, profile, BRANCH6);
+            return object.isNotForwarded() ? object : resolveAndUpdateReceiverVariable(receiver, index, object);
+        } else {
+            enter(currentPC, profile, BRANCH7);
+            return value;
+        }
+    }
+
+    private static Object resolveAndUpdateReceiverVariable(final Object receiver, final int index, final AbstractSqueakObjectWithClassAndHash object) {
+        CompilerDirectives.transferToInterpreter();
+        final Object resolved = object.resolveForwardingPointer();
+        if (receiver instanceof final AbstractPointersObject pointersObject) {
+            AbstractPointersObjectWriteNode.executeUncached(pointersObject, index, resolved);
+        }
+        return resolved;
+    }
+
+    private Object followForwardedTemporaryVariable(final VirtualFrame frame, final int currentPC, final Object value, final int index) {
+        final byte profile = getProfile(currentPC);
+        if (value instanceof final AbstractSqueakObjectWithClassAndHash object) {
+            enter(currentPC, profile, BRANCH6);
+            return object.isNotForwarded() ? object : resolveAndUpdateTemporaryVariable(frame, index, object);
+        } else {
+            enter(currentPC, profile, BRANCH7);
+            return value;
+        }
+    }
+
+    private static Object resolveAndUpdateTemporaryVariable(final VirtualFrame frame, final int index, final AbstractSqueakObjectWithClassAndHash object) {
+        CompilerDirectives.transferToInterpreter();
+        final Object resolved = object.resolveForwardingPointer();
+        FrameAccess.setStackValue(frame, index, resolved);
+        return resolved;
+    }
+
+    /*
      * Stack operations
      */
 
     protected final void pushFollowed(final VirtualFrame frame, final int currentPC, final int sp, final Object value) {
         push(frame, sp, followForwarded(currentPC, value));
+    }
+
+    protected final void pushFollowedReceiverVariable(final VirtualFrame frame, final int currentPC, final int sp, final int index) {
+        final Object receiver = FrameAccess.getReceiver(frame);
+        final Object value = ACCESS.uncheckedCast(getData(currentPC), SqueakObjectAt0NodeGen.class).execute(this, receiver, index);
+        push(frame, sp, followForwardedReceiverVariable(currentPC, value, receiver, index));
+    }
+
+    protected final void pushFollowedTemporaryVariable(final VirtualFrame frame, final int currentPC, final int sp, final int index) {
+        push(frame, sp, followForwardedTemporaryVariable(frame, currentPC, FrameAccess.getStackValue(frame, index), index));
     }
 
     protected static final void push(final VirtualFrame frame, final int sp, final Object value) {
