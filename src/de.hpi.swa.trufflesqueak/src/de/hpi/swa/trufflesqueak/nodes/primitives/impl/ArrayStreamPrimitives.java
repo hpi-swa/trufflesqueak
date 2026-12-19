@@ -21,9 +21,9 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.accessing.FloatObjectNodes.FloatObjectNormalizeNode;
@@ -311,9 +311,9 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
             return doAtPutInt(receiver, index, value);
         }
 
-        @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
-        protected static final FloatObject doAtPutIntFloat(final NativeObject receiver, final long index, final FloatObject value) {
-            doAtPutInt(receiver, index, value.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), value)", "receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
+        protected static final NativeObject doAtPutIntFloat(final NativeObject receiver, final long index, final NativeObject value) {
+            doAtPutInt(receiver, index, BoxedFloat.getValue(value));
             return value;
         }
 
@@ -328,9 +328,9 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
             return doAtPutLong(receiver, index, value);
         }
 
-        @Specialization(guards = {"receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
-        protected static final FloatObject doAtPutLongFloat(final NativeObject receiver, final long index, final FloatObject value) {
-            doAtPutLong(receiver, index, value.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), value)", "receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
+        protected static final NativeObject doAtPutLongFloat(final NativeObject receiver, final long index, final NativeObject value) {
+            doAtPutLong(receiver, index, BoxedFloat.getValue(value));
             return value;
         }
     }

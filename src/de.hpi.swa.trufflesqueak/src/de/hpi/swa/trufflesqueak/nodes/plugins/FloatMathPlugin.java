@@ -14,7 +14,8 @@ import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
@@ -31,16 +32,6 @@ import de.hpi.swa.trufflesqueak.util.MiscUtils;
 public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     private static final double LN2 = 6.93147180559945286227e-01; /* 0x3FE62E42, 0xFEFA39EF */
     private static final double HUGE = 1.0e300;
-
-    private static Object wrap(final double result) {
-        if (Double.isFinite(result)) {
-            return result;
-        } else if (Double.isNaN(result)) {
-            throw PrimitiveFailed.GENERIC_ERROR;
-        } else {
-            return FloatObject.valueOf(result);
-        }
-    }
 
     private static int highWord(final double x) {
         return (int) (Double.doubleToRawLongBits(x) >>> 32);
@@ -129,345 +120,357 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcCos")
-    protected abstract static class PrimArcCosNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimArcCosNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.acos(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcCosH")
-    protected abstract static class PrimArcCosHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimArcCosHNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(acosh(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcSin")
-    protected abstract static class PrimArcSinNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimArcSinNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.asin(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcSinH")
-    protected abstract static class PrimArcSinHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimArcSinHNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(asinh(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcTan")
-    protected abstract static class PrimArcTanNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimArcTanNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.atan(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcTanH")
-    protected abstract static class PrimArcTanHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimArcTanHNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(atanh(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveCos")
-    protected abstract static class PrimCosNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimCosNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.cos(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveCosH")
-    protected abstract static class PrimCosHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimCosHNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.cosh(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveExp")
-    protected abstract static class PrimExpNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimExpNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.exp(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFractionalPart")
-    protected abstract static class PrimFractionalPartNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimFractionalPartNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(fractionalPart(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveLog10")
-    protected abstract static class PrimLog10Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimLog10Node extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.log10(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveLogN")
-    protected abstract static class PrimLogNNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimLogNNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.log(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSin")
-    protected abstract static class PrimSinNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimSinNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.sin(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSinH")
-    protected abstract static class PrimSinHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimSinHNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.sinh(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSqrt")
-    protected abstract static class PrimSqrtNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimSqrtNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.sqrt(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveTan")
-    protected abstract static class PrimTanNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimTanNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.tan(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveTanH")
-    protected abstract static class PrimTanHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimTanHNode extends AbstractFloatMathPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(StrictMath.tanh(value));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value) {
-            return doDouble(receiver, value.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value) {
+            return doDouble(receiver, BoxedFloat.getValue(value));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveArcTan2")
-    protected abstract static class PrimArcTan2Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimArcTan2Node extends AbstractFloatMathPrimitiveNode implements Primitive2WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
             return wrap(StrictMath.atan2(a, b));
         }
 
-        @Specialization
-        protected static final Object doFloatDouble(final Object receiver, final FloatObject a, final double b) {
-            return doDouble(receiver, a.getValue(), b);
+        @Specialization(guards = "isFloatObject(getContext(), a)")
+        protected final Object doFloatDouble(final Object receiver, final NativeObject a, final double b) {
+            return doDouble(receiver, BoxedFloat.getValue(a), b);
         }
 
-        @Specialization
-        protected static final Object doDoubleFloat(final Object receiver, final double a, final FloatObject b) {
-            return doDouble(receiver, a, b.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), b)")
+        protected final Object doDoubleFloat(final Object receiver, final double a, final NativeObject b) {
+            return doDouble(receiver, a, BoxedFloat.getValue(b));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject a, final FloatObject b) {
-            return doDouble(receiver, a.getValue(), b.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), a)", "isFloatObject(getContext(), b)"})
+        protected final Object doFloat(final Object receiver, final NativeObject a, final NativeObject b) {
+            return doDouble(receiver, BoxedFloat.getValue(a), BoxedFloat.getValue(b));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveHypot")
-    protected abstract static class PrimHypotNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimHypotNode extends AbstractFloatMathPrimitiveNode implements Primitive2WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
             return wrap(StrictMath.hypot(a, b));
         }
 
-        @Specialization
-        protected static final Object doFloatDouble(final Object receiver, final FloatObject a, final double b) {
-            return doDouble(receiver, a.getValue(), b);
+        @Specialization(guards = "isFloatObject(getContext(), a)")
+        protected final Object doFloatDouble(final Object receiver, final NativeObject a, final double b) {
+            return doDouble(receiver, BoxedFloat.getValue(a), b);
         }
 
-        @Specialization
-        protected static final Object doDoubleFloat(final Object receiver, final double a, final FloatObject b) {
-            return doDouble(receiver, a, b.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), b)")
+        protected final Object doDoubleFloat(final Object receiver, final double a, final NativeObject b) {
+            return doDouble(receiver, a, BoxedFloat.getValue(b));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject a, final FloatObject b) {
-            return doDouble(receiver, a.getValue(), b.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), a)", "isFloatObject(getContext(), b)"})
+        protected final Object doFloat(final Object receiver, final NativeObject a, final NativeObject b) {
+            return doDouble(receiver, BoxedFloat.getValue(a), BoxedFloat.getValue(b));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveRaisedToPower")
-    protected abstract static class PrimRaisedToPowerNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimRaisedToPowerNode extends AbstractFloatMathPrimitiveNode implements Primitive2WithFallback {
         @Specialization
         @TruffleBoundary
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
             return wrap(StrictMath.pow(a, b));
         }
 
-        @Specialization
-        protected static final Object doFloatDouble(final Object receiver, final FloatObject a, final double b) {
-            return doDouble(receiver, a.getValue(), b);
+        @Specialization(guards = "isFloatObject(getContext(), a)")
+        protected final Object doFloatDouble(final Object receiver, final NativeObject a, final double b) {
+            return doDouble(receiver, BoxedFloat.getValue(a), b);
         }
 
-        @Specialization
-        protected static final Object doDoubleFloat(final Object receiver, final double a, final FloatObject b) {
-            return doDouble(receiver, a, b.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), b)")
+        protected final Object doDoubleFloat(final Object receiver, final double a, final NativeObject b) {
+            return doDouble(receiver, a, BoxedFloat.getValue(b));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject a, final FloatObject b) {
-            return doDouble(receiver, a.getValue(), b.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), a)", "isFloatObject(getContext(), b)"})
+        protected final Object doFloat(final Object receiver, final NativeObject a, final NativeObject b) {
+            return doDouble(receiver, BoxedFloat.getValue(a), BoxedFloat.getValue(b));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveTimesTwoPower")
-    protected abstract static class PrimTimesTwoPowerNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
+    protected abstract static class PrimTimesTwoPowerNode extends AbstractFloatMathPrimitiveNode implements Primitive2WithFallback {
         @Specialization
-        protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value, final long exponent) {
+        protected final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value, final long exponent) {
             return wrap(Math.scalb(value, (int) MiscUtils.clamp(exponent, Integer.MIN_VALUE, Integer.MAX_VALUE)));
         }
 
-        @Specialization
-        protected static final Object doFloat(final Object receiver, final FloatObject value, final long exponent) {
-            return doDouble(receiver, value.getValue(), exponent);
+        @Specialization(guards = "isFloatObject(getContext(), value)")
+        protected final Object doFloat(final Object receiver, final NativeObject value, final long exponent) {
+            return doDouble(receiver, BoxedFloat.getValue(value), exponent);
+        }
+    }
+
+    protected abstract static class AbstractFloatMathPrimitiveNode extends AbstractPrimitiveNode {
+        protected final Object wrap(final double result) {
+            if (Double.isFinite(result)) {
+                return result;
+            } else if (Double.isNaN(result)) {
+                throw PrimitiveFailed.GENERIC_ERROR;
+            } else {
+                return BoxedFloat.valueOf(getContext(), result);
+            }
         }
     }
 

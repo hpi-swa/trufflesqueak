@@ -19,7 +19,7 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -1487,7 +1487,7 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#fetchIntOrFloat:ofObject: */
-    private static int fetchIntOrFloatofObject(final int fieldIndex, final PointersObject objectPointer) {
+    private int fetchIntOrFloatofObject(final int fieldIndex, final PointersObject objectPointer) {
         final Object fieldOop = fetchPointerofObject(fieldIndex, objectPointer);
         if (fieldOop instanceof final Long longValue) {
             final int intValue = longValue.intValue();
@@ -1495,8 +1495,8 @@ public final class BitBlt {
                 return intValue;
             }
             throw PrimitiveFailed.andTransferToInterpreter(); // Fail because value is too big.
-        } else if (fieldOop instanceof final FloatObject o) {
-            return floatToLong(o.getValue());
+        } else if (fieldOop instanceof final NativeObject o && image.isFloatObject(o)) {
+            return floatToLong(BoxedFloat.getValue(o));
         } else if (fieldOop instanceof final Double d) {
             return floatToLong(d);
         }
@@ -1518,7 +1518,7 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#fetchIntOrFloat:ofObject:ifNil: */
-    private static int fetchIntOrFloatofObjectifNil(final int fieldIndex, final PointersObject objectPointer, final long defaultValue) {
+    private int fetchIntOrFloatofObjectifNil(final int fieldIndex, final PointersObject objectPointer, final long defaultValue) {
         final Object fieldOop = fetchPointerofObject(fieldIndex, objectPointer);
         if (fieldOop instanceof final Long longValue) {
             final int intValue = longValue.intValue();
@@ -1533,8 +1533,8 @@ public final class BitBlt {
             return (int) defaultValue;
         } else if (fieldOop instanceof final Double d) {
             return floatToLong(d);
-        } else if (fieldOop instanceof final FloatObject o) {
-            return floatToLong(o.getValue());
+        } else if (fieldOop instanceof final NativeObject o && image.isFloatObject(o)) {
+            return floatToLong(BoxedFloat.getValue(o));
         }
         /* Fail if the value is not an int or float (e.g. Fraction). */
         throw PrimitiveFailed.andTransferToInterpreter();

@@ -22,7 +22,6 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.EmptyObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -113,8 +112,8 @@ public final class SqueakGuards {
         return object instanceof EmptyObject;
     }
 
-    public static boolean isFloatObject(final Object object) {
-        return object instanceof FloatObject;
+    public static boolean isFloatObject(final SqueakImageContext image, final Object object) {
+        return object instanceof final NativeObject o && image.isFloatObject(o);
     }
 
     public static boolean isForeignObject(final Object object) {
@@ -172,7 +171,7 @@ public final class SqueakGuards {
     /** Answers whether the object has indexable fields (as opposed to formats 0, 1, 5, and 7). */
     public static boolean isIndexable(final AbstractSqueakObject object) {
         return object instanceof ArrayObject || object instanceof NativeObject || object instanceof AbstractVariablePointersObject || object instanceof ContextObject ||
-                        object instanceof BlockClosureObject || object instanceof CompiledCodeObject || object instanceof FloatObject;
+                        object instanceof BlockClosureObject || object instanceof CompiledCodeObject;
     }
 
     public static boolean isNativeObject(final Object object) {

@@ -18,8 +18,8 @@ import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -7200,11 +7200,11 @@ public final class B2D {
         return b > 31 ? 0 : a >>> b;
     }
 
-    private static int toInt(final Object value) {
+    private int toInt(final Object value) {
         return switch (value) {
             case final Long longValue -> longValue.intValue();
             case final Double doubleValue -> doubleValue.intValue();
-            case final FloatObject floatValue -> (int) floatValue.getValue();
+            case final NativeObject floatValue when image.isFloatObject(floatValue) -> (int) BoxedFloat.getValue(floatValue);
             case null, default -> throw PrimitiveFailed.andTransferToInterpreter();
         };
     }

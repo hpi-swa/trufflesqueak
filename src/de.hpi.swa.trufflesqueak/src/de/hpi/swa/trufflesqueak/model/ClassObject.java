@@ -381,10 +381,10 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
                 return NativeObject.newNativeLongs(this, extraSize);
             case 10: // 32-bit indexable
                 if (image.isFloatClass(this)) {
-                    if (extraSize != 2) {
+                    if (extraSize != BoxedFloat.WORD_LENGTH) {
                         throw PrimitiveFailed.throwBadReceiverInInterpreter();
                     }
-                    return new FloatObject();
+                    return NativeObject.newNativeInts(this, BoxedFloat.WORD_LENGTH);
                 } else {
                     assert getBasicInstanceSize() == 0;
                     return NativeObject.newNativeInts(this, extraSize);

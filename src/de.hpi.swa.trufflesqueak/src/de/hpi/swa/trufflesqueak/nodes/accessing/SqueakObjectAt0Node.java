@@ -21,7 +21,6 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.EphemeronObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
@@ -104,19 +103,5 @@ public abstract class SqueakObjectAt0Node extends AbstractNode {
     protected static final Object doEphemeron(final EphemeronObject obj, final long index,
                     @Shared("readNode") @Cached(inline = false) final AbstractPointersObjectReadNode readNode) {
         return readNode.execute(obj, index);
-    }
-
-    @Specialization
-    protected static final long doFloat(final Node node, final FloatObject obj, final long index,
-                    @Cached final InlinedBranchProfile indexZeroProfile,
-                    @Cached final InlinedBranchProfile indexOneProfile) {
-        if (index == 0) {
-            indexZeroProfile.enter(node);
-            return obj.getHigh();
-        } else {
-            assert index == 1 : "Unexpected index: " + index;
-            indexOneProfile.enter(node);
-            return obj.getLow();
-        }
     }
 }

@@ -19,7 +19,6 @@ import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 
@@ -58,8 +57,6 @@ public abstract class LookupClassGuard {
             return CharacterGuard.SINGLETON;
         } else if (receiver instanceof ContextObject) {
             return ContextObjectGuard.SINGLETON;
-        } else if (receiver instanceof FloatObject) {
-            return FloatObjectGuard.SINGLETON;
         } else {
             assert !(receiver instanceof AbstractSqueakObject);
             return ForeignObjectGuard.SINGLETON;
@@ -101,8 +98,6 @@ public abstract class LookupClassGuard {
             return image.characterClass;
         } else if (receiver instanceof ContextObject) {
             return image.methodContextClass;
-        } else if (receiver instanceof FloatObject) {
-            return image.floatClass;
         } else {
             return lookupForeignObjectClass(image);
         }
@@ -241,20 +236,6 @@ public abstract class LookupClassGuard {
         @Override
         protected ClassObject getSqueakClassInternal(final Node node) {
             return SqueakImageContext.get(node).getFullBlockClosureClass();
-        }
-    }
-
-    private static final class FloatObjectGuard extends LookupClassGuard {
-        private static final FloatObjectGuard SINGLETON = new FloatObjectGuard();
-
-        @Override
-        public boolean check(final Object receiver) {
-            return receiver instanceof FloatObject;
-        }
-
-        @Override
-        protected ClassObject getSqueakClassInternal(final Node node) {
-            return SqueakImageContext.get(node).floatClass;
         }
     }
 

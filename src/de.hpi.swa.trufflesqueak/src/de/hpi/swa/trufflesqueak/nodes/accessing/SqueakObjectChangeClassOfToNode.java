@@ -17,6 +17,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.EmptyObject;
@@ -34,6 +35,13 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.NativeObjectNodes.NativeObjectBy
 public abstract class SqueakObjectChangeClassOfToNode extends AbstractNode {
 
     public abstract void execute(Node node, AbstractSqueakObjectWithClassAndHash receiver, ClassObject argument);
+
+    /** Boxed floats must have exactly two words, see {@link BoxedFloat}. */
+    @SuppressWarnings("unused")
+    @Specialization(guards = {"getContext($node).isFloatClass(argument)", "!hasBoxedFloatSize(receiver)"})
+    protected static final void doFailFloat(final NativeObject receiver, final ClassObject argument) {
+        throw PrimitiveFailed.GENERIC_ERROR;
+    }
 
     @Specialization(guards = "receiver.hasFormatOf(argument)")
     protected static final void doNative(final NativeObject receiver, final ClassObject argument) {
@@ -100,5 +108,9 @@ public abstract class SqueakObjectChangeClassOfToNode extends AbstractNode {
     @Specialization(guards = "!receiver.hasFormatOf(argument)")
     protected static final void doFail(final AbstractSqueakObjectWithClassAndHash receiver, final ClassObject argument) {
         throw PrimitiveFailed.GENERIC_ERROR;
+    }
+
+    protected static final boolean hasBoxedFloatSize(final NativeObject object) {
+        return object.byteSize() == BoxedFloat.WORD_LENGTH * Integer.BYTES;
     }
 }

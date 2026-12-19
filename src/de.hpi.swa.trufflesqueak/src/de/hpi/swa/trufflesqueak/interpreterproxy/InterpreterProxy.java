@@ -22,8 +22,8 @@ import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -439,11 +439,11 @@ public final class InterpreterProxy implements AutoCloseable {
     }
 
     private double objectToFloat(final Object object) {
-        if (object instanceof final FloatObject floatObject) {
-            return floatObject.getValue();
+        if (object instanceof final NativeObject floatObject && context.isFloatObject(floatObject)) {
+            return BoxedFloat.getValue(floatObject);
         } else {
             if (LogUtils.INTERPRETER_PROXY.isLoggable(Level.SEVERE)) {
-                LogUtils.INTERPRETER_PROXY.severe("Object to long called with non-FloatObject: " + object);
+                LogUtils.INTERPRETER_PROXY.severe("Object to float called with non-Float: " + object);
             }
             return primitiveFail();
         }
@@ -461,8 +461,8 @@ public final class InterpreterProxy implements AutoCloseable {
         return boolToObject(bool != 0);
     }
 
-    private static Object floatToObject(final double value) {
-        return new FloatObject(value);
+    private Object floatToObject(final double value) {
+        return BoxedFloat.valueOf(context, value);
     }
 
     private NativeObject charPointerToByteString(final MemorySegment charPointer) {

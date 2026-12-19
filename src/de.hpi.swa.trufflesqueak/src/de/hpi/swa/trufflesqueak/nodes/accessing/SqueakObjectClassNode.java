@@ -22,7 +22,6 @@ import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 
@@ -102,12 +101,6 @@ public abstract class SqueakObjectClassNode extends AbstractNode {
     protected static final ClassObject doBlockClosure(@SuppressWarnings("unused") final BlockClosureObject value,
                     @Bind final SqueakImageContext image) {
         return image.blockClosureClass;
-    }
-
-    @Specialization
-    protected static final ClassObject doFloat(@SuppressWarnings("unused") final FloatObject value,
-                    @Bind final SqueakImageContext image) {
-        return image.floatClass;
     }
 
     @Specialization

@@ -33,7 +33,6 @@ import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -361,28 +360,6 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
                     throw PrimitiveFailed.BAD_INDEX;
                 }
                 rcvr.copyBytesFrom(repl, (int) (replStart - 1 - replOffset), (int) (start - 1 - rcvrOffset), (int) (1 + stop - start));
-            }
-            return rcvr;
-        }
-
-        /* FloatObject specialization used by Cuis 5.0. */
-        @SuppressWarnings("unused")
-        @Specialization(guards = {"repl.isIntType()"})
-        protected static final FloatObject doFloat(final FloatObject rcvr, final long start, final long stop, final NativeObject repl, final long replStart,
-                        @Bind final Node node,
-                        @Exclusive @Cached final InlinedBranchProfile errorProfile) {
-            if (!inBounds(rcvr.instsize(), rcvr.size(), start, stop, repl.instsize(), repl.getIntLength(), replStart)) {
-                errorProfile.enter(node);
-                throw PrimitiveFailed.GENERIC_ERROR;
-            }
-            // Native int storage keeps the low word first, while FloatObject exposes the high word first.
-            final long replFirstIndex = replStart - 1;
-            final long replLastIndex = replFirstIndex + (stop - start);
-            if (start <= 1 && stop >= 1) {
-                rcvr.setHigh(Integer.toUnsignedLong(repl.getInt(replLastIndex)));
-            }
-            if (start <= 2 && stop >= 2) {
-                rcvr.setLow(Integer.toUnsignedLong(repl.getInt(replFirstIndex)));
             }
             return rcvr;
         }

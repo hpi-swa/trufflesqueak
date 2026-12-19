@@ -24,8 +24,8 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageConstants.ObjectHeader;
 import de.hpi.swa.trufflesqueak.image.SqueakImageReader;
 import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
 import de.hpi.swa.trufflesqueak.interop.SqueakLanguageView;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
@@ -188,7 +188,7 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
 
         chunk = newFloatChunk(UnsafeUtils.toBytes(new int[]{0, (int) 4294443008L}));
         final Object nan = chunk.asObject();
-        assertTrue(nan instanceof final FloatObject o && o.isNaN());
+        assertTrue(nan instanceof final NativeObject o && image.isFloatObject(o) && Double.isNaN(BoxedFloat.getValue(o)));
     }
 
     @Test
@@ -202,7 +202,8 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
                 assertEquals(Double.doubleToRawLongBits(value), Double.doubleToRawLongBits((double) object));
             } else {
                 /* NaN, infinities, and subnormal doubles are always boxed. */
-                assertTrue(object instanceof final FloatObject o && Double.doubleToRawLongBits(o.getValue()) == Double.doubleToRawLongBits(value));
+                assertTrue(object instanceof final NativeObject o && image.isFloatObject(o) && BoxedFloat.getBits(o) == Double.doubleToRawLongBits(value));
+                assertTrue(BoxedFloat.getBits(BoxedFloat.valueOf(image, value)) == Double.doubleToRawLongBits(value));
             }
         }
     }

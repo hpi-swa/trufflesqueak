@@ -26,7 +26,6 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.EmptyObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -56,7 +55,7 @@ public final class TruffleSqueakFeature implements Feature {
                         TruffleOptions.class,
                         // Non-abstract classes of TruffleSqueak model
                         ArrayObject.class, BlockClosureObject.class, BooleanObject.class, CharacterObject.class, ClassObject.class, CompiledCodeObject.class, ContextObject.class,
-                        EmptyObject.class, FloatObject.class, NativeObject.class, NilObject.class, PointersObject.class, VariablePointersObject.class,
+                        EmptyObject.class, NativeObject.class, NilObject.class, PointersObject.class, VariablePointersObject.class,
                         WeakVariablePointersObject.class,
                         // TruffleSqueak's object layout
                         ObjectLayout.class, SlotLocation.class,

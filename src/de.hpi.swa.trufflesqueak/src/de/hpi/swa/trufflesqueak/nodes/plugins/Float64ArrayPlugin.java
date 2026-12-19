@@ -19,7 +19,7 @@ import com.oracle.truffle.api.nodes.Node;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -93,9 +93,10 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
             return value;
         }
 
-        @Specialization(guards = {"receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
-        protected static final FloatObject doFloat(final NativeObject receiver, final long index, final FloatObject value) {
-            return FloatObject.valueOf(doDouble(receiver, index, value.getValue()));
+        @Specialization(guards = {"isFloatObject(getContext(), value)", "receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
+        protected static final NativeObject doFloat(final NativeObject receiver, final long index, final NativeObject value) {
+            doDouble(receiver, index, BoxedFloat.getValue(value));
+            return value;
         }
 
         @Specialization(guards = {"receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
@@ -118,7 +119,8 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         protected static final boolean isFallback(final Node node, final NativeObject receiver, final long index, final Object value) {
-            return !(receiver.isLongType() && SqueakGuards.inBounds1(index, receiver.getLongLength()) && (value instanceof Double || value instanceof FloatObject || value instanceof Long ||
+            return !(receiver.isLongType() && SqueakGuards.inBounds1(index, receiver.getLongLength()) && (value instanceof Double || SqueakGuards.isFloatObject(getContext(node), value) ||
+                            value instanceof Long ||
                             (value instanceof PointersObject pointersObject && SqueakGuards.isFraction(pointersObject, node))));
         }
     }
