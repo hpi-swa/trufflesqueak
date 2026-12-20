@@ -1,6 +1,6 @@
 testing
 testVMIntrospection
-	| testObject metaObject metaObjectParents squeakHashAndBits |
+	| testObject metaObject metaObjectParents format |
 	testObject := SmalltalkImage vmObject.
 	"Every Java object understands hashCode"
 	self assert: (Interop fitsInLong: testObject hashCode).
@@ -11,13 +11,13 @@ testVMIntrospection
 	"Allocate Object[]"
 	self assert: 10 equals: (testObject getOtherPointers getClass new: 10) size.
 	"Test inst vars"
-	self assert: (testObject allInstVarNames includesAllOf: #('squeakClass' 'squeakHashAndBits' 'superclass' 'methodDict')).
-	self deny: (testObject allInstVarNames includesAnyOf: #('clone' 'become' 'finalize' 'object0')).
+	self assert: (testObject allInstVarNames includesAllOf: #('squeakClass' 'format' 'superclass' 'methodDict')).
+	self deny: (testObject allInstVarNames includesAnyOf: #('clone' 'become' 'finalize' 'object0' 'squeakHashAndBits')).
 	"Read and write inst vars"
-	squeakHashAndBits := testObject squeakHashAndBits.
-	self assert: (testObject squeakHashAndBits: (Java asInteger: 42)) = 42.
-	self assert: testObject squeakHashAndBits = 42.
-	testObject squeakHashAndBits: (Java asInteger: squeakHashAndBits).
+	format := testObject format.
+	self assert: (testObject format: 42) = 42.
+	self assert: testObject format = 42.
+	testObject format: format.
 	
 	"Meta Object API"
 	self assert: (Interop hasMetaObject: testObject).
