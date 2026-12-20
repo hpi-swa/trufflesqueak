@@ -10,6 +10,10 @@ import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 
+import jdk.internal.ValueBased;
+
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class EmptyObject extends AbstractSqueakObjectWithClassAndHash {
 
     public EmptyObject(final SqueakImageChunk chunk) {

@@ -15,6 +15,10 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 
+import jdk.internal.ValueBased;
+
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class FloatObject extends AbstractSqueakObjectWithHash {
     public static final int PRECISION = 53;
     public static final int WORD_LENGTH = 2;

@@ -23,6 +23,10 @@ import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
+import jdk.internal.ValueBased;
+
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class ArrayObject extends AbstractSqueakObjectWithClassAndHash {
     public static final byte BOOLEAN_NIL_TAG = 0;
     public static final byte BOOLEAN_TRUE_TAG = 1;

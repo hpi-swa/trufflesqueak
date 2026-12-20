@@ -25,6 +25,10 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 import de.hpi.swa.trufflesqueak.util.ObjectHeaderUtils;
 
+import jdk.internal.ValueBased;
+
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class WeakVariablePointersObject extends AbstractVariablePointersObject {
     public WeakVariablePointersObject(final SqueakImageChunk chunk) {
         super(chunk);

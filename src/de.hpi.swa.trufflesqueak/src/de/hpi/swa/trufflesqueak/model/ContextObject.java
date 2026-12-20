@@ -35,6 +35,10 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
+import jdk.internal.ValueBased;
+
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class ContextObject extends AbstractSqueakObjectWithHash {
     public static final int NIL_PC_THRESHOLD = 0;
     public static final int NIL_PC_STACK_NOT_NIL_VALUE = -1;

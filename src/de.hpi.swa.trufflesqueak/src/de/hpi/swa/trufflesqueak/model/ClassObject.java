@@ -37,10 +37,14 @@ import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
+import jdk.internal.ValueBased;
+
 /*
  * Represents all subclasses of ClassDescription (Class, Metaclass, TraitBehavior, ...).
  */
 @SuppressWarnings("static-method")
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     private final SqueakImageContext image;
     @CompilationFinal private boolean instancesAreClasses;

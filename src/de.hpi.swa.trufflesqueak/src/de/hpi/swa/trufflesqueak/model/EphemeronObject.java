@@ -18,6 +18,8 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
+import jdk.internal.ValueBased;
+
 /**
  * From Cuis 7.3: Ephemeron - eem 12/18/2024 10:26:19
  * 
@@ -90,6 +92,8 @@ import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
  * 
  */
 
+/* Value-based: instances are never used as monitors, so Native Image does not reserve a monitor slot. */
+@ValueBased
 public final class EphemeronObject extends AbstractPointersObject {
     private boolean hasBeenSignaled;
 
