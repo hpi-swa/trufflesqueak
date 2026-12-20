@@ -292,7 +292,9 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
 
     public RootCallTarget getCallTarget() {
         final ExecutionData data = executionData;
-        if (data != null && data.callTarget != null) {
+        /* Uninitialized only before the first call of this code object. */
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.FASTPATH_PROBABILITY, data != null) &&
+                        CompilerDirectives.injectBranchProbability(CompilerDirectives.FASTPATH_PROBABILITY, data.callTarget != null)) {
             return data.callTarget;
         } else {
             /*
@@ -582,7 +584,8 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     @Idempotent
     public DispatchPrimitiveNode getPrimitiveNodeOrNull() {
         final ExecutionData data = executionData;
-        if (data != null && data.primitiveNodeOrNull != UNINITIALIZED_PRIMITIVE_NODE) {
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.FASTPATH_PROBABILITY, data != null) &&
+                        CompilerDirectives.injectBranchProbability(CompilerDirectives.FASTPATH_PROBABILITY, data.primitiveNodeOrNull != UNINITIALIZED_PRIMITIVE_NODE)) {
             return data.primitiveNodeOrNull;
         } else {
             /* Only invalidate code that folded this code object (see getCallTarget()). */
