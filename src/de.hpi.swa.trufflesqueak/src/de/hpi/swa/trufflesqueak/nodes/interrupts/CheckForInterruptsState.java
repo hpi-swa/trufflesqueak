@@ -163,7 +163,12 @@ public final class CheckForInterruptsState {
         if (!isActive) {
             return true;
         }
-        if ((boolean) SHOULD_TRIGGER.getOpaque(this)) {
+        /*
+         * The flag is set at most once per interrupt check interval. Without the probability, the
+         * compiler assumes that every other check triggers and leaves the compiled code, which
+         * halves the frequency of all code after the check (e.g., of the calls to inline).
+         */
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, (boolean) SHOULD_TRIGGER.getOpaque(this))) {
             clearShouldTrigger();
             return false;
         } else {
