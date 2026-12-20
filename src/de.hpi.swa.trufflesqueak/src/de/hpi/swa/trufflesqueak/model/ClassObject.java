@@ -101,7 +101,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      * assumption of the layout guards all code that folded the format or the layout of this class.
      */
     public ObjectLayout getLayout() {
-        if (layout == null) {
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, layout == null)) {
             /*
              * Only invalidate code that folded this class. Uncached allocations see many classes,
              * and the first instance of each must not invalidate them.
@@ -279,7 +279,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
 
     /* see SpurMemoryManager>>#ensureBehaviorHash: */
     public void ensureBehaviorHash() {
-        if (getSqueakHashInt() == SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN) {
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, getSqueakHashInt() == SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN)) {
             /* This happens only once for a class and should thus happen on the slow path. */
             enterIntoClassTable();
         }
