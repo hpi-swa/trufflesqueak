@@ -35,6 +35,7 @@ import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 import de.hpi.swa.trufflesqueak.nodes.LookupMethodNode;
+import de.hpi.swa.trufflesqueak.nodes.StartContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2Node.DispatchIndirect2Node.DispatchResolved2Node;
@@ -252,7 +253,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
                         @Cached("create(method)") final HandlePrimitiveFailedNode handlePrimitiveFailedNode,
                         @Cached("create(method.getCallTarget())") final DirectCallNode callNode) {
             handlePrimitiveFailedNode.execute(node, pf);
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2));
+            return callNode.call(StartContextRootNode.class, -1, FrameAccess.newWith(frame, null, receiver, arg1, arg2));
         }
     }
 
@@ -266,7 +267,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2) {
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2));
+            return callNode.call(StartContextRootNode.class, -1, FrameAccess.newWith(frame, null, receiver, arg1, arg2));
         }
     }
 
@@ -284,7 +285,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2) {
             final PointersObject message = createMessageNode.execute(selector, receiver, new Object[]{arg1, arg2});
-            return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
+            return callNode.call(StartContextRootNode.class, -1, FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }
 
@@ -302,7 +303,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2) {
-            return callNode.call(FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arg1, arg2), receiver));
+            return callNode.call(StartContextRootNode.class, -1, FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arg1, arg2), receiver));
         }
     }
 
@@ -339,7 +340,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
                 if (result != null) {
                     return result;
                 } else {
-                    return callNode.call(method.getCallTarget(), argumentsNode.execute(node, frame, receiver, arg1, arg2, receiverClass, lookupResult, selector));
+                    return callNode.call(method.getStartContextRootNode(), -1, argumentsNode.execute(node, frame, receiver, arg1, arg2, receiverClass, lookupResult, selector));
                 }
             }
         }
