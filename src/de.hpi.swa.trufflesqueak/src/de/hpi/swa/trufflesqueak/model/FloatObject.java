@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.model;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -78,8 +79,12 @@ public final class FloatObject extends AbstractSqueakObjectWithHash {
     public static boolean isUnboxable(final double value) {
         /* Shift out the sign bit, exponent bits are then the 11 most significant bits. */
         final long bits = Double.doubleToRawLongBits(value) << 1;
-        /* Exponent bits are neither all zero (zero, subnormal) nor all one (NaN, infinity). */
-        return Long.compareUnsigned(bits - (1L << 53), 0x7FEL << 53) < 0 || bits == 0;
+        /*
+         * Exponent bits are neither all zero (zero, subnormal) nor all one (NaN, infinity). Most
+         * values are normal: without the probability, the compiler assumes that every other value
+         * needs the check for zero.
+         */
+        return CompilerDirectives.injectBranchProbability(CompilerDirectives.LIKELY_PROBABILITY, Long.compareUnsigned(bits - (1L << 53), 0x7FEL << 53) < 0) || bits == 0;
     }
 
     public static Object boxIfNecessary(final double value) {
