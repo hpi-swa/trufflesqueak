@@ -22,6 +22,8 @@ import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
 public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     @CompilationFinal private ContextObject outerContext;
+    /* Not part of the object header: accesses to the header prevent escape analysis. */
+    private final boolean isABlockClosure;
     @CompilationFinal private CompiledCodeObject block;
     @CompilationFinal private int numArgs = -1;
     @CompilationFinal private Object receiver;
@@ -30,9 +32,7 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     public BlockClosureObject(final SqueakImageChunk chunk) {
         super(chunk);
         assert chunk.getWordSize() >= BLOCK_CLOSURE.FIRST_COPIED_VALUE;
-        if (chunk.getSqueakClass().isBlockClosureClass()) {
-            setIsABlockClosure();
-        }
+        isABlockClosure = chunk.getSqueakClass().isBlockClosureClass();
         outerContext = (ContextObject) chunk.getPointer(BLOCK_CLOSURE.OUTER_CONTEXT);
         final Object startPCOrMethod = chunk.getPointer(BLOCK_CLOSURE.START_PC_OR_METHOD);
         numArgs = (int) (long) chunk.getPointer(BLOCK_CLOSURE.ARGUMENT_COUNT);
@@ -48,17 +48,13 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
 
     public BlockClosureObject(final boolean hasBlockClosureClass, final int extraSize) {
         super();
-        if (hasBlockClosureClass) {
-            setIsABlockClosure();
-        }
+        isABlockClosure = hasBlockClosureClass;
         copiedValues = extraSize == 0 ? ArrayUtils.EMPTY_ARRAY : new Object[extraSize];
     }
 
     public BlockClosureObject(final boolean hasBlockClosureClass, final CompiledCodeObject block, final int numArgs, final Object[] copied, final Object receiver, final ContextObject outerContext) {
         super();
-        if (hasBlockClosureClass) {
-            setIsABlockClosure();
-        }
+        isABlockClosure = hasBlockClosureClass;
         this.block = block;
         this.outerContext = outerContext;
         copiedValues = copied;
@@ -68,6 +64,7 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
 
     public BlockClosureObject(final BlockClosureObject original) {
         super(original);
+        isABlockClosure = original.isABlockClosure;
         block = original.block;
         outerContext = original.outerContext;
         copiedValues = ArrayUtils.clone(original.copiedValues);
@@ -77,10 +74,15 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
 
     @Override
     public void fillin(final SqueakImageChunk chunk) {
-        assert chunk.getHash() == getSqueakHashInt();
+        assert chunk.getHash() == 0 || chunk.getHash() == getSqueakHashInt();
         if (block == null && chunk.getPointer(BLOCK_CLOSURE.START_PC_OR_METHOD) instanceof final Long startPC) {
             block = outerContext.getMethodFromChunk().createShadowBlock(startPC.intValue());
         }
+    }
+
+    @Override
+    public boolean isNotForwarded() {
+        return true;
     }
 
     @Override
@@ -208,12 +210,8 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         return instsize() + copiedValues.length;
     }
 
-    private void setIsABlockClosure() {
-        setBooleanABit();
-    }
-
     public boolean isABlockClosure() {
-        return isBooleanASet();
+        return isABlockClosure;
     }
 
     public boolean isAFullBlockClosure() {

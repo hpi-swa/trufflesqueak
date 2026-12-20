@@ -91,6 +91,7 @@ import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
  */
 
 public final class EphemeronObject extends AbstractPointersObject {
+    private boolean hasBeenSignaled;
 
     public EphemeronObject(final SqueakImageChunk chunk) {
         super(chunk);
@@ -104,20 +105,19 @@ public final class EphemeronObject extends AbstractPointersObject {
 
     public EphemeronObject(final EphemeronObject original) {
         super(original);
-        clearHasBeenSignaled();
     }
 
-    /* hasBeenSignaled flag (implemented in object header flags). */
+    /* hasBeenSignaled flag. */
     public boolean hasBeenSignaled() {
-        return isBooleanASet();
+        return hasBeenSignaled;
     }
 
     public void setHasBeenSignaled() {
-        setBooleanABit();
+        hasBeenSignaled = true;
     }
 
     public void clearHasBeenSignaled() {
-        clearBooleanABit();
+        hasBeenSignaled = false;
     }
 
     public boolean keyHasBeenMarked(final ObjectTracer tracer) {

@@ -6,8 +6,13 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+
 import org.graalvm.collections.UnmodifiableEconomicMap;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants.ObjectHeader;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -17,14 +22,29 @@ import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 public abstract class AbstractSqueakObjectWithClassAndHash extends AbstractSqueakObjectWithHash {
     /**
      * Spur uses an 64-bit object header (see {@link ObjectHeader}). In TruffleSqueak, we only care
-     * about the hash, the class, and a few bits (e.g., isImmutable). Instead of storing the
-     * original object header, we directly reference the class, which avoids additional class table
-     * lookups. The 22-bit hash is stored in an {@code int} field, the remaining 10 bits are more
-     * than enough to encode additional information (e.g., marking state for {@code #allInstances}
-     * et al.). The JVM and GraalVM Native Image compress pointers by default, so these two fields
-     * can be represented by just one 64-bit word.
+     * about the hash, the class, and a few bits (e.g., the marking state for {@code #allInstances}
+     * et al.). Instead of storing the original object header, we directly reference the class,
+     * which avoids additional class table lookups. The 22-bit hash and the marking bits are stored
+     * in the header of the Java object (see ObjectHeaderUtils).
+     *
+     * <p>
+     * This field holds the {@link ClassObject} of this object, or {@link #FORWARDED} if this object
+     * is forwarded. The forwarded state is deliberately not a bit in the object header: every send
+     * checks its result for forwarding, and a read of the object header forces the allocation of
+     * an object that could otherwise be escape analyzed. A read of this field folds for such
+     * objects, and the check is a comparison with a constant otherwise.
      */
-    private AbstractSqueakObjectWithClassAndHash squeakClass;
+    private Object squeakClass;
+
+    /** The value of {@link #squeakClass} in forwarded objects. */
+    private static final Object FORWARDED = new Object();
+
+    /**
+     * The targets of forwarded objects. A forwarded object can still be in use (e.g., a method that
+     * is being executed), so none of its fields can hold the target. Only slow paths follow
+     * forwarding pointers.
+     */
+    private static final Map<AbstractSqueakObjectWithClassAndHash, AbstractSqueakObjectWithClassAndHash> FORWARDING_POINTERS = Collections.synchronizedMap(new WeakHashMap<>());
 
     // For special/well-known objects only.
     protected AbstractSqueakObjectWithClassAndHash() {
@@ -46,9 +66,8 @@ public abstract class AbstractSqueakObjectWithClassAndHash extends AbstractSquea
     @SuppressWarnings("this-escape")
     protected AbstractSqueakObjectWithClassAndHash(final AbstractSqueakObjectWithClassAndHash original) {
         super(original);
-        assert original.assertNotForwarded() && original.squeakClass.assertNotForwarded();
+        assert original.assertNotForwarded() && original.getSqueakClass().assertNotForwarded();
         squeakClass = original.squeakClass;
-        setSqueakHash(HASH_UNINITIALIZED);
     }
 
     @Override
@@ -107,8 +126,18 @@ public abstract class AbstractSqueakObjectWithClassAndHash extends AbstractSquea
 
     public void forwardTo(final AbstractSqueakObjectWithClassAndHash pointer) {
         assert this != pointer && pointer.isNotForwarded() : "Forwarding pointer should neither be the same nor a forwarded object itself (" + this + "->" + pointer + ")";
-        setForwardedBit();
-        squeakClass = pointer;
+        setForwardingPointer(pointer);
+        squeakClass = FORWARDED;
+    }
+
+    @TruffleBoundary
+    private void setForwardingPointer(final AbstractSqueakObjectWithClassAndHash pointer) {
+        FORWARDING_POINTERS.put(this, pointer);
+    }
+
+    @Override
+    public final boolean isNotForwarded() {
+        return squeakClass != FORWARDED;
     }
 
     @Override
@@ -117,15 +146,19 @@ public abstract class AbstractSqueakObjectWithClassAndHash extends AbstractSquea
             return this;
         } else {
             CompilerDirectives.transferToInterpreter();
-            assert squeakClass.isNotForwarded() : "Forwarding pointer should not be a forwarded object (" + MiscUtils.toObjectString(this) + "->" + MiscUtils.toObjectString(squeakClass) + ")";
-            return squeakClass;
+            final AbstractSqueakObjectWithClassAndHash target = getForwardingPointer();
+            assert target.isNotForwarded() : "Forwarding pointer should not be a forwarded object (" + MiscUtils.toObjectString(this) + "->" + MiscUtils.toObjectString(target) + ")";
+            return target;
         }
     }
 
     @Override
+    @TruffleBoundary
     public final AbstractSqueakObjectWithClassAndHash getForwardingPointer() {
         assert !isNotForwarded();
-        return squeakClass;
+        final AbstractSqueakObjectWithClassAndHash target = FORWARDING_POINTERS.get(this);
+        assert target != null : "Forwarded object without forwarding pointer: " + MiscUtils.toObjectString(this);
+        return target;
     }
 
     public static final Object resolveForwardingPointer(final Object pointer) {

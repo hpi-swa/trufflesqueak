@@ -513,7 +513,8 @@ public final class SqueakImageReader {
             final Object chunkObject = chunk.asObject();
             if (chunkObject instanceof final AbstractSqueakObjectWithHash obj) {
                 assert !(obj instanceof final AbstractSqueakObjectWithClassAndHash o) || !o.needsSqueakClass() : "object is missing class";
-                assert obj.getSqueakHashInt() == chunk.getHash() : "object is missing hash";
+                /* Objects without a hash may have been given one in the meantime (see ObjectHeaderUtils). */
+                assert chunk.getHash() == 0 || obj.getSqueakHashInt() == chunk.getHash() : "object is missing hash";
                 obj.fillin(chunk);
             }
         }

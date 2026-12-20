@@ -10,7 +10,6 @@ import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 
 import org.graalvm.collections.EconomicMap;
-import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
@@ -24,6 +23,7 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
+import de.hpi.swa.trufflesqueak.util.ObjectHeaderUtils;
 
 public final class WeakVariablePointersObject extends AbstractVariablePointersObject {
     public WeakVariablePointersObject(final SqueakImageChunk chunk) {
@@ -44,7 +44,7 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
         final int numVariableSlots = chunk.getWordSize() - instSize;
         variablePart = new Object[numVariableSlots];
         /* Share weak-reference wrappers for repeated references to the same Smalltalk object. */
-        final EconomicMap<AbstractSqueakObjectWithHash, WeakRef> weakRefs = EconomicMap.create(Equivalence.IDENTITY);
+        final EconomicMap<AbstractSqueakObjectWithHash, WeakRef> weakRefs = EconomicMap.create(ObjectHeaderUtils.identityEquivalence());
         for (int i = 0; i < numVariableSlots; i++) {
             final Object value = chunk.getPointer(instSize + i);
             if (value instanceof final AbstractSqueakObjectWithHash o) {

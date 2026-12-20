@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
+import java.util.concurrent.ThreadLocalRandom;
+
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.Assumption;
@@ -42,6 +44,14 @@ import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     private final SqueakImageContext image;
     @CompilationFinal private boolean instancesAreClasses;
+    /*
+     * The hash of a class is its index in the class table. The VM may store an identity hash code
+     * of its own in the object header before (see ObjectHeaderUtils), so a hash in the header does
+     * not imply that the class is in the class table.
+     */
+    private boolean hasBehaviorHash;
+    /* The hash of a class changes when it enters the class table: not usable as Java hash code. */
+    private final int javaHashCode = ThreadLocalRandom.current().nextInt();
 
     private ClassObject superclass;
     @CompilationFinal private VariablePointersObject methodDict;
@@ -63,6 +73,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     public ClassObject(final SqueakImageChunk chunk) {
         super(chunk);
         this.image = chunk.getImage();
+        hasBehaviorHash = chunk.getHash() != HASH_UNINITIALIZED;
     }
 
     public ClassObject(final ClassObject original) {
@@ -267,8 +278,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @Override
     public void fillin(final SqueakImageChunk chunk) {
         if (methodDict == null) {
-            if (needsSqueakHash() && chunk.getHash() != 0) {
-                setSqueakHash(chunk.getHash());
+            if (!hasBehaviorHash && chunk.getHash() != HASH_UNINITIALIZED) {
+                setBehaviorHash(chunk.getHash());
             }
             superclass = (ClassObject) NilObject.nilToNull(chunk.getPointer(CLASS_DESCRIPTION.SUPERCLASS));
             methodDict = (VariablePointersObject) NilObject.nilToNull(chunk.getPointer(CLASS_DESCRIPTION.METHOD_DICT));
@@ -279,10 +290,36 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
 
     /* see SpurMemoryManager>>#ensureBehaviorHash: */
     public void ensureBehaviorHash() {
-        if (getSqueakHashInt() == SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN) {
+        if (!hasBehaviorHash) {
             /* This happens only once for a class and should thus happen on the slow path. */
             enterIntoClassTable();
         }
+    }
+
+    /** Whether this class has a class index, i.e., is in the class table. */
+    public boolean hasBehaviorHash() {
+        return hasBehaviorHash;
+    }
+
+    public void setBehaviorHash(final int classIndex) {
+        setSqueakHash(classIndex);
+        hasBehaviorHash = true;
+    }
+
+    /** Returns the class index, or 0 if this class is not in the class table. */
+    @Override
+    public long getSqueakHash() {
+        return hasBehaviorHash ? getSqueakHashInt() : SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN;
+    }
+
+    @Override
+    public int hashCode() {
+        return javaHashCode;
+    }
+
+    @Override
+    public boolean equals(final Object obj) {
+        return this == obj;
     }
 
     @TruffleBoundary

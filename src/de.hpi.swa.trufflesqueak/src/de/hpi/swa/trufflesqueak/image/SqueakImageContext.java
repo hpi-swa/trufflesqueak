@@ -95,6 +95,7 @@ import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils;
+import de.hpi.swa.trufflesqueak.util.ObjectHeaderUtils;
 
 @DefaultExpression("get($node)")
 public final class SqueakImageContext {
@@ -252,6 +253,7 @@ public final class SqueakImageContext {
     public final Zip zip = new Zip();
 
     public SqueakImageContext(final SqueakLanguage squeakLanguage, final SqueakLanguage.Env environment) {
+        ObjectHeaderUtils.verify();
         language = squeakLanguage;
         options = SqueakContextOptions.create(environment.getOptions());
         isHeadless = options.isHeadless();
@@ -588,6 +590,30 @@ public final class SqueakImageContext {
         return hiddenRoots;
     }
 
+    /**
+     * Gives an object a new Squeak hash. The Squeak hash is part of the Java hash code of the
+     * object (see ObjectHeaderUtils), so the object is rehashed in the hash-based collections of
+     * this context.
+     */
+    @TruffleBoundary
+    public void changeSqueakHash(final AbstractSqueakObjectWithClassAndHash object, final int newHash) {
+        if (object instanceof final ClassObject classObject) {
+            classObject.setBehaviorHash(newHash); // has a Java hash code of its own
+        } else if (object.getSqueakHashInt() != newHash) {
+            synchronized (lookupAssumptions) {
+                final Map<ClassObject, LookupAssumption> assumptionsOfSelector = object instanceof NativeObject ? lookupAssumptions.remove(object) : null;
+                final Boolean isDisabledNamedPrimitive = object instanceof CompiledCodeObject ? namedPrimitiveMethods.remove(object) : null;
+                object.setSqueakHash(newHash);
+                if (assumptionsOfSelector != null) {
+                    lookupAssumptions.put((NativeObject) object, assumptionsOfSelector);
+                }
+                if (isDisabledNamedPrimitive != null) {
+                    namedPrimitiveMethods.put((CompiledCodeObject) object, isDisabledNamedPrimitive);
+                }
+            }
+        }
+    }
+
     /* SpurMemoryManager>>#enterIntoClassTable: */
     @TruffleBoundary
     public void enterIntoClassTable(final ClassObject clazz) {
@@ -610,7 +636,7 @@ public final class SqueakImageContext {
                     classTableIndex = SqueakImageConstants.classTableIndexFor(majorIndex, i);
                     assert classTableIndex >= 1 << SqueakImageConstants.CLASS_TABLE_MAJOR_INDEX_SHIFT : "classTableIndex must never index the first page, which is reserved for classes known to the VM";
                     page.setObject(i, clazz);
-                    clazz.setSqueakHash(classTableIndex);
+                    clazz.setBehaviorHash(classTableIndex);
                     assert lookupClassIndex(classTableIndex) == clazz;
                     return;
                 }
@@ -643,7 +669,7 @@ public final class SqueakImageContext {
 
     /* SpurMemoryManager>>#purgeDuplicateClassTableEntriesFor: */
     public void purgeDuplicateAndUnreachableClassTableEntriesFor(final ClassObject clazz, final UnmodifiableEconomicMap<Object, Object> becomeMap) {
-        final int expectedIndex = clazz != null ? clazz.getSqueakHashInt() : -1;
+        final int expectedIndex = clazz != null ? (int) clazz.getSqueakHash() : -1;
         // Must search all pages, but classTableIndex cannot be in page zero.
         for (int majorIndex = 0; majorIndex < numClassTablePages; majorIndex++) {
             // Guaranteed to be non-nil.
@@ -1177,8 +1203,8 @@ public final class SqueakImageContext {
     @ExplodeLoop
     public MethodCacheEntry findMethodCacheEntry(final ClassObject classObject, final NativeObject selector) {
         methodCacheRandomish = methodCacheRandomish + 1 & 3;
-        final int selectorHash = System.identityHashCode(selector);
-        int firstProbe = (System.identityHashCode(classObject) ^ selectorHash) & METHOD_CACHE_MASK;
+        final int selectorHash = selector.hashCode();
+        int firstProbe = (classObject.hashCode() ^ selectorHash) & METHOD_CACHE_MASK;
         final int stride = (selectorHash << 1) | 1;
 
         int probe = firstProbe;
@@ -1205,9 +1231,9 @@ public final class SqueakImageContext {
      */
     @ExplodeLoop
     public Object lookup(final ClassObject receiverClass, final NativeObject selector) {
-        final int selectorHash = System.identityHashCode(selector);
+        final int selectorHash = selector.hashCode();
         final int stride = (selectorHash << 1) | 1;
-        int probe = (System.identityHashCode(receiverClass) ^ selectorHash) & METHOD_CACHE_MASK;
+        int probe = (receiverClass.hashCode() ^ selectorHash) & METHOD_CACHE_MASK;
         for (int i = 0; i < METHOD_CACHE_REPROBES; i++) {
             /* Entries are never null (see initializeMethodCache()), avoid null checks. */
             final MethodCacheEntry entry = AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[probe], MethodCacheEntry.class);

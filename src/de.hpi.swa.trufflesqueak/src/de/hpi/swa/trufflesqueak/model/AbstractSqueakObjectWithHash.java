@@ -6,13 +6,9 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
-
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
-import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
@@ -28,55 +24,16 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.Dispatch
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
+import de.hpi.swa.trufflesqueak.util.ObjectHeaderUtils;
 
 public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject {
-    /**
-     * <pre>
-     * The format of squeakHashAndBits is:
-     *   hash (up to 24 bits, bottom 22 bits used) | flags (8 bits, see below).
-     * </pre>
-     */
-    private static final int SQUEAK_HASH_SHIFT = 8;
-    private static final int SQUEAK_HASH_FLAGS_MASK = (1 << SQUEAK_HASH_SHIFT) - 1;
-
-    /**
-     * <pre>
-     * The marking state of an instance is:
-     *   unmarked if VALID_MARK_BIT == 0
-     *   unmarked if VALID_MARK_BIT == 1 and MARK_BIT == currentMarkingFlag
-     *     marked if VALID_MARK_BIT == 1 and MARK_BIT != currentMarkingFlag.
-     * </pre>
-     */
-    private static final int MARK_BIT = 1 << 0;
-    private static final int VALID_MARK_BIT = 1 << 1;
-    private static final int MARKING_MASK = VALID_MARK_BIT | MARK_BIT;
-
-    private static final int FORWARDED_BIT = 1 << 2;
-
-    private static final int BOOLEAN_A_BIT = 1 << 3;
-    private static final int BOOLEAN_B_BIT = 1 << 4;
-    private static final int BOOLEAN_C_BIT = 1 << 5;
-    private static final int BOOLEAN_D_BIT = 1 << 6;
-
-    private static final int BOOLEAN_BIT_MASK = BOOLEAN_A_BIT | BOOLEAN_B_BIT | BOOLEAN_C_BIT | BOOLEAN_D_BIT;
-
     /* Generate new hash if hash is 0 (see SpurMemoryManager>>#hashBitsOf:). */
     protected static final int HASH_UNINITIALIZED = 0;
 
-    private int squeakHashAndBits;
-
-    /**
-     * Support for atomically accessing the flags contained within squeakHashAndBits.
+    /*
+     * The Squeak hash and the marking bits are stored in the header of the Java object (see
+     * ObjectHeaderUtils).
      */
-    private static final VarHandle HASH_AND_BITS_HANDLE;
-
-    static {
-        try {
-            HASH_AND_BITS_HANDLE = MethodHandles.lookup().findVarHandle(AbstractSqueakObjectWithHash.class, "squeakHashAndBits", int.class);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            throw CompilerDirectives.shouldNotReachHere("Unable to find a VarHandle for squeakHashAndBits", e);
-        }
-    }
 
     protected AbstractSqueakObjectWithHash() {
         /* Flags are zero and hash is uninitialized. */
@@ -87,15 +44,16 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
         initializeFrom(chunk);
     }
 
-    @SuppressWarnings("this-escape")
-    protected AbstractSqueakObjectWithHash(final AbstractSqueakObjectWithHash original) {
-        /* Preserves flags and resets hash. */
-        squeakHashAndBits = original.squeakHashAndBits & SQUEAK_HASH_FLAGS_MASK;
+    protected AbstractSqueakObjectWithHash(@SuppressWarnings("unused") final AbstractSqueakObjectWithHash original) {
+        /* Flags are zero and hash is uninitialized. */
     }
 
     protected void initializeFrom(final SqueakImageChunk chunk) {
         /* The mark bit and the rest of the flags are set to zero when loading the image. */
-        squeakHashAndBits = chunk.getHash() << SQUEAK_HASH_SHIFT;
+        final int hash = chunk.getHash();
+        if (hash != HASH_UNINITIALIZED) {
+            ObjectHeaderUtils.setSqueakHash(this, hash);
+        }
         chunk.setObject(this);
     }
 
@@ -122,12 +80,14 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
     }
 
     public final long getOrCreateSqueakHash(final InlinedBranchProfile needsHashProfile, final Node node) {
-        if (needsSqueakHash()) {
-            /* Lazily initialize squeakHash and derive value from hashCode. */
+        assert assertNotForwarded();
+        final int hash = ObjectHeaderUtils.getSqueakHash(this);
+        if (hash == HASH_UNINITIALIZED) {
+            /* Lazily initialize squeakHash. */
             needsHashProfile.enter(node);
-            setSqueakHash(System.identityHashCode(this) & SqueakImageConstants.IDENTITY_HASH_HALF_WORD_MASK);
+            return ObjectHeaderUtils.createSqueakHash(this);
         }
-        return getSqueakHash();
+        return hash;
     }
 
     public long getSqueakHash() {
@@ -136,7 +96,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
 
     public final int getSqueakHashInt() {
         assert assertNotForwarded();
-        return squeakHashAndBits >>> SQUEAK_HASH_SHIFT;
+        return ObjectHeaderUtils.getSqueakHash(this);
     }
 
     public final boolean needsSqueakHash() {
@@ -146,8 +106,22 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
     @SuppressWarnings("this-escape")
     public final void setSqueakHash(final int newHash) {
         assert assertNotForwarded();
-        assert (newHash & SqueakImageConstants.IDENTITY_HASH_HALF_WORD_MASK) == newHash : "Invalid hash: " + newHash;
-        squeakHashAndBits = (newHash << SQUEAK_HASH_SHIFT) | (squeakHashAndBits & SQUEAK_HASH_FLAGS_MASK);
+        ObjectHeaderUtils.setSqueakHash(this, newHash);
+    }
+
+    /**
+     * The Java hash code of a Squeak object must not depend on its flags (see ObjectHeaderUtils).
+     * It changes if a hashed object is given another Squeak hash (see
+     * SqueakImageContext#changeSqueakHash).
+     */
+    @Override
+    public int hashCode() {
+        return ObjectHeaderUtils.identityHashCode(this);
+    }
+
+    @Override
+    public boolean equals(final Object obj) {
+        return this == obj;
     }
 
     /**
@@ -155,9 +129,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
      *         thread safe
      */
     public final boolean isMarkedWith(final boolean currentMarkingFlag) {
-        final int currentBits = ((int) HASH_AND_BITS_HANDLE.getAcquire(this)) & MARKING_MASK;
-        final int desiredBits = VALID_MARK_BIT | (currentMarkingFlag ? MARK_BIT : 0);
-        return currentBits == desiredBits;
+        return ObjectHeaderUtils.isMarkedWith(this, currentMarkingFlag);
     }
 
     /**
@@ -166,22 +138,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
      * @return <tt>false</tt> if already marked, <tt>true</tt> otherwise
      */
     public final boolean tryToMarkWith(final boolean currentMarkingFlag) {
-        int oldValue;
-        int newValue;
-        /*
-         * Atomically set the new value with release semantics. If another thread modified 'flags'
-         * since our getAcquire, CAS will fail and we retry.
-         */
-        do {
-            oldValue = (int) HASH_AND_BITS_HANDLE.getAcquire(this);
-            final int desiredBits = VALID_MARK_BIT | (currentMarkingFlag ? MARK_BIT : 0);
-            if ((oldValue & MARKING_MASK) == desiredBits) {
-                return false; // Already marked
-            } else {
-                newValue = (oldValue & ~MARKING_MASK) | desiredBits;
-            }
-        } while (!HASH_AND_BITS_HANDLE.compareAndSet(this, oldValue, newValue));
-        return true; // Successfully marked
+        return ObjectHeaderUtils.tryToMarkWith(this, currentMarkingFlag);
     }
 
     /**
@@ -191,13 +148,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
         tryToMarkWith(!currentMarkingFlag);
     }
 
-    protected final void setForwardedBit() {
-        squeakHashAndBits |= FORWARDED_BIT;
-    }
-
-    public final boolean isNotForwarded() {
-        return (squeakHashAndBits & FORWARDED_BIT) == 0;
-    }
+    public abstract boolean isNotForwarded();
 
     @SuppressWarnings("this-escape")
     public final boolean assertNotForwarded() {
@@ -212,64 +163,6 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
     protected abstract AbstractSqueakObjectWithHash getForwardingPointer();
 
     public abstract AbstractSqueakObjectWithHash resolveForwardingPointer();
-
-    /* General purpose boolean flags. */
-
-    public final void setBooleanABit() {
-        squeakHashAndBits |= BOOLEAN_A_BIT;
-    }
-
-    public final void setBooleanBBit() {
-        squeakHashAndBits |= BOOLEAN_B_BIT;
-    }
-
-    public final void setBooleanCBit() {
-        squeakHashAndBits |= BOOLEAN_C_BIT;
-    }
-
-    public final void setBooleanDBit() {
-        squeakHashAndBits |= BOOLEAN_D_BIT;
-    }
-
-    public final void clearBooleanABit() {
-        squeakHashAndBits &= ~BOOLEAN_A_BIT;
-    }
-
-    public final void clearBooleanBBit() {
-        squeakHashAndBits &= ~BOOLEAN_B_BIT;
-    }
-
-    public final void clearBooleanCBit() {
-        squeakHashAndBits &= ~BOOLEAN_C_BIT;
-    }
-
-    public final void clearBooleanDBit() {
-        squeakHashAndBits &= ~BOOLEAN_D_BIT;
-    }
-
-    public final boolean isBooleanASet() {
-        return (squeakHashAndBits & BOOLEAN_A_BIT) != 0;
-    }
-
-    public final boolean isBooleanBSet() {
-        return (squeakHashAndBits & BOOLEAN_B_BIT) != 0;
-    }
-
-    public final boolean isBooleanCSet() {
-        return (squeakHashAndBits & BOOLEAN_C_BIT) != 0;
-    }
-
-    public final boolean isBooleanDSet() {
-        return (squeakHashAndBits & BOOLEAN_D_BIT) != 0;
-    }
-
-    public final int getAllBooleanBits() {
-        return squeakHashAndBits & BOOLEAN_BIT_MASK;
-    }
-
-    public final void setAllBooleanBits(final int bits) {
-        squeakHashAndBits = (squeakHashAndBits & ~BOOLEAN_BIT_MASK) | bits;
-    }
 
     @Override
     public String toString() {

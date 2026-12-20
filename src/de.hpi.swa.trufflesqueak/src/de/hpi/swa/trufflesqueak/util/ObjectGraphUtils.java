@@ -19,7 +19,6 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 
 import org.graalvm.collections.EconomicMap;
-import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
@@ -47,13 +46,13 @@ public final class ObjectGraphUtils {
     private final SqueakImageContext image;
     private final boolean trackOperations;
 
-    private final EconomicMap<Object, Object> becomeMap = EconomicMap.create(Equivalence.IDENTITY);
+    private final EconomicMap<Object, Object> becomeMap = EconomicMap.create(ObjectHeaderUtils.identityEquivalence());
     /*
      * Reverse index of becomeMap (target -> sources), so that a lazy become only needs to update the
      * entries it adds or redirects. becomeMap is only cleared by the next full heap traversal, so
      * processing all of its entries on every call made a series of lazy becomes quadratic.
      */
-    private final EconomicMap<Object, ArrayList<Object>> becomeSources = EconomicMap.create(Equivalence.IDENTITY);
+    private final EconomicMap<Object, ArrayList<Object>> becomeSources = EconomicMap.create(ObjectHeaderUtils.identityEquivalence());
 
     public ObjectGraphUtils(final SqueakImageContext image) {
         this.image = image;
@@ -321,15 +320,21 @@ public final class ObjectGraphUtils {
             /* Appeared earlier in fromPointers, use its target instead (becomeMap is always flat). */
             to = becomeMap.get(to, to);
             if (from != to) {
-                /* `from` is not a key and `to` has no successor, so becomeMap stays acyclic. */
-                putBecomeEntry(from, to, changedSources);
                 if (from instanceof final AbstractSqueakObjectWithClassAndHash f && to instanceof final AbstractSqueakObjectWithClassAndHash t) {
-                    if (copyHash) {
-                        t.setSqueakHash(MiscUtils.toIntExact(f.getOrCreateSqueakHash()));
+                    /* The hash of a class is its class index: nothing to copy if it has none. */
+                    if (copyHash && !(f instanceof final ClassObject fromClass && !fromClass.hasBehaviorHash())) {
+                        /* Before `to` is (again) used as a key: its Java hash code changes. */
+                        final ArrayList<Object> sourcesOfTo = becomeSources.removeKey(t);
+                        image.changeSqueakHash(t, MiscUtils.toIntExact(f.getOrCreateSqueakHash()));
+                        if (sourcesOfTo != null) {
+                            becomeSources.put(t, sourcesOfTo);
+                        }
                     }
                 } else {
                     useForwardingPointers = false;
                 }
+                /* `from` is not a key and `to` has no successor, so becomeMap stays acyclic. */
+                putBecomeEntry(from, to, changedSources);
             }
         }
         Object result = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(receiver);

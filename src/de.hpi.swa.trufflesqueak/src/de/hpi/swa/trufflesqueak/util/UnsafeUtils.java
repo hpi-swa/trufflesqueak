@@ -20,6 +20,10 @@ public final class UnsafeUtils {
     private UnsafeUtils() {
     }
 
+    static Unsafe getUnsafe() {
+        return UNSAFE;
+    }
+
     private static boolean checkLongsOffset(final long[] array, final long offset) {
         return inBounds(fromLongsOffset(offset), array.length);
     }

@@ -93,7 +93,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
         @Specialization(guards = "!classObject.isImmediateClassType()")
         protected final AbstractSqueakObject doSomeInstance(final ClassObject classObject) {
-            if (classObject.getSqueakHashInt() == SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN) {
+            if (!classObject.hasBehaviorHash()) {
                 return NilObject.SINGLETON; // Class has not been instantiated yet
             }
             return getContext().objectGraphUtils.someInstanceOf(classObject);
@@ -631,7 +631,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             if (isNilClass.profile(node, image.isNilClass(classObject))) {
                 return getContext().asArrayOfObjects(NilObject.SINGLETON);
             } else {
-                if (classObject.getSqueakHashInt() == SqueakImageConstants.FREE_OBJECT_CLASS_INDEX_PUN) {
+                if (!classObject.hasBehaviorHash()) {
                     return getContext().newEmptyArray(); // Class has not been instantiated yet
                 } else {
                     return image.asArrayOfObjects(image.objectGraphUtils.allInstancesOf(classObject));

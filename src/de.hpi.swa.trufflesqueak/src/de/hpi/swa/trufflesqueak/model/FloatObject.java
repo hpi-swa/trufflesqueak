@@ -55,6 +55,11 @@ public final class FloatObject extends AbstractSqueakObjectWithHash {
     }
 
     @Override
+    public boolean isNotForwarded() {
+        return true;
+    }
+
+    @Override
     protected AbstractSqueakObjectWithHash getForwardingPointer() {
         return this; // FloatObject cannot be forwarded
     }

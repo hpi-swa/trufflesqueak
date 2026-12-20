@@ -63,6 +63,17 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      */
     private Object senderOrFrameOrState;
 
+    private static final byte MODIFIED_SENDER_FLAG = 1 << 0;
+    private static final byte UNWIND_MARKED_FLAG = 1 << 1;
+    private static final byte EXCEPTION_HANDLER_MARKED_FLAG = 1 << 2;
+    private static final byte INACTIVE_ON_TRUFFLE_STACK_FLAG = 1 << 3;
+
+    /**
+     * Not part of the object header (see ObjectHeaderUtils): accesses to the header force the
+     * allocation of a context that could otherwise be escape analyzed.
+     */
+    private byte flags;
+
     public enum FrameHandling {
         /** Enumerate live objects in Truffle frames (Read-Only). */
         SCAN,
@@ -181,14 +192,14 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     private ContextObject(final ContextObject original) {
         super(original);
         if (original.hasNonExecutableState()) {
-            setAllBooleanBits(original.getAllBooleanBits());
+            flags = original.flags;
             senderOrFrameOrState = new NonExecutableContextState(original.getNonExecutableState());
         } else {
             if (!original.hasTruffleFrame()) {
                 original.materializeFromFrames();
             }
             // Copy modified sender flag and the marked code flags after ensuring original is materialized.
-            setAllBooleanBits(original.getAllBooleanBits());
+            flags = original.flags;
             // Create shallow copy of Truffle frame.
             final MaterializedFrame originalFrame = original.getTruffleFrame();
             final FrameDescriptor frameDescriptor = originalFrame.getFrameDescriptor();
@@ -271,6 +282,11 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     @Override
     public ClassObject getSqueakClass(final SqueakImageContext image) {
         return image.methodContextClass;
+    }
+
+    @Override
+    public boolean isNotForwarded() {
+        return true;
     }
 
     @Override
@@ -367,18 +383,18 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
     /* Context has modified sender flag */
     public boolean hasModifiedSender() {
-        return isBooleanASet();
+        return (flags & MODIFIED_SENDER_FLAG) != 0;
     }
 
     public void clearModifiedSender() {
-        clearBooleanABit();
+        flags &= ~MODIFIED_SENDER_FLAG;
     }
 
     public void setModifiedSender() {
-        setBooleanABit();
+        flags |= MODIFIED_SENDER_FLAG;
     }
 
-    /* Marked code flags (implemented in object header flags). */
+    /* Marked code flags. */
     private void setMarkedCodeFlags() {
         resetMarkedCodeFlags();
         if (getCodeObject().isUnwindMarked() && !hasClosure()) {
@@ -398,15 +414,15 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * always have a frame.
      */
     public boolean isUnwindMarked() {
-        return isBooleanBSet();
+        return (flags & UNWIND_MARKED_FLAG) != 0;
     }
 
     private void setUnwindMarked() {
-        setBooleanBBit();
+        flags |= UNWIND_MARKED_FLAG;
     }
 
     private void clearUnwindMarked() {
-        clearBooleanBBit();
+        flags &= ~UNWIND_MARKED_FLAG;
     }
 
     /**
@@ -414,15 +430,15 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * ContextObject must always have a frame.
      */
     public boolean isExceptionHandlerMarked() {
-        return isBooleanCSet();
+        return (flags & EXCEPTION_HANDLER_MARKED_FLAG) != 0;
     }
 
     private void setExceptionHandlerMarked() {
-        setBooleanCBit();
+        flags |= EXCEPTION_HANDLER_MARKED_FLAG;
     }
 
     private void clearExceptionHandlerMarked() {
-        clearBooleanCBit();
+        flags &= ~EXCEPTION_HANDLER_MARKED_FLAG;
     }
 
     /**
@@ -435,7 +451,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * a stack check.
      */
     public boolean isPotentiallyActiveOnTruffleStack() {
-        return !isBooleanDSet();
+        return (flags & INACTIVE_ON_TRUFFLE_STACK_FLAG) == 0;
     }
 
     /**
@@ -443,7 +459,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * repeated Truffle frame iterations when a suspended context is modified multiple times.
      */
     public void markAsInactiveOnTruffleStack() {
-        setBooleanDBit();
+        flags |= INACTIVE_ON_TRUFFLE_STACK_FLAG;
     }
 
     /**
@@ -451,7 +467,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * modifications to this Context will trigger a proper stack check.
      */
     public void markAsPotentiallyActiveOnTruffleStack() {
-        clearBooleanDBit();
+        flags &= ~INACTIVE_ON_TRUFFLE_STACK_FLAG;
     }
 
     /**
@@ -833,15 +849,15 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
     public void become(final ContextObject other) {
         final Object otherSenderOrFrame = other.senderOrFrameOrState;
-        final int otherBooleans = other.getAllBooleanBits();
-        other.setFields(senderOrFrameOrState, getAllBooleanBits());
-        setFields(otherSenderOrFrame, otherBooleans);
+        final byte otherFlags = other.flags;
+        other.setFields(senderOrFrameOrState, flags);
+        setFields(otherSenderOrFrame, otherFlags);
     }
 
-    private void setFields(final Object otherSenderOrFrame, final int otherBooleanBits) {
+    private void setFields(final Object otherSenderOrFrame, final byte otherFlags) {
         CompilerDirectives.transferToInterpreterAndInvalidate();
         senderOrFrameOrState = otherSenderOrFrame;
-        setAllBooleanBits(otherBooleanBits);
+        flags = otherFlags;
     }
 
     public Object[] getReceiverAndNArguments() {
