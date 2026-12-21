@@ -45,7 +45,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimAddFloat64ArrayNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()", "floatArray.isLongType()", "receiver.getLongLength() == floatArray.getLongLength()"})
-        protected static final NativeObject doAdd(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doAdd(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
             for (int i = 0; i < longs1.length; i++) {
@@ -61,7 +63,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimAddScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()"})
-        protected static final NativeObject doAdd(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doAdd(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs = receiver.getLongStorage();
             for (int i = 0; i < longs.length; i++) {
                 longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) + scalarValue);
@@ -128,7 +132,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDivFloat64ArrayNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()", "floatArray.isLongType()", "receiver.getLongLength() == floatArray.getLongLength()"})
-        protected static final NativeObject doDiv(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doDiv(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
             /* "Check if any of the argument's values is zero". */
@@ -150,7 +156,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDivScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()"})
-        protected static final NativeObject doDiv(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doDiv(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs = receiver.getLongStorage();
             for (int i = 0; i < longs.length; i++) {
                 longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) / scalarValue);
@@ -164,7 +172,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDotProductNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()", "aFloatVector.isLongType()", "receiver.getLongLength() == aFloatVector.getLongLength()"})
-        protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
+        protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = aFloatVector.getLongStorage();
             double result = 0;
@@ -199,7 +209,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFromFloatArrayNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()", "other.isIntType()", "receiver.getLongLength() == other.getIntLength()"})
-        protected static final NativeObject doFromFloatArray(final NativeObject receiver, final NativeObject other) {
+        protected static final NativeObject doFromFloatArray(final NativeObject receiver, final NativeObject other,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs = receiver.getLongStorage();
             final int[] ints = other.getIntStorage();
             for (int i = 0; i < longs.length; i++) {
@@ -214,7 +226,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimHashArrayNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = "receiver.isLongType()")
-        protected static final long doHash(final NativeObject receiver) {
+        protected static final long doHash(final NativeObject receiver,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] words = receiver.getLongStorage();
             long hash = 0;
             for (final long word : words) {
@@ -232,7 +246,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isLongType()", "floatArray.isLongType()",
                         "receiver.getLongLength() == floatArray.getLongLength()"})
-        protected static final NativeObject doMul(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doMul(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
 
@@ -249,7 +265,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimMulScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()"})
-        protected static final NativeObject doMul(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doMul(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs = receiver.getLongStorage();
             for (int i = 0; i < longs.length; i++) {
                 longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) * scalarValue);
@@ -264,7 +282,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFloat64ArrayNormalizeNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()"})
-        protected static final NativeObject doNormalize(final NativeObject receiver) {
+        protected static final NativeObject doNormalize(final NativeObject receiver,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] words = receiver.getLongStorage();
             final int length = words.length;
             double len = 0.0D;
@@ -288,7 +308,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimSubFloat64ArrayNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()", "floatArray.isLongType()", "receiver.getLongLength() == floatArray.getLongLength()"})
-        protected static final NativeObject doSub(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doSub(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
 
@@ -305,7 +327,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimSubScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()"})
-        protected static final NativeObject doSub(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doSub(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] longs = receiver.getLongStorage();
             for (int i = 0; i < longs.length; i++) {
                 longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) - scalarValue);
@@ -319,7 +343,9 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFloat64ArraySumNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = {"receiver.isLongType()"})
-        protected static final double doSum(final NativeObject receiver) {
+        protected static final double doSum(final NativeObject receiver,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getLongLength());
             final long[] words = receiver.getLongStorage();
             double sum = 0;
             for (final long word : words) {
