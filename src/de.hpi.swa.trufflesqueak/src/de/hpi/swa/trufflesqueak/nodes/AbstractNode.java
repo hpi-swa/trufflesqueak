@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.TypeSystemReference;
+import com.oracle.truffle.api.nodes.LoopNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -40,6 +41,16 @@ public abstract class AbstractNode extends Node {
          */
         CompilerAsserts.partialEvaluationConstant(image);
         return image;
+    }
+
+    /**
+     * Reports the iterations of a loop in a primitive to the runtime, so that they count towards
+     * the hotness of the enclosing call target (see {@link LoopNode#reportLoopCount}).
+     */
+    public static void reportLoopCount(final Node node, final long count) {
+        if (count > 0) {
+            LoopNode.reportLoopCount(node, count > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) count);
+        }
     }
 
     protected final CompiledCodeObject getCode() {
