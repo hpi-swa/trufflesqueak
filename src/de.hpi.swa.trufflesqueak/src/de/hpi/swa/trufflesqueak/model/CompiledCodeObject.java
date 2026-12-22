@@ -82,12 +82,12 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
 
         private Source source;
 
-        private RootCallTarget callTarget;
+        private StartContextRootNode startContextRootNode;
         private CyclicAssumption callTargetStable;
         /* Lookup assumptions that must be invalidated together with callTargetStable. */
         private DependentAssumptions dependentLookupAssumptions;
         private Assumption doesNotNeedThisContext;
-        private RootCallTarget resumptionCallTarget;
+        private ResumeContextRootNode resumeContextRootNode;
     }
 
     /**
@@ -283,17 +283,27 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
 
     // used by CompiledMethod>>callTarget
     public RootCallTarget getCallTargetOrNull() {
-        if (hasExecutionData()) {
-            return executionData.callTarget;
+        if (hasExecutionData() && executionData.startContextRootNode != null) {
+            return executionData.startContextRootNode.getCallTarget();
         } else {
             return null;
         }
     }
 
     public RootCallTarget getCallTarget() {
+        return getStartContextRootNode().getCallTarget();
+    }
+
+    /**
+     * Returns the root node for activating this code object. Its call target is initialized, so
+     * callers can use root-aware calls: {@code IndirectCallNode#call(RootNode, int, Object[])} with
+     * this root node, or {@code DirectCallNode#call(Class, int, Object[])} with
+     * {@code StartContextRootNode.class} on direct call nodes for {@link #getCallTarget()}.
+     */
+    public StartContextRootNode getStartContextRootNode() {
         final ExecutionData data = executionData;
-        if (data != null && data.callTarget != null) {
-            return data.callTarget;
+        if (data != null && data.startContextRootNode != null) {
+            return data.startContextRootNode;
         } else {
             /*
              * Only invalidate code that folded this code object. Indirect sends and megamorphic
@@ -303,16 +313,17 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
             if (CompilerDirectives.isPartialEvaluationConstant(this)) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
             }
-            return initializeCallTarget();
+            return initializeStartContextRootNode();
         }
     }
 
     @TruffleBoundary
-    private RootCallTarget initializeCallTarget() {
+    private StartContextRootNode initializeStartContextRootNode() {
         assert !(hasPrimitive() && PrimitiveNodeFactory.isNonFailing(this)) : "Should not create rood node for non failing primitives";
-        final RootCallTarget callTarget = new StartContextRootNode(SqueakImageContext.getSlow(), this).getCallTarget();
-        getExecutionData().callTarget = callTarget;
-        return callTarget;
+        final StartContextRootNode rootNode = new StartContextRootNode(SqueakImageContext.getSlow(), this);
+        rootNode.initializeCallTarget();
+        getExecutionData().startContextRootNode = rootNode;
+        return rootNode;
     }
 
     private void invalidateCallTarget() {
@@ -323,8 +334,8 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (hasExecutionData()) {
             executionData.source = null; // Decoded from the bytecodes, which may have changed.
             invalidateCallTargetStable(reason);
-            executionData.callTarget = null;
-            executionData.resumptionCallTarget = null;
+            executionData.startContextRootNode = null;
+            executionData.resumeContextRootNode = null;
         }
     }
 
@@ -397,18 +408,22 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     }
 
     /**
-     * Returns the call target for resuming a {@link ContextObject} of this code object. There is
-     * one call target per code object: the context to resume must be passed as an argument (see
-     * {@link FrameAccess#newResumeArguments}) and the {@link ResumeContextRootNode} continues at
-     * the context's current instruction pointer. Methods may have many suspension points (sends,
-     * loop back-edges), so call targets are deliberately not created per instruction pointer.
+     * Returns the root node for resuming a {@link ContextObject} of this code object. There is one
+     * root node (and call target) per code object: the context to resume must be passed as an
+     * argument (see {@link FrameAccess#newResumeArguments}) and the {@link ResumeContextRootNode}
+     * continues at the context's current instruction pointer. Methods may have many suspension
+     * points (sends, loop back-edges), so call targets are deliberately not created per instruction
+     * pointer. The call target of the returned root node is initialized, so callers can use
+     * root-aware calls.
      */
     @TruffleBoundary
-    public RootCallTarget getResumptionCallTarget() {
-        if (getExecutionData().resumptionCallTarget == null) {
-            executionData.resumptionCallTarget = new ResumeContextRootNode(SqueakImageContext.getSlow(), this).getCallTarget();
+    public ResumeContextRootNode getResumeContextRootNode() {
+        if (getExecutionData().resumeContextRootNode == null) {
+            final ResumeContextRootNode rootNode = new ResumeContextRootNode(SqueakImageContext.getSlow(), this);
+            rootNode.initializeCallTarget();
+            executionData.resumeContextRootNode = rootNode;
         }
-        return executionData.resumptionCallTarget;
+        return executionData.resumeContextRootNode;
     }
 
     public FrameDescriptor getFrameDescriptor() {
@@ -585,7 +600,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (data != null && data.primitiveNodeOrNull != UNINITIALIZED_PRIMITIVE_NODE) {
             return data.primitiveNodeOrNull;
         } else {
-            /* Only invalidate code that folded this code object (see getCallTarget()). */
+            /* Only invalidate code that folded this code object (see getStartContextRootNode()). */
             if (CompilerDirectives.isPartialEvaluationConstant(this)) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
             }
