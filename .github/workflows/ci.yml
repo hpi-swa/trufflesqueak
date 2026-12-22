@@ -145,9 +145,9 @@ jobs:
         retention-days: 7
       if: ${{ matrix.os == 'ubuntu-22.04-arm' && matrix.type == 'native' }} # for run-benchmarks
     - &run_polyglot_smoketest
-      name: Run trufflesqueak-polyglot-get on TruffleSqueak JVM standalone
+      name: Install and run JavaScript on TruffleSqueak JVM standalone
       run: |
-        trufflesqueak-polyglot-get -v ${{ env.GRAALVM_VERSION }} -a js
+        trufflesqueak --code "Polyglot installLanguage: 'js' version: '${{ env.GRAALVM_VERSION }}' path: '${{ env.STANDALONE_HOME }}/modules'"
         trufflesqueak --code "Polyglot eval: 'js' string: 'new Object({hello_world: 42})'"
       if: ${{ matrix.type == 'jvm' && ! endsWith(env.GRAALVM_VERSION, '-ea') }}
     - &start_xvfb

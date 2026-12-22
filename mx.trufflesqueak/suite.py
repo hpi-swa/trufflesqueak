@@ -163,7 +163,6 @@ suite = {
             "dependencies": [
                 "TRUFFLESQUEAK_SHARED",
                 "sdk:LAUNCHER_COMMON",
-                "sdk:MAVEN_DOWNLOADER",
             ],
             "requires": [
                 "java.desktop",
@@ -348,6 +347,10 @@ suite = {
                 "name": "de.hpi.swa.trufflesqueak.launcher",
                 "exports": [
                     "de.hpi.swa.trufflesqueak.launcher to org.graalvm.launcher",
+                ],
+                "requires": [
+                    # for `Polyglot installLanguage` (resolved via host lookup)
+                    "org.graalvm.maven.downloader",
                 ],
             },
             "useModulePath": True,
@@ -547,7 +550,6 @@ suite = {
                     "extracted-dependency:TRUFFLESQUEAK_GRAALVM_SUPPORT_NO_NI_RESOURCES",
                 ],
                 "bin/<exe:trufflesqueak>": "dependency:trufflesqueak_thin_launcher",
-                "bin/<exe:trufflesqueak-polyglot-get>": "dependency:trufflesqueak_thin_launcher",
                 "release": "dependency:sdk:STANDALONE_JAVA_HOME/release",
             },
         },
