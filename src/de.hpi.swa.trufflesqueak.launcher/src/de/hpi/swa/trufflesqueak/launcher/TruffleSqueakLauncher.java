@@ -21,7 +21,6 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 
 import org.graalvm.launcher.AbstractLanguageLauncher;
-import org.graalvm.maven.downloader.Main;
 import org.graalvm.options.OptionCategory;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
@@ -58,15 +57,6 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
 
     @Override
     protected List<String> preprocessArguments(final List<String> arguments, final Map<String, String> polyglotOptions) {
-        final String launcherName = System.getProperty("org.graalvm.launcher.executablename", "trufflesqueak");
-        if (launcherName.endsWith("trufflesqueak-polyglot-get") || launcherName.endsWith("trufflesqueak-polyglot-get.exe")) {
-            if (isAOT()) {
-                throw abort("trufflesqueak-polyglot-get is not available in a native standalone. Please try again with a JVM standalone of TruffleSqueak.");
-            } else {
-                polyglotGet(arguments);
-            }
-        }
-
         final List<String> unrecognized = new ArrayList<>();
         for (int i = 0; i < arguments.size(); i++) {
             final String arg = arguments.get(i);
@@ -329,36 +319,6 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
                         build()) {
             return engine.getImplementationName();
         }
-    }
-
-    /* Maven Downloader support */
-
-    private static void polyglotGet(final List<String> arguments) {
-        final String smalltalkHome = getPropertyOrFail("org.graalvm.language.smalltalk.home");
-        final String outputDir = smalltalkHome + File.separator + "modules";
-        final List<String> args = new ArrayList<>();
-        args.add("-o");
-        args.add(outputDir);
-        args.add("-v");
-        args.add(getPropertyOrFail("org.graalvm.version"));
-        if (arguments.size() == 1 && !arguments.getFirst().startsWith("-")) {
-            args.add("-a");
-        }
-        args.addAll(arguments);
-        try {
-            Main.main(args.toArray(String[]::new));
-        } catch (Exception e) {
-            throw new Error(e);
-        }
-        System.exit(0);
-    }
-
-    private static String getPropertyOrFail(final String property) {
-        final String value = System.getProperty(property);
-        if (value == null) {
-            throw new UnsupportedOperationException("Expected system property '" + property + "' to be set");
-        }
-        return value;
     }
 
     /* Watchdog support */
