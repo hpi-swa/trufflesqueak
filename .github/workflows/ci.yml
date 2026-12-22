@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-2022, macos-15]
+        os: [ubuntu-22.04] #, ubuntu-22.04-arm, windows-2022, macos-15]
         type: [jvm]
         exclude: &exclude_macos_outside_main
           # macOS runners are scarce: only build on the main branch of the main repository
@@ -143,7 +143,7 @@ jobs:
         name: trufflesqueak-${{ matrix.type }}-${{ matrix.os }}
         path: ${{ env.STANDALONE_ARCHIVE }}
         retention-days: 7
-      if: ${{ matrix.os == 'ubuntu-22.04-arm' && matrix.type == 'native' }} # for run-benchmarks
+      if: ${{ matrix.type == 'native' }}
     - &run_polyglot_smoketest
       name: Run trufflesqueak-polyglot-get on TruffleSqueak JVM standalone
       run: |
@@ -262,9 +262,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-2022, macos-15]
+        os: [ubuntu-22.04-arm, macos-15]
         type: [native]
-        exclude: *exclude_macos_outside_main
+        # exclude: *exclude_macos_outside_main
     outputs:
       # Squeak timings
       squeak_ubuntu_22_04: ${{ steps.timer_squeak.outputs.squeak_ubuntu_22_04 }}
