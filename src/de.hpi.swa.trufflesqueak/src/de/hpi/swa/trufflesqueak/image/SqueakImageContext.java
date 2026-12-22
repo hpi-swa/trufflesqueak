@@ -52,6 +52,7 @@ import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject.CompiledCodeHeaderUtils;
@@ -1321,6 +1322,11 @@ public final class SqueakImageContext {
 
     public boolean isFloatClass(final ClassObject object) {
         return object == floatClass;
+    }
+
+    /** Boxed floats are words objects of class {@code Float}, see {@link BoxedFloat}. */
+    public boolean isFloatObject(final NativeObject object) {
+        return object.hasSqueakClass(floatClass);
     }
 
     public boolean isFullBlockClosureClass(final ClassObject object) {

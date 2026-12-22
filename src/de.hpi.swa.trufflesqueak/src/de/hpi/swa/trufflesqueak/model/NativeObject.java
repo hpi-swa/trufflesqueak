@@ -331,6 +331,8 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
         } else if (isIntType()) {
             if (image.isWideStringClass(squeakClass)) {
                 return asStringFromWideString();
+            } else if (image.isFloatClass(squeakClass)) {
+                return Double.toString(BoxedFloat.getValue(this));
             } else {
                 return "int[" + getIntLength() + "]";
             }

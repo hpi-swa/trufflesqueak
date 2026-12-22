@@ -208,6 +208,21 @@ public final class UnsafeUtils {
         return UNSAFE.getInt(storage, Unsafe.ARRAY_INT_BASE_OFFSET + index * Unsafe.ARRAY_INT_INDEX_SCALE);
     }
 
+    /**
+     * Answers whether a double can be read from and written to the two ints at an even index with
+     * a single aligned access. The compiler only keeps such a double in an int array that it
+     * does not allocate (see Graal's VirtualizerToolImpl#setVirtualEntry) if it is aligned.
+     */
+    public static boolean canAccessIntsAsDouble() {
+        return Unsafe.ARRAY_INT_BASE_OFFSET % Double.BYTES == 0;
+    }
+
+    /** Reads the two ints at {@code index} and {@code index + 1} as one double (in memory order). */
+    public static double getDouble(final int[] storage, final long index) {
+        assert inBounds(index, storage.length) && inBounds(index + 1, storage.length);
+        return UNSAFE.getDouble(storage, Unsafe.ARRAY_INT_BASE_OFFSET + index * Unsafe.ARRAY_INT_INDEX_SCALE);
+    }
+
     public static int getIntAt(final Object object, final long address) {
         return UNSAFE.getInt(object, address);
     }
@@ -320,6 +335,12 @@ public final class UnsafeUtils {
     public static void putDoubleIntoLongsOffset(final long[] array, final long offset, final double value) {
         assert checkLongsOffset(array, offset);
         UNSAFE.putDouble(nonNull(array), offset, value);
+    }
+
+    /** Writes a double into the two ints at {@code index} and {@code index + 1} (in memory order). */
+    public static void putDouble(final int[] storage, final long index, final double value) {
+        assert inBounds(index, storage.length) && inBounds(index + 1, storage.length);
+        UNSAFE.putDouble(storage, Unsafe.ARRAY_INT_BASE_OFFSET + index * Unsafe.ARRAY_INT_INDEX_SCALE, value);
     }
 
     public static void putInt(final int[] storage, final long index, final int value) {

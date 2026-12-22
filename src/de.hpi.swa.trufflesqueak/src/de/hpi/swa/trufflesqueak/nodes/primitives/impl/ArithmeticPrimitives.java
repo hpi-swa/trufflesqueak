@@ -28,7 +28,7 @@ import de.hpi.swa.trufflesqueak.exceptions.RespecializeException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
@@ -73,11 +73,11 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return PrimAddLargeIntegersNode.doLargeIntegerLong(rhs, lhs, image);
         }
 
-        @Specialization
-        protected static final Object doLongFloat(final long lhs, final FloatObject rhs,
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final Object doLongFloat(final long lhs, final NativeObject rhs,
                         @Bind final Node node,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return normalizeNode.execute(node, lhs + rhs.getValue());
+            return normalizeNode.execute(node, lhs + BoxedFloat.getValue(rhs));
         }
     }
 
@@ -106,11 +106,11 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return LargeIntegers.subtract(image, lhs, rhs);
         }
 
-        @Specialization
-        protected static final Object doLongFloat(final long lhs, final FloatObject rhs,
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final Object doLongFloat(final long lhs, final NativeObject rhs,
                         @Bind final Node node,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return normalizeNode.execute(node, lhs - rhs.getValue());
+            return normalizeNode.execute(node, lhs - BoxedFloat.getValue(rhs));
         }
     }
 
@@ -246,7 +246,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
 
         /** Quick return `false` if b is not a Number or Complex. */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"!isFloatObject(rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
+        @Specialization(guards = {"!isFloatObject(getContext(), rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
         protected static final boolean doQuickFalse(final long lhs, final AbstractSqueakObject rhs) {
             return BooleanObject.FALSE;
         }
@@ -279,7 +279,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
 
         /** Quick return `true` if b is not a Number or Complex. */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"!isFloatObject(rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
+        @Specialization(guards = {"!isFloatObject(getContext(), rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
         protected static final boolean doQuickTrue(final long lhs, final AbstractSqueakObject rhs) {
             return BooleanObject.TRUE;
         }
@@ -752,7 +752,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
 
         /** Quick return `false` if b is not a Number or Complex. */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"!isFloatObject(rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
+        @Specialization(guards = {"!isFloatObject(getContext(), rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
         protected static final boolean doQuickFalse(final NativeObject lhs, final AbstractSqueakObject rhs) {
             return BooleanObject.FALSE;
         }
@@ -778,7 +778,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
 
         /** Quick return `true` if b is not a Number or Complex. */
         @SuppressWarnings("unused")
-        @Specialization(guards = {"!isFloatObject(rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
+        @Specialization(guards = {"!isFloatObject(getContext(), rhs)", "!isLargeIntegerObject(getContext(), rhs)", "!isPointersObject(rhs)"})
         protected static final boolean doQuickTrue(final Object lhs, final AbstractSqueakObject rhs) {
             return BooleanObject.TRUE;
         }
@@ -916,21 +916,21 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 39)
     protected abstract static class PrimFloatAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = {"index == 1", "value >= 0", "value <= INTEGER_MAX"})
-        protected static final long doFloatHigh(final FloatObject receiver, @SuppressWarnings("unused") final long index, final long value) {
-            receiver.setHigh(value);
+        @Specialization(guards = {"isFloatObject(getContext(), receiver)", "index == 1", "value >= 0", "value <= INTEGER_MAX"})
+        protected static final long doFloatHigh(final NativeObject receiver, @SuppressWarnings("unused") final long index, final long value) {
+            BoxedFloat.setWord(receiver, BoxedFloat.HIGH_INDEX, (int) value);
             return value;
         }
 
-        @Specialization(guards = {"index == 2", "value >= 0", "value <= INTEGER_MAX"})
-        protected static final long doFloatLow(final FloatObject receiver, @SuppressWarnings("unused") final long index, final long value) {
-            receiver.setLow(value);
+        @Specialization(guards = {"isFloatObject(getContext(), receiver)", "index == 2", "value >= 0", "value <= INTEGER_MAX"})
+        protected static final long doFloatLow(final NativeObject receiver, @SuppressWarnings("unused") final long index, final long value) {
+            BoxedFloat.setWord(receiver, BoxedFloat.LOW_INDEX, (int) value);
             return value;
         }
 
         @SuppressWarnings("unused")
-        @Specialization(guards = {"index != 1", "index != 2"})
-        protected static final long doFloatFail(final FloatObject receiver, final long index, final long value) {
+        @Specialization(guards = {"isFloatObject(getContext(), receiver)", "index != 1", "index != 2"})
+        protected static final long doFloatFail(final NativeObject receiver, final long index, final long value) {
             throw PrimitiveFailed.BAD_INDEX;
         }
     }
@@ -947,45 +947,45 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 41)
     protected abstract static class PrimFloatAddNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final Object doAdd(final FloatObject lhs, final Object rhs,
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final Object doAdd(final NativeObject lhs, final Object rhs,
                         @Bind final Node node,
                         @Cached final PrimFloatArgumentToDoubleNode toDoubleNode,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return normalizeNode.execute(node, lhs.getValue() + toDoubleNode.execute(node, rhs));
+            return normalizeNode.execute(node, BoxedFloat.getValue(lhs) + toDoubleNode.execute(node, rhs));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 42)
     protected abstract static class PrimFloatSubtractNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final Object doSubtract(final FloatObject lhs, final Object rhs,
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final Object doSubtract(final NativeObject lhs, final Object rhs,
                         @Bind final Node node,
                         @Cached final PrimFloatArgumentToDoubleNode toDoubleNode,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return normalizeNode.execute(node, lhs.getValue() - toDoubleNode.execute(node, rhs));
+            return normalizeNode.execute(node, BoxedFloat.getValue(lhs) - toDoubleNode.execute(node, rhs));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 43)
     protected abstract static class PrimFloatLessThanNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doDouble(final FloatObject lhs, final double rhs) {
-            return BooleanObject.wrap(lhs.getValue() < rhs);
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final boolean doDouble(final NativeObject lhs, final double rhs) {
+            return BooleanObject.wrap(BoxedFloat.getValue(lhs) < rhs);
         }
 
-        @Specialization
-        protected static final boolean doFloat(final FloatObject lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), lhs)", "isFloatObject(getContext(), rhs)"})
+        protected static final boolean doFloat(final NativeObject lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
 
-        @Specialization(guards = "numericPrimsMixComparison($node)")
-        public static final boolean doLong(final FloatObject lhsObject, final long rhs,
+        @Specialization(guards = {"isFloatObject(getContext(), lhsObject)", "numericPrimsMixComparison($node)"})
+        public static final boolean doLong(final NativeObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
-            final double lhs = lhsObject.getValue();
+            final double lhs = BoxedFloat.getValue(lhsObject);
             if (isExactProfile.profile(node, lhs == rhs)) {
                 return BooleanObject.wrap((long) lhs < rhs);
             } else {
@@ -997,21 +997,21 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 44)
     protected abstract static class PrimFloatGreaterThanNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doDouble(final FloatObject lhs, final double rhs) {
-            return BooleanObject.wrap(lhs.getValue() > rhs);
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final boolean doDouble(final NativeObject lhs, final double rhs) {
+            return BooleanObject.wrap(BoxedFloat.getValue(lhs) > rhs);
         }
 
-        @Specialization
-        protected static final boolean doFloat(final FloatObject lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), lhs)", "isFloatObject(getContext(), rhs)"})
+        protected static final boolean doFloat(final NativeObject lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
 
-        @Specialization(guards = "numericPrimsMixComparison($node)")
-        protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
+        @Specialization(guards = {"isFloatObject(getContext(), lhsObject)", "numericPrimsMixComparison($node)"})
+        protected static final boolean doLong(final NativeObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
-            final double lhs = lhsObject.getValue();
+            final double lhs = BoxedFloat.getValue(lhsObject);
             if (isExactProfile.profile(node, lhs == rhs)) {
                 return BooleanObject.wrap((long) lhs > rhs);
             } else {
@@ -1023,21 +1023,21 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 45)
     protected abstract static class PrimFloatLessOrEqualNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doDouble(final FloatObject lhs, final double rhs) {
-            return BooleanObject.wrap(lhs.getValue() <= rhs);
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final boolean doDouble(final NativeObject lhs, final double rhs) {
+            return BooleanObject.wrap(BoxedFloat.getValue(lhs) <= rhs);
         }
 
-        @Specialization
-        protected static final boolean doFloat(final FloatObject lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), lhs)", "isFloatObject(getContext(), rhs)"})
+        protected static final boolean doFloat(final NativeObject lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
 
-        @Specialization(guards = "numericPrimsMixComparison($node)")
-        protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
+        @Specialization(guards = {"isFloatObject(getContext(), lhsObject)", "numericPrimsMixComparison($node)"})
+        protected static final boolean doLong(final NativeObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
-            final double lhs = lhsObject.getValue();
+            final double lhs = BoxedFloat.getValue(lhsObject);
             if (isExactProfile.profile(node, lhs == rhs)) {
                 return BooleanObject.wrap((long) lhs <= rhs);
             } else {
@@ -1049,21 +1049,21 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 46)
     protected abstract static class PrimFloatGreaterOrEqualNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doDouble(final FloatObject lhs, final double rhs) {
-            return BooleanObject.wrap(lhs.getValue() >= rhs);
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final boolean doDouble(final NativeObject lhs, final double rhs) {
+            return BooleanObject.wrap(BoxedFloat.getValue(lhs) >= rhs);
         }
 
-        @Specialization
-        protected static final boolean doFloat(final FloatObject lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), lhs)", "isFloatObject(getContext(), rhs)"})
+        protected static final boolean doFloat(final NativeObject lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
 
-        @Specialization(guards = "numericPrimsMixComparison($node)")
-        protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
+        @Specialization(guards = {"isFloatObject(getContext(), lhsObject)", "numericPrimsMixComparison($node)"})
+        protected static final boolean doLong(final NativeObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
-            final double lhs = lhsObject.getValue();
+            final double lhs = BoxedFloat.getValue(lhsObject);
             if (isExactProfile.profile(node, lhs == rhs)) {
                 return BooleanObject.wrap((long) lhs >= rhs);
             } else {
@@ -1075,21 +1075,21 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 47)
     protected abstract static class PrimFloatEqualNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doDouble(final FloatObject lhs, final double rhs) {
-            return BooleanObject.wrap(lhs.getValue() == rhs);
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final boolean doDouble(final NativeObject lhs, final double rhs) {
+            return BooleanObject.wrap(BoxedFloat.getValue(lhs) == rhs);
         }
 
-        @Specialization
-        protected static final boolean doFloat(final FloatObject lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), lhs)", "isFloatObject(getContext(), rhs)"})
+        protected static final boolean doFloat(final NativeObject lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
 
-        @Specialization(guards = "numericPrimsMixComparison($node)")
-        protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
+        @Specialization(guards = {"isFloatObject(getContext(), lhsObject)", "numericPrimsMixComparison($node)"})
+        protected static final boolean doLong(final NativeObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
-            final double lhs = lhsObject.getValue();
+            final double lhs = BoxedFloat.getValue(lhsObject);
             if (isExactProfile.profile(node, lhs == rhs)) {
                 return BooleanObject.wrap((long) lhs == rhs);
             } else {
@@ -1101,21 +1101,21 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 48)
     protected abstract static class PrimFloatNotEqualNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final boolean doDouble(final FloatObject lhs, final double rhs) {
-            return BooleanObject.wrap(lhs.getValue() != rhs);
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final boolean doDouble(final NativeObject lhs, final double rhs) {
+            return BooleanObject.wrap(BoxedFloat.getValue(lhs) != rhs);
         }
 
-        @Specialization
-        protected static final boolean doFloat(final FloatObject lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = {"isFloatObject(getContext(), lhs)", "isFloatObject(getContext(), rhs)"})
+        protected static final boolean doFloat(final NativeObject lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
 
-        @Specialization(guards = "numericPrimsMixComparison($node)")
-        protected static final boolean doLong(final FloatObject lhsObject, final long rhs,
+        @Specialization(guards = {"isFloatObject(getContext(), lhsObject)", "numericPrimsMixComparison($node)"})
+        protected static final boolean doLong(final NativeObject lhsObject, final long rhs,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
-            final double lhs = lhsObject.getValue();
+            final double lhs = BoxedFloat.getValue(lhsObject);
             if (isExactProfile.profile(node, lhs == rhs)) {
                 return BooleanObject.wrap((long) lhs != rhs);
             } else {
@@ -1127,20 +1127,20 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 49)
     protected abstract static class PrimFloatMultiplyNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final Object doMultiply(final FloatObject lhs, final Object rhs,
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final Object doMultiply(final NativeObject lhs, final Object rhs,
                         @Bind final Node node,
                         @Cached final PrimFloatArgumentToDoubleNode toDoubleNode,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return normalizeNode.execute(node, lhs.getValue() * toDoubleNode.execute(node, rhs));
+            return normalizeNode.execute(node, BoxedFloat.getValue(lhs) * toDoubleNode.execute(node, rhs));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 50)
     protected abstract static class PrimFloatDivideNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization
-        protected static final Object doDivide(final FloatObject lhs, final Object rhs,
+        @Specialization(guards = "isFloatObject(getContext(), lhs)")
+        protected static final Object doDivide(final NativeObject lhs, final Object rhs,
                         @Bind final Node node,
                         @Cached final PrimFloatArgumentToDoubleNode toDoubleNode,
                         @Cached final InlinedConditionProfile isZeroProfile,
@@ -1149,7 +1149,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             if (isZeroProfile.profile(node, rhsValue == 0.0)) {
                 throw PrimitiveFailed.BAD_ARGUMENT;
             } else {
-                return normalizeNode.execute(node, lhs.getValue() / rhsValue);
+                return normalizeNode.execute(node, BoxedFloat.getValue(lhs) / rhsValue);
             }
         }
     }
@@ -1157,31 +1157,32 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 51)
     protected abstract static class PrimTruncatedNode extends AbstractArithmeticPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final long doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final long doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile inLongRangeProfile) {
-            return PrimSmallFloatTruncatedNode.doDouble(receiver.getValue(), node, inLongRangeProfile);
+            return PrimSmallFloatTruncatedNode.doDouble(BoxedFloat.getValue(receiver), node, inLongRangeProfile);
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 52)
     protected abstract static class PrimFloatFractionPartNode extends AbstractArithmeticPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final Object doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final Object doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isFiniteProfile,
                         @Cached final InlinedConditionProfile isNanProfile,
                         @Cached final InlinedConditionProfile inSafeIntegerRangeProfile,
                         @Cached final InlinedConditionProfile isNegativeInfinityProfile) {
-            if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return FloatObject.boxIfNecessary(PrimSmallFloatFractionPartNode.doDouble(receiver.getValue(), node, inSafeIntegerRangeProfile));
-            } else if (isNanProfile.profile(node, receiver.isNaN())) {
-                return new FloatObject(receiver);
+            final double value = BoxedFloat.getValue(receiver);
+            if (isFiniteProfile.profile(node, Double.isFinite(value))) {
+                return BoxedFloat.boxIfNecessary(getContext(node), PrimSmallFloatFractionPartNode.doDouble(value, node, inSafeIntegerRangeProfile));
+            } else if (isNanProfile.profile(node, Double.isNaN(value))) {
+                return BoxedFloat.copy(receiver);
             } else {
-                assert receiver.isInfinite();
-                return isNegativeInfinityProfile.profile(node, receiver.getValue() == Double.NEGATIVE_INFINITY) ? -0.0D : 0.0D;
+                assert Double.isInfinite(value);
+                return isNegativeInfinityProfile.profile(node, value == Double.NEGATIVE_INFINITY) ? -0.0D : 0.0D;
             }
         }
     }
@@ -1189,15 +1190,16 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 53)
     protected abstract static class PrimFloatExponentNode extends AbstractFloatArithmeticPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final long doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final long doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final InlinedBranchProfile subnormalFloatProfile) {
-            if (isZeroProfile.profile(node, receiver.isZero())) {
+            final double value = BoxedFloat.getValue(receiver);
+            if (isZeroProfile.profile(node, value == 0)) {
                 return 0L;
             } else {
-                return exponentNonZero(receiver.getValue(), subnormalFloatProfile, node);
+                return exponentNonZero(value, subnormalFloatProfile, node);
             }
         }
     }
@@ -1205,26 +1207,28 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 54)
     protected abstract static class PrimFloatTimesTwoPowerNode extends AbstractFloatArithmeticPrimitiveNode implements Primitive1WithFallback {
-        @Specialization(rewriteOn = RespecializeException.class)
-        protected static final Object doDoubleFinite(final FloatObject mantissa, final long exponent,
+        @Specialization(guards = "isFloatObject(getContext(), mantissa)", rewriteOn = RespecializeException.class)
+        protected static final Object doDoubleFinite(final NativeObject mantissa, final long exponent,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) throws RespecializeException {
-            if (isZeroProfile.profile(node, mantissa.isZero() || exponent == 0)) {
+            final double value = BoxedFloat.getValue(mantissa);
+            if (isZeroProfile.profile(node, value == 0 || exponent == 0)) {
                 return mantissa; /* Can be either 0.0 or -0.0. */
             } else {
-                return ensureFinite(timesToPower(mantissa.getValue(), exponent));
+                return ensureFinite(timesToPower(value, exponent));
             }
         }
 
-        @Specialization(replaces = "doDoubleFinite")
-        protected static final Object doDouble(final FloatObject mantissa, final long exponent,
+        @Specialization(guards = "isFloatObject(getContext(), mantissa)", replaces = "doDoubleFinite")
+        protected static final Object doDouble(final NativeObject mantissa, final long exponent,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            if (isZeroProfile.profile(node, mantissa.isZero() || exponent == 0)) {
+            final double value = BoxedFloat.getValue(mantissa);
+            if (isZeroProfile.profile(node, value == 0 || exponent == 0)) {
                 return mantissa; /* Can be either 0.0 or -0.0. */
             } else {
-                return normalizeNode.execute(node, timesToPower(mantissa.getValue(), exponent));
+                return normalizeNode.execute(node, timesToPower(value, exponent));
             }
         }
     }
@@ -1232,15 +1236,16 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 55)
     protected abstract static class PrimSquareRootNode extends AbstractArithmeticPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final Object doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final Object doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isPositiveFiniteProfile,
                         @Cached final InlinedConditionProfile isPositiveInfinityProfile) {
-            if (isPositiveFiniteProfile.profile(node, receiver.isPositive() && receiver.isFinite())) {
-                return Math.sqrt(receiver.getValue());
-            } else if (isPositiveInfinityProfile.profile(node, receiver.isPositiveInfinity())) {
-                return new FloatObject(receiver);
+            final double value = BoxedFloat.getValue(receiver);
+            if (isPositiveFiniteProfile.profile(node, value >= 0 && Double.isFinite(value))) {
+                return Math.sqrt(value);
+            } else if (isPositiveInfinityProfile.profile(node, value == Double.POSITIVE_INFINITY)) {
+                return BoxedFloat.copy(receiver);
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
@@ -1250,14 +1255,15 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 56)
     protected abstract static class PrimSinNode extends AbstractArithmeticPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final Object doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final Object doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isFiniteProfile) {
-            if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return FloatObject.boxIfNecessary(MathUtils.sin(receiver.getValue()));
+            final double value = BoxedFloat.getValue(receiver);
+            if (isFiniteProfile.profile(node, Double.isFinite(value))) {
+                return BoxedFloat.boxIfNecessary(getContext(node), MathUtils.sin(value));
             } else {
-                return FloatObject.valueOf(Double.NaN);
+                return BoxedFloat.valueOf(getContext(node), Double.NaN);
             }
         }
     }
@@ -1265,14 +1271,15 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 57)
     protected abstract static class PrimArcTanNode extends AbstractArithmeticPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final Object doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final Object doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isNaNProfile) {
-            if (isNaNProfile.profile(node, receiver.isNaN())) {
-                return new FloatObject(receiver);
+            final double value = BoxedFloat.getValue(receiver);
+            if (isNaNProfile.profile(node, Double.isNaN(value))) {
+                return BoxedFloat.copy(receiver);
             } else {
-                return FloatObject.boxIfNecessary(MathUtils.atan(receiver.getValue()));
+                return BoxedFloat.boxIfNecessary(getContext(node), MathUtils.atan(value));
             }
         }
     }
@@ -1281,21 +1288,22 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 58)
     protected abstract static class PrimLogNNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final Object doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final Object doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final InlinedConditionProfile isFiniteProfile,
                         @Cached final InlinedConditionProfile isPositiveInfinityProfile,
                         @Cached final InlinedConditionProfile isNegativeInfinityOrNaNProfile) {
-            if (isZeroProfile.profile(node, receiver.isZero())) {
-                return FloatObject.valueOf(Double.NEGATIVE_INFINITY);
-            } else if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return MathUtils.log(receiver.getValue());
-            } else if (isPositiveInfinityProfile.profile(node, receiver.isPositiveInfinity())) {
-                return new FloatObject(receiver);
-            } else if (isNegativeInfinityOrNaNProfile.profile(node, receiver.isNegativeInfinity() || receiver.isNaN())) {
-                return FloatObject.valueOf(Double.NaN);
+            final double value = BoxedFloat.getValue(receiver);
+            if (isZeroProfile.profile(node, value == 0)) {
+                return BoxedFloat.valueOf(getContext(node), Double.NEGATIVE_INFINITY);
+            } else if (isFiniteProfile.profile(node, Double.isFinite(value))) {
+                return MathUtils.log(value);
+            } else if (isPositiveInfinityProfile.profile(node, value == Double.POSITIVE_INFINITY)) {
+                return BoxedFloat.copy(receiver);
+            } else if (isNegativeInfinityOrNaNProfile.profile(node, value == Double.NEGATIVE_INFINITY || Double.isNaN(value))) {
+                return BoxedFloat.valueOf(getContext(node), Double.NaN);
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
@@ -1305,19 +1313,20 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 59)
     protected abstract static class PrimExpNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final Object doFloat(final FloatObject receiver,
+        @Specialization(guards = "isFloatObject(getContext(), receiver)")
+        protected static final Object doFloat(final NativeObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isFiniteProfile,
                         @Cached final InlinedConditionProfile isNegativeInfinityProfile,
                         @Cached final InlinedConditionProfile isPositiveInfinityOrNaNProfile,
                         @Cached final FloatObjectNormalizeNode normalizeNode) {
-            if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return normalizeNode.execute(node, MathUtils.exp(receiver.getValue()));
-            } else if (isNegativeInfinityProfile.profile(node, receiver.isNegativeInfinity())) {
+            final double value = BoxedFloat.getValue(receiver);
+            if (isFiniteProfile.profile(node, Double.isFinite(value))) {
+                return normalizeNode.execute(node, MathUtils.exp(value));
+            } else if (isNegativeInfinityProfile.profile(node, value == Double.NEGATIVE_INFINITY)) {
                 return 0.0D;
-            } else if (isPositiveInfinityOrNaNProfile.profile(node, receiver.isPositiveInfinity() || receiver.isNaN())) {
-                return new FloatObject(receiver);
+            } else if (isPositiveInfinityOrNaNProfile.profile(node, value == Double.POSITIVE_INFINITY || Double.isNaN(value))) {
+                return BoxedFloat.copy(receiver);
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
@@ -1362,11 +1371,11 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return lhs + rhs;
         }
 
-        @Specialization
-        protected static final Object doFloat(final double lhs, final FloatObject rhs,
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final Object doFloat(final double lhs, final NativeObject rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return doDouble(lhs, rhs.getValue(), node, normalizeNode);
+            return doDouble(lhs, BoxedFloat.getValue(rhs), node, normalizeNode);
         }
     }
 
@@ -1390,11 +1399,11 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return lhs - rhs;
         }
 
-        @Specialization
-        protected static final Object doFloat(final double lhs, final FloatObject rhs,
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final Object doFloat(final double lhs, final NativeObject rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return doDouble(lhs, rhs.getValue(), node, normalizeNode);
+            return doDouble(lhs, BoxedFloat.getValue(rhs), node, normalizeNode);
         }
 
         @Specialization(guards = "isFraction(rhs, node)")
@@ -1425,9 +1434,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
-        protected static final boolean doFloat(final double lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final boolean doFloat(final double lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
     }
 
@@ -1450,9 +1459,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
-        protected static final boolean doFloat(final double lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final boolean doFloat(final double lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
     }
 
@@ -1475,9 +1484,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
-        protected static final boolean doFloat(final double lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final boolean doFloat(final double lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
     }
 
@@ -1500,9 +1509,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
-        protected static final boolean doFloat(final double lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final boolean doFloat(final double lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
     }
 
@@ -1525,9 +1534,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
-        protected static final boolean doFloat(final double lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final boolean doFloat(final double lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
     }
 
@@ -1550,9 +1559,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
-        protected static final boolean doFloat(final double lhs, final FloatObject rhs) {
-            return doDouble(lhs, rhs.getValue());
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final boolean doFloat(final double lhs, final NativeObject rhs) {
+            return doDouble(lhs, BoxedFloat.getValue(rhs));
         }
     }
 
@@ -1583,11 +1592,11 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs, node, normalizeNode);
         }
 
-        @Specialization
-        protected static final Object doFloat(final double lhs, final FloatObject rhs,
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final Object doFloat(final double lhs, final NativeObject rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return doDouble(lhs, rhs.getValue(), node, normalizeNode);
+            return doDouble(lhs, BoxedFloat.getValue(rhs), node, normalizeNode);
         }
     }
 
@@ -1632,12 +1641,12 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return doDouble(lhs, rhs, node, isZeroProfile, normalizeNode);
         }
 
-        @Specialization
-        protected static final Object doFloat(final double lhs, final FloatObject rhs,
+        @Specialization(guards = "isFloatObject(getContext(), rhs)")
+        protected static final Object doFloat(final double lhs, final NativeObject rhs,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile,
                         @Exclusive @Cached final FloatObjectNormalizeNode normalizeNode) {
-            return doDouble(lhs, rhs.getValue(), node, isZeroProfile, normalizeNode);
+            return doDouble(lhs, BoxedFloat.getValue(rhs), node, isZeroProfile, normalizeNode);
         }
     }
 
@@ -1751,13 +1760,15 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = "isZero(receiver)")
-        protected static final FloatObject doFloatZero(@SuppressWarnings("unused") final double receiver) {
-            return FloatObject.valueOf(Double.NEGATIVE_INFINITY);
+        protected static final NativeObject doFloatZero(@SuppressWarnings("unused") final double receiver,
+                        @Bind final SqueakImageContext image) {
+            return BoxedFloat.valueOf(image, Double.NEGATIVE_INFINITY);
         }
 
         @Specialization(guards = "isLessThanZero(receiver)")
-        protected static final FloatObject doDoubleNegative(@SuppressWarnings("unused") final double receiver) {
-            return FloatObject.valueOf(Double.NaN);
+        protected static final NativeObject doDoubleNegative(@SuppressWarnings("unused") final double receiver,
+                        @Bind final SqueakImageContext image) {
+            return BoxedFloat.valueOf(image, Double.NaN);
         }
     }
 
@@ -1792,11 +1803,11 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
 
     @ImportStatic(Double.class)
     public abstract static class AbstractArithmeticPrimitiveNode extends AbstractPrimitiveNode {
-        private static final long MAX_SAFE_INTEGER_LONG = 1L << FloatObject.PRECISION;
+        private static final long MAX_SAFE_INTEGER_LONG = 1L << BoxedFloat.PRECISION;
         private static final long MIN_SAFE_INTEGER_LONG = -MAX_SAFE_INTEGER_LONG;
 
         public static final double ensureFinite(final double value) throws RespecializeException {
-            if (FloatObject.isUnboxable(value)) {
+            if (BoxedFloat.isUnboxable(value)) {
                 return value;
             } else {
                 throw RespecializeException.transferToInterpreterInvalidateAndThrow();
@@ -1837,9 +1848,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return value;
         }
 
-        @Specialization
-        protected static final double doFloat(final FloatObject value) {
-            return value.getValue();
+        @Specialization(guards = "isFloatObject(getContext($node), value)")
+        protected static final double doFloat(final NativeObject value) {
+            return BoxedFloat.getValue(value);
         }
 
         @Fallback
@@ -1863,9 +1874,9 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return value;
         }
 
-        @Specialization
-        protected static final double doFloat(final FloatObject value) {
-            return value.getValue();
+        @Specialization(guards = "isFloatObject(getContext($node), value)")
+        protected static final double doFloat(final NativeObject value) {
+            return BoxedFloat.getValue(value);
         }
 
         @Fallback

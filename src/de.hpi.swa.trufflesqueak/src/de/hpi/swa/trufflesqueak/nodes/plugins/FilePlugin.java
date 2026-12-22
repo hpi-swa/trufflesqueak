@@ -43,7 +43,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.BufferedFileChannel;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
-import de.hpi.swa.trufflesqueak.model.FloatObject;
+import de.hpi.swa.trufflesqueak.model.BoxedFloat;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -796,7 +796,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @ImportStatic({FloatObject.class})
+    @ImportStatic({BoxedFloat.class})
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFileWrite")
     protected abstract static class PrimFileWriteNode extends AbstractFilePluginPrimitiveNode implements Primitive4WithFallback {
@@ -872,12 +872,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             return fileWriteFromAt(fd, count, toWords(content), startIndex, Integer.BYTES);
         }
 
-        @Specialization(guards = {"!isStdioFileDescriptor(fd)", "inBounds(startIndex, count, WORD_LENGTH)"})
-        protected static final long doWriteFloatObject(@SuppressWarnings("unused") final Object receiver, final PointersObject fd, final FloatObject content, final long startIndex, final long count) {
-            return fileWriteFromAt(fd, count, toWords(content.getValue()), startIndex, Integer.BYTES);
-        }
-
-        /* A Float consists of two 32-bit words, which are written in memory order. */
+        /* A Float consists of two 32-bit words, which are written in memory order (like boxed floats). */
         private static byte[] toWords(final double value) {
             final byte[] bytes = new byte[Long.BYTES];
             VarHandleUtils.putLong(bytes, 0, Double.doubleToRawLongBits(value));
