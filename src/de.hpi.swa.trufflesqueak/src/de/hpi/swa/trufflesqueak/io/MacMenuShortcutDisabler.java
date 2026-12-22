@@ -19,113 +19,145 @@ import java.lang.invoke.MethodHandle;
 
 @SuppressWarnings("restricted")
 class MacMenuShortcutDisabler {
+    private static final long NS_EVENT_MODIFIER_FLAG_COMMAND = 1L << 20;
+    private static final long NS_EVENT_MODIFIER_FLAG_DEVICE_INDEPENDENT_MASK = 0xffff0000L;
+    private static final int MAX_MENU_DEPTH = 8;
 
-    // The inner class delays native initialization until explicitly called.
-    // This prevents libobjc lookup crashes on Windows and Linux.
+    // Must remain null at GraalVM Native Image build time; initialized lazily on the macOS main thread.
+    private static ObjC objcInstance;
+
     private static final class ObjC {
-        static final Linker LINKER = Linker.nativeLinker();
-        static final SymbolLookup LIB = SymbolLookup.libraryLookup("libobjc.A.dylib", Arena.global());
+        final MethodHandle objcGetClass;
+        final MethodHandle selRegisterName;
 
-        static final MethodHandle OBJC_GET_CLASS;
-        static final MethodHandle SEL_REGISTER_NAME;
+        final MethodHandle msgSendPtr;
+        final MethodHandle msgSendPtrPtr;
+        final MethodHandle msgSendPtrLong;
+        final MethodHandle msgSendLong;
+        final MethodHandle msgSendVoidPtr;
 
-        static final MethodHandle MSG_SEND_PTR;
-        static final MethodHandle MSG_SEND_PTR_PTR;
-        static final MethodHandle MSG_SEND_PTR_LONG;
-        static final MethodHandle MSG_SEND_LONG;
-        static final MethodHandle MSG_SEND_VOID_PTR;
+        ObjC() {
+            final Linker linker = Linker.nativeLinker();
+            final SymbolLookup lib = SymbolLookup.libraryLookup("libobjc.A.dylib", Arena.global());
 
-        static {
-            final MemorySegment getClassAddr = LIB.find("objc_getClass").orElseThrow();
-            OBJC_GET_CLASS = LINKER.downcallHandle(getClassAddr, FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+            final MemorySegment getClassAddr = lib.find("objc_getClass").orElseThrow();
+            objcGetClass = linker.downcallHandle(getClassAddr, FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
 
-            final MemorySegment selRegNameAddr = LIB.find("sel_registerName").orElseThrow();
-            SEL_REGISTER_NAME = LINKER.downcallHandle(selRegNameAddr, FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
+            final MemorySegment selRegNameAddr = lib.find("sel_registerName").orElseThrow();
+            selRegisterName = linker.downcallHandle(selRegNameAddr, FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS));
 
-            final MemorySegment msgSendAddr = LIB.find("objc_msgSend").orElseThrow();
+            final MemorySegment msgSendAddr = lib.find("objc_msgSend").orElseThrow();
 
-            MSG_SEND_PTR = LINKER.downcallHandle(msgSendAddr,
+            msgSendPtr = linker.downcallHandle(msgSendAddr,
                             FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
 
-            MSG_SEND_PTR_PTR = LINKER.downcallHandle(msgSendAddr,
+            msgSendPtrPtr = linker.downcallHandle(msgSendAddr,
                             FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
 
-            MSG_SEND_PTR_LONG = LINKER.downcallHandle(msgSendAddr,
+            msgSendPtrLong = linker.downcallHandle(msgSendAddr,
                             FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_LONG));
 
-            MSG_SEND_LONG = LINKER.downcallHandle(msgSendAddr,
+            msgSendLong = linker.downcallHandle(msgSendAddr,
                             FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
 
-            MSG_SEND_VOID_PTR = LINKER.downcallHandle(msgSendAddr,
+            msgSendVoidPtr = linker.downcallHandle(msgSendAddr,
                             FunctionDescriptor.ofVoid(ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
         }
     }
 
+    /**
+     * Must be called on the macOS AppKit main thread (e.g., via {@code SDL3Utils.runOnMainThread}).
+     */
     public static void disableSystemShortcuts() {
         try (Arena arena = Arena.ofConfined()) {
-            final MemorySegment nsAppClass = (MemorySegment) ObjC.OBJC_GET_CLASS.invokeExact(arena.allocateFrom("NSApplication"));
-            final MemorySegment sharedAppSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("sharedApplication"));
-            final MemorySegment app = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(nsAppClass, sharedAppSel);
+            ObjC objc = objcInstance;
+            if (objc == null) {
+                objc = new ObjC();
+                objcInstance = objc;
+            }
 
-            final MemorySegment mainMenuSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("mainMenu"));
-            final MemorySegment mainMenu = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(app, mainMenuSel);
+            final MemorySegment nsAppClass = (MemorySegment) objc.objcGetClass.invokeExact(arena.allocateFrom("NSApplication"));
+            final MemorySegment sharedAppSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("sharedApplication"));
+            final MemorySegment app = (MemorySegment) objc.msgSendPtr.invokeExact(nsAppClass, sharedAppSel);
 
-            if (mainMenu.address() == 0) {
+            final MemorySegment mainMenuSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("mainMenu"));
+            final MemorySegment mainMenu = (MemorySegment) objc.msgSendPtr.invokeExact(app, mainMenuSel);
+            if (isNull(mainMenu)) {
                 return;
             }
 
-            final MemorySegment itemArraySel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("itemArray"));
-            final MemorySegment countSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("count"));
-            final MemorySegment objectAtIndexSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("objectAtIndex:"));
-            final MemorySegment submenuSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("submenu"));
-            final MemorySegment keyEquivalentSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("keyEquivalent"));
-            final MemorySegment utf8StringSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("UTF8String"));
-            final MemorySegment setKeyEquivSel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("setKeyEquivalent:"));
-
-            final MemorySegment nsStringClass = (MemorySegment) ObjC.OBJC_GET_CLASS.invokeExact(arena.allocateFrom("NSString"));
-            final MemorySegment utf8Sel = (MemorySegment) ObjC.SEL_REGISTER_NAME.invokeExact(arena.allocateFrom("stringWithUTF8String:"));
-            final MemorySegment emptyString = (MemorySegment) ObjC.MSG_SEND_PTR_PTR.invokeExact(nsStringClass, utf8Sel, arena.allocateFrom(""));
-
-            final MemorySegment topLevelItems = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(mainMenu, itemArraySel);
-            if (topLevelItems.address() == 0) {
+            final MemorySegment nsStringClass = (MemorySegment) objc.objcGetClass.invokeExact(arena.allocateFrom("NSString"));
+            final MemorySegment utf8Sel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("stringWithUTF8String:"));
+            final MemorySegment emptyString = (MemorySegment) objc.msgSendPtrPtr.invokeExact(nsStringClass, utf8Sel, arena.allocateFrom(""));
+            if (isNull(emptyString)) {
                 return;
             }
 
-            final long topCount = (long) ObjC.MSG_SEND_LONG.invokeExact(topLevelItems, countSel);
+            final MemorySegment itemArraySel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("itemArray"));
+            final MemorySegment countSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("count"));
+            final MemorySegment objectAtIndexSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("objectAtIndex:"));
+            final MemorySegment submenuSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("submenu"));
+            final MemorySegment keyEquivalentSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("keyEquivalent"));
+            final MemorySegment keyEquivModMaskSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("keyEquivalentModifierMask"));
+            final MemorySegment utf8StringSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("UTF8String"));
+            final MemorySegment setKeyEquivSel = (MemorySegment) objc.selRegisterName.invokeExact(arena.allocateFrom("setKeyEquivalent:"));
 
-            // Iterate through top-level menus
-            for (long i = 0; i < topCount; i++) {
-                final MemorySegment topMenuItem = (MemorySegment) ObjC.MSG_SEND_PTR_LONG.invokeExact(topLevelItems, objectAtIndexSel, i);
-                final MemorySegment submenu = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(topMenuItem, submenuSel);
+            stripMenuShortcuts(objc, mainMenu, itemArraySel, countSel, objectAtIndexSel, submenuSel,
+                            keyEquivalentSel, keyEquivModMaskSel, utf8StringSel, setKeyEquivSel, emptyString, 0);
+        } catch (final VirtualMachineError e) {
+            throw e;
+        } catch (final Throwable t) {
+            warning("MacMenuShortcutDisabler: Failed to strip shortcuts: " + t);
+        }
+    }
 
-                if (!isNull(submenu)) {
-                    final MemorySegment subItems = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(submenu, itemArraySel);
-                    if (!isNull(subItems)) {
-                        final long subCount = (long) ObjC.MSG_SEND_LONG.invokeExact(subItems, countSel);
+    private static void stripMenuShortcuts(final ObjC objc, final MemorySegment menu,
+                    final MemorySegment itemArraySel, final MemorySegment countSel,
+                    final MemorySegment objectAtIndexSel, final MemorySegment submenuSel,
+                    final MemorySegment keyEquivalentSel, final MemorySegment keyEquivModMaskSel,
+                    final MemorySegment utf8StringSel, final MemorySegment setKeyEquivSel,
+                    final MemorySegment emptyString, final int depth) throws Throwable {
+        if (isNull(menu) || depth > MAX_MENU_DEPTH) {
+            return;
+        }
 
-                        // Iterate through immediate sub-items
-                        for (long j = 0; j < subCount; j++) {
-                            final MemorySegment subMenuItem = (MemorySegment) ObjC.MSG_SEND_PTR_LONG.invokeExact(subItems, objectAtIndexSel, j);
+        final MemorySegment items = (MemorySegment) objc.msgSendPtr.invokeExact(menu, itemArraySel);
+        if (isNull(items)) {
+            return;
+        }
 
-                            final MemorySegment keyEquivObj = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(subMenuItem, keyEquivalentSel);
-                            if (!isNull(keyEquivObj)) {
-                                final MemorySegment cStrPtr = (MemorySegment) ObjC.MSG_SEND_PTR.invokeExact(keyEquivObj, utf8StringSel);
-                                if (!isNull(cStrPtr)) {
-                                    final String keyEquiv = cStrPtr.reinterpret(Long.MAX_VALUE).getString(0);
-                                    if ("q".equalsIgnoreCase(keyEquiv)) {
-                                        continue;
-                                    }
-                                }
-                            }
+        final long count = (long) objc.msgSendLong.invokeExact(items, countSel);
+        for (long i = 0; i < count; i++) {
+            final MemorySegment item = (MemorySegment) objc.msgSendPtrLong.invokeExact(items, objectAtIndexSel, i);
+            if (isNull(item)) {
+                continue;
+            }
 
-                            // Clear the string shortcut
-                            ObjC.MSG_SEND_VOID_PTR.invokeExact(subMenuItem, setKeyEquivSel, emptyString);
-                        }
+            final MemorySegment keyEquivObj = (MemorySegment) objc.msgSendPtr.invokeExact(item, keyEquivalentSel);
+            if (!isNull(keyEquivObj)) {
+                final MemorySegment cStrPtr = (MemorySegment) objc.msgSendPtr.invokeExact(keyEquivObj, utf8StringSel);
+                if (!isNull(cStrPtr)) {
+                    final String keyEquiv = cStrPtr.reinterpret(Long.MAX_VALUE).getString(0);
+                    if (!keyEquiv.isEmpty() && !isCommandQ(objc, item, keyEquiv, keyEquivModMaskSel)) {
+                        objc.msgSendVoidPtr.invokeExact(item, setKeyEquivSel, emptyString);
                     }
                 }
             }
-        } catch (final Throwable t) {
-            warning("MacMenuShortcutDisabler: Failed to strip shortcuts: " + t.getMessage());
+
+            final MemorySegment submenu = (MemorySegment) objc.msgSendPtr.invokeExact(item, submenuSel);
+            if (!isNull(submenu)) {
+                stripMenuShortcuts(objc, submenu, itemArraySel, countSel, objectAtIndexSel, submenuSel,
+                                keyEquivalentSel, keyEquivModMaskSel, utf8StringSel, setKeyEquivSel, emptyString, depth + 1);
+            }
         }
+    }
+
+    private static boolean isCommandQ(final ObjC objc, final MemorySegment item,
+                    final String keyEquiv, final MemorySegment keyEquivModMaskSel) throws Throwable {
+        if (!"q".equals(keyEquiv)) {
+            return false;
+        }
+        final long modifiers = (long) objc.msgSendLong.invokeExact(item, keyEquivModMaskSel);
+        return (modifiers & NS_EVENT_MODIFIER_FLAG_DEVICE_INDEPENDENT_MASK) == NS_EVENT_MODIFIER_FLAG_COMMAND;
     }
 }
