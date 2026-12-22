@@ -17,7 +17,7 @@ public final class SqueakLanguageConfig {
     public static final String ST_MIME_TYPE = "text/x-smalltalk";
     public static final String VERSION = "25.6.5.1"; // sync with Truffle import
     public static final String WEBSITE = "https://github.com/hpi-swa/trufflesqueak";
-    private static final String IMAGE_VERSION = "25.0.1"; // on release: `VERSION;`
+    private static final String IMAGE_VERSION = VERSION; // on release: `VERSION;`
 
     public static final int DEFAULT_CONTEXT_STACK_DEPTH = 2 << 12;
 

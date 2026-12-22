@@ -13,7 +13,7 @@ suite = {
     "mxversion": "7.88.4",
     "versionConflictResolution": "latest",
     "version": "25.6.5.1",
-    "release": False,
+    "release": True,
     "groupId": "de.hpi.swa.trufflesqueak",
     "url": "https://github.com/hpi-swa/trufflesqueak",
     "developer": {
