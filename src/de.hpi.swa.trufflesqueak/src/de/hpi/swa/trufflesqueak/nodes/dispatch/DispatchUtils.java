@@ -7,9 +7,11 @@
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.logging.Level;
 
 import com.oracle.truffle.api.Assumption;
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInterface;
@@ -19,11 +21,44 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
+import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 public final class DispatchUtils {
+    /**
+     * Looks up the method for {@code selector} in {@code startClass} and its superclasses. Unlike
+     * {@link ClassObject#lookupInMethodDictSlow(NativeObject)}, this takes the selector as a Java
+     * string and is thus suitable for interop and other slow paths without a selector object.
+     *
+     * @return the result of the lookup, or {@code null} if no method was found
+     */
+    public static Object lookupMethodByStringSlow(final ClassObject startClass, final String selector) {
+        CompilerAsserts.neverPartOfCompilation();
+        final byte[] selectorBytes = MiscUtils.toBytes(selector);
+        ClassObject lookupClass = startClass;
+        while (lookupClass != null) {
+            final VariablePointersObject methodDict = lookupClass.getMethodDict();
+            final Object[] methodDictVariablePart = methodDict.getVariablePart();
+            for (int i = 0; i < methodDictVariablePart.length; i++) {
+                if (methodDictVariablePart[i] instanceof final NativeObject methodSelector && methodSelector.isByteType() && Arrays.equals(selectorBytes, methodSelector.getByteStorage())) {
+                    /*
+                     * An AbstractPointersObjectReadNode is sufficient for accessing `values`
+                     * instance variable here.
+                     */
+                    return ArrayObjectReadNode.executeUncached(AbstractPointersObjectReadNode.getUncached().executeArray(methodDict, METHOD_DICT.VALUES), i);
+                }
+            }
+            lookupClass = lookupClass.getSuperclassOrNull();
+        }
+        return null; // Signals a doesNotUnderstand.
+    }
+
     /**
      * Returns the assumption for the result of looking up {@code selector} in {@code startClass}
      * and calling {@code target} for it (see {@link SqueakImageContext#getLookupAssumption}).

@@ -24,6 +24,7 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.DispatchDirect0Node;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchUtils;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.shared.SqueakLanguageConfig;
 
@@ -75,7 +76,7 @@ public final class SqueakLanguageView implements TruffleObject {
         }
 
         protected static final DispatchDirect0Node create(final LookupClassGuard guard) {
-            final Object lookupResult = LookupMethodByStringNode.executeUncached(guard.getSqueakClass(null), "asString");
+            final Object lookupResult = DispatchUtils.lookupMethodByStringSlow(guard.getSqueakClass(null), "asString");
             if (lookupResult instanceof CompiledCodeObject method) {
                 return DispatchDirect0Node.create(method, guard);
             } else {

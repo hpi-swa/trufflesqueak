@@ -23,7 +23,7 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
-import de.hpi.swa.trufflesqueak.interop.LookupMethodByStringNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchUtils;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.TryPrimitiveNaryNode;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
@@ -279,7 +279,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
 
     @TruffleBoundary
     public final Object send(final SqueakImageContext image, final String selector, final Object... arguments) {
-        final Object methodObject = LookupMethodByStringNode.executeUncached(getSqueakClass(), selector);
+        final Object methodObject = DispatchUtils.lookupMethodByStringSlow(getSqueakClass(), selector);
         if (methodObject instanceof final CompiledCodeObject method) {
             final var state = image.suspendNormalExecution();
             try {
