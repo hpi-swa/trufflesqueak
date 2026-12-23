@@ -1782,11 +1782,13 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 575)
     protected abstract static class PrimHighBitNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
-        @Specialization
-        protected static final long doLong(final long receiver,
-                        @Bind final Node node,
-                        @Cached final InlinedConditionProfile negativeProfile) {
-            return Long.SIZE - Long.numberOfLeadingZeros(negativeProfile.profile(node, receiver < 0) ? -receiver : receiver);
+        /*
+         * Fails for negative receivers: SmallInteger>>#highBit signals an error for them and
+         * SmallInteger>>#highBitOfMagnitude negates the receiver in its fallback code.
+         */
+        @Specialization(guards = "receiver >= 0")
+        protected static final long doLong(final long receiver) {
+            return Long.SIZE - Long.numberOfLeadingZeros(receiver);
         }
     }
 
