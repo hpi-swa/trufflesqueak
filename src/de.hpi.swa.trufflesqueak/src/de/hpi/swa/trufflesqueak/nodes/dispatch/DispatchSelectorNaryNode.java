@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.dispatch;
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
@@ -32,6 +33,7 @@ import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -263,7 +265,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         static final DispatchDirectNaryNode create(final Assumption[] assumptions, final NativeObject selector, final DispatchTarget target) {
             return switch (target.kind()) {
                 case METHOD -> create(assumptions, target.method());
-                case MESSAGE_FALLBACK -> new DispatchDirectMessageFallbackNaryNode(assumptions, selector, target.method());
+                case MESSAGE_FALLBACK -> new DispatchDirectMessageFallbackNaryNode(assumptions, selector, target.method(), target.lookupClasses());
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethodNaryNode(assumptions, selector, target.method(), target.targetObject());
                 case BAD_ARGUMENTS -> throw SqueakException.create("Number of arguments is checked on execute");
             };
@@ -579,13 +581,15 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
     static final class DispatchDirectMessageFallbackNaryNode extends DispatchDirectNaryNode {
         private final NativeObject selector;
+        @CompilationFinal(dimensions = 1) private final ClassObject[] lookupClasses;
         @Child private DirectCallNode callNode;
         @Child private CreateMessageNode createMessageNode = CreateMessageNodeGen.create();
 
-        DispatchDirectMessageFallbackNaryNode(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject dnuMethod) {
+        DispatchDirectMessageFallbackNaryNode(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject fallbackMethod, final ClassObject[] lookupClasses) {
             super(assumptions);
             this.selector = selector;
-            callNode = DirectCallNode.create(dnuMethod.getCallTarget());
+            this.lookupClasses = lookupClasses;
+            callNode = DirectCallNode.create(fallbackMethod.getCallTarget());
         }
 
         @Override
@@ -595,7 +599,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
-            final PointersObject message = createMessageNode.execute(selector, receiver, arguments);
+            final PointersObject message = createMessageNode.executeExploded(selector, lookupClasses, arguments);
             return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }
@@ -726,7 +730,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @GenerateInline
         @GenerateCached(false)
-        public abstract static class CreateFrameArgumentsForIndirectCallNaryNode extends AbstractNode {
+        public abstract static class CreateFrameArgumentsForIndirectCallNaryNode extends AbstractCreateFrameArgumentsForIndirectCallNode {
             public abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object[] arguments, ClassObject receiverClass, Object lookupResult, NativeObject selector);
 
             @Specialization
@@ -739,9 +743,11 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
             @Specialization(guards = "lookupResult == null")
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments, final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
+                            @Bind final SqueakImageContext image,
+                            @Cached final InlinedConditionProfile isNestedProfile,
                             @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
-                final PointersObject message = getContext(node).newMessage(writeNode, selector, receiverClass, arguments);
-                return FrameAccess.newMessageFallbackWith(senderFrame, receiver, message);
+                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult();
+                return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
 
             @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})

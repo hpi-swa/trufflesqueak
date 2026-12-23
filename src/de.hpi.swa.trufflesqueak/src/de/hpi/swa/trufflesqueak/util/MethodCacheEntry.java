@@ -7,17 +7,17 @@
 package de.hpi.swa.trufflesqueak.util;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
-import com.oracle.truffle.api.CompilerDirectives;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
-import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 public final class MethodCacheEntry {
     private ClassObject classObject;
     private NativeObject selector;
     private Object result;
-    private CompiledCodeObject fallbackMethod;
+    private DispatchFailureResult dispatchFailure;
 
     public ClassObject getClassObject() {
         return classObject;
@@ -31,35 +31,35 @@ public final class MethodCacheEntry {
         return result;
     }
 
-    public CompiledCodeObject getOrCreateFallbackMethod() {
-        if (fallbackMethod == null) {
-            fallbackMethod = createFallbackMethod();
+    public DispatchFailureResult getOrCreateDispatchFailureResult() {
+        if (dispatchFailure == null) {
+            dispatchFailure = createDispatchFailureResult();
         }
-        return fallbackMethod;
+        return dispatchFailure;
     }
 
-    @CompilerDirectives.TruffleBoundary
-    private CompiledCodeObject createFallbackMethod() {
+    @TruffleBoundary
+    private DispatchFailureResult createDispatchFailureResult() {
         return classObject.resolveDispatchFailure(selector);
     }
 
     public void setResult(final Object object) {
         result = object;
-        fallbackMethod = null;
+        dispatchFailure = null;
     }
 
     public void freeAndRelease() {
         classObject = null; /* Release the class, which may have been removed from the image. */
         selector = null; /* Mark it free. */
         result = null; /* Release the method. */
-        fallbackMethod = null;
+        dispatchFailure = null;
     }
 
     public MethodCacheEntry reuseFor(final ClassObject lookupClass, final NativeObject lookupSelector) {
         classObject = lookupClass;
         selector = lookupSelector;
         result = null;
-        fallbackMethod = null;
+        dispatchFailure = null;
         return this;
     }
 

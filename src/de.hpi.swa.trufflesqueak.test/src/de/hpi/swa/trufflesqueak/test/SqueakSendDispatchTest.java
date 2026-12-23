@@ -29,10 +29,10 @@ import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 @SuppressWarnings("static-method")
 public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImage {
     /** Twelve receivers of twelve different classes. */
-    private static final String RECEIVERS = "{3. 'a'. #a. nil. true. false. $a. 1.5. Object new. Array new. OrderedCollection new. 1 -> 2}";
+    static final String RECEIVERS = "{3. 'a'. #a. nil. true. false. $a. 1.5. Object new. Array new. OrderedCollection new. 1 -> 2}";
 
     /** Defines {@code Object>>sender} with a single send of {@code probe} to its argument. */
-    private static void defineSender(final String sender, final String probe) {
+    static void defineSender(final String sender, final String probe) {
         patchMethod("Object", sender + ":", sender + ": x ^ x " + probe);
     }
 
@@ -40,7 +40,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         return (boolean) evaluate("(" + RECEIVERS + " collect: [:x | Object new " + sender + ": x]) = " + expectedResults);
     }
 
-    private static Dispatch0Node findSendNode(final String sender, final String probe) {
+    static Dispatch0Node findSendNode(final String sender, final String probe) {
         final CompiledCodeObject method = (CompiledCodeObject) evaluate("Object >> #" + sender + ":");
         context.enter();
         try {

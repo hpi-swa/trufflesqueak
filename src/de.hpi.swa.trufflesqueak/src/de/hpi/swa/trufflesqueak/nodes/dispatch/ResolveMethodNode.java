@@ -52,9 +52,7 @@ public abstract class ResolveMethodNode extends AbstractNode {
                     final ClassObject receiverClass,
                     final Object lookupResult) {
         final MethodCacheEntry cacheEntry = image.findMethodCacheEntry(receiverClass, selector);
-        final CompiledCodeObject fallbackMethod = cacheEntry.getOrCreateFallbackMethod();
-        assert fallbackMethod.getNumArgs() == 1 : "Fallback method with unexpected number of arguments, got " + fallbackMethod.getNumArgs();
-        return fallbackMethod;
+        return cacheEntry.getOrCreateDispatchFailureResult().fallbackMethod();
     }
 
     @SuppressWarnings("unused")

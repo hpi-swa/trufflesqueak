@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
+import java.util.ArrayList;
+
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.Assumption;
@@ -611,50 +613,98 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     /**
-     * Resolves the fallback method for a failed dispatch (either DNU or CI).
+     * The result of resolving a failed lookup (see {@link #resolveDispatchFailure}).
      *
-     * @param originalSelector The selector that failed (used for assertions and error context).
-     * @return The CompiledCodeObject for the fallback method.
+     * @param fallbackMethod the {@code doesNotUnderstand:} or {@code cannotInterpret:} method to
+     *            call
+     * @param lookupClasses the classes in which the lookup passes started, one per {@code Message}
+     *            to create: the first one is for the original message, each further one for a
+     *            {@code cannotInterpret:} message that wraps the previous message
+     */
+    public record DispatchFailureResult(CompiledCodeObject fallbackMethod, ClassObject[] lookupClasses) {
+        public DispatchFailureResult {
+            assert fallbackMethod.getNumArgs() == 1 : "Fallback method with unexpected number of arguments, got " + fallbackMethod.getNumArgs();
+        }
+    }
+
+    /**
+     * Resolves the fallback method for a failed dispatch (either DNU or CI). See
+     * Interpreter#lookupMethodInClass:.
+     * <p>
+     * A lookup pass that runs into a nil method dictionary continues with a lookup of
+     * {@code cannotInterpret:} in the superclass of the class with the nil method dictionary. That
+     * pass can run into another nil method dictionary, and so on. Each failed pass wraps the
+     * message in a {@code Message} whose lookup class is the class the pass started in. If
+     * {@code cannotInterpret:} is not found, the last pass ends with {@code doesNotUnderstand:}.
+     *
+     * @param originalSelector The selector that failed (used for error context).
+     * @return The fallback method and the lookup classes of the messages to create.
      * @throws SqueakException if the fallback method cannot be found (fatal VM error).
      */
     @TruffleBoundary
-    public CompiledCodeObject resolveDispatchFailure(final NativeObject originalSelector) {
+    public DispatchFailureResult resolveDispatchFailure(final NativeObject originalSelector) {
         CompilerAsserts.neverPartOfCompilation();
-        // Walk superclass chain to determine if #cannotInterpret:.
+
+        // Walk superclass chain to determine if this is a #cannotInterpret: case.
         ClassObject current = this;
         while (current != null) {
-            assert current.assertNotForwarded();
-            if (current.methodDict == null) {
+            if (current.getMethodDict() == null) {
                 break;
             }
             current = current.getSuperclassOrNull();
         }
 
-        // If the walk terminates with null, we have a DNU.
+        // --- DNU Path (No nil method dictionaries) ---
         if (current == null) {
-            assert originalSelector != image.doesNotUnderstand : "Fatal dispatch error: Recursive doesNotUnderstand:";
+            if (originalSelector == image.doesNotUnderstand) {
+                throw SqueakException.create("Fatal dispatch error: Recursive #doesNotUnderstand: in", this);
+            }
 
             final CompiledCodeObject dnuMethod = lookupMethodInMethodDictSlow(image.doesNotUnderstand);
             if (dnuMethod != null) {
-                return dnuMethod;
+                return new DispatchFailureResult(dnuMethod, new ClassObject[]{this});
             } else {
                 throw SqueakException.create("Fatal dispatch error: #doesNotUnderstand: not found in", this);
             }
-        } else {
-            // Search for #cannotInterpret: starting in the superclass of the missing method
-            // dictionary class.
-            final ClassObject startingClass = current.getSuperclassOrNull();
-            if (startingClass == null) {
-                throw SqueakException.create("Fatal dispatch error: hit nil method dictionary in class with no superclass while sending", originalSelector);
-            }
+        }
 
-            final CompiledCodeObject ciMethod = startingClass.lookupMethodInMethodDictSlow(image.cannotInterpretSelector);
-            if (ciMethod != null) {
-                return ciMethod;
+        // --- CannotInterpret Path (Hit a nil dictionary) ---
+        final ArrayList<ClassObject> lookupClasses = new ArrayList<>();
+        lookupClasses.add(this);
+
+        // Each pass looks up #cannotInterpret: starting in the superclass of the class with the
+        // nil method dictionary that ended the previous pass.
+        ClassObject passStartClass = current.getSuperclassOrNull();
+        ClassObject searchClass = passStartClass;
+        final NativeObject ciSelector = image.cannotInterpretSelector;
+        final int ciSelectorHash = ciSelector.getSqueakHashInt();
+
+        while (searchClass != null) {
+            final VariablePointersObject searchMethodDict = searchClass.getMethodDict();
+            if (searchMethodDict == null) {
+                lookupClasses.add(passStartClass);
+                passStartClass = searchClass.getSuperclassOrNull();
+                searchClass = passStartClass;
             } else {
-                throw SqueakException.create("Fatal dispatch error: #cannotInterpret: not found in superclass chain of", current);
+                final Object result = lookupMethodInDictionary(searchMethodDict, ciSelector, ciSelectorHash);
+                if (result instanceof final CompiledCodeObject ciMethod) {
+                    return new DispatchFailureResult(ciMethod, lookupClasses.toArray(new ClassObject[0]));
+                }
+                searchClass = searchClass.getSuperclassOrNull();
             }
         }
+
+        // #cannotInterpret: not found: the last pass ends with #doesNotUnderstand:, which is looked
+        // up in the class the pass started in.
+        if (passStartClass != null) {
+            lookupClasses.add(passStartClass);
+            final CompiledCodeObject dnuMethod = passStartClass.lookupMethodInMethodDictSlow(image.doesNotUnderstand);
+            if (dnuMethod != null) {
+                return new DispatchFailureResult(dnuMethod, lookupClasses.toArray(new ClassObject[0]));
+            }
+        }
+
+        throw SqueakException.create("Fatal dispatch error: neither #cannotInterpret: nor #doesNotUnderstand: found in superclass chain of", this);
     }
 
     /**
