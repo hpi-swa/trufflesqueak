@@ -169,9 +169,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = aFloatVector.getIntStorage();
-            float result = 0;
+            double result = 0;
             for (int i = 0; i < ints1.length; i++) {
-                result += Float.intBitsToFloat(ints1[i]) * Float.intBitsToFloat(ints2[i]);
+                result += (double) Float.intBitsToFloat(ints1[i]) * Float.intBitsToFloat(ints2[i]);
             }
             return result;
         }
@@ -269,17 +269,17 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         protected static final NativeObject doNormalize(final NativeObject receiver) {
             final int[] ints = receiver.getIntStorage();
             final int length = ints.length;
-            float len = 0.0F;
+            double len = 0.0D;
             for (int anInt : ints) {
-                final float value = Float.intBitsToFloat(anInt);
+                final double value = Float.intBitsToFloat(anInt);
                 len += value * value;
             }
-            if (len <= 0.0F) {
+            if (len <= 0.0D) {
                 throw PrimitiveFailed.BAD_RECEIVER;
             }
-            final float sqrtLen = (float) Math.sqrt(len);
+            final double sqrtLen = Math.sqrt(len);
             for (int i = 0; i < length; i++) {
-                ints[i] = Float.floatToRawIntBits(Float.intBitsToFloat(ints[i]) / sqrtLen);
+                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) / sqrtLen));
             }
             return receiver;
         }
