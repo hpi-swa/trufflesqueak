@@ -18,6 +18,54 @@ public final class SqueakSpecialSelectorTest extends AbstractSqueakTestCaseWithI
         assertTrue(expression, (boolean) evaluate(expression));
     }
 
+    @Test
+    public void testDivide() {
+        assertEquals(4L, evaluate("12 / 3"));
+        assertEquals(-4L, evaluate("12 / -3"));
+        assertEvaluatesToTrue("(7 / 2) isFraction");
+        assertEvaluatesToTrue("(-9223372036854775808 / -1) = 9223372036854775808");
+        assertEvaluatesToTrue("[1 / 0. false] on: ZeroDivide do: [:e | true]");
+        assertEquals(1.5, (double) evaluate("3.0 / 2.0"), 0.0);
+        assertEvaluatesToTrue("(1.0e-200 / 1.0e200) = 0.0");
+        assertEvaluatesToTrue("[1.0 / 0.0. false] on: ZeroDivide do: [:e | true]");
+        assertEvaluatesToTrue("(Float infinity / 2.0) = Float infinity");
+    }
+
+    @Test
+    public void testMod() {
+        assertEquals(1L, evaluate("7 \\\\ 3"));
+        assertEquals(2L, evaluate("-7 \\\\ 3"));
+        assertEquals(-2L, evaluate("7 \\\\ -3"));
+        assertEquals(-1L, evaluate("-7 \\\\ -3"));
+        assertEquals(0L, evaluate("-9223372036854775808 \\\\ -1"));
+        assertEvaluatesToTrue("[1 \\\\ 0. false] on: ZeroDivide do: [:e | true]");
+        assertEvaluatesToTrue("(7.5 \\\\ 2) = 1.5");
+    }
+
+    @Test
+    public void testBitShift() {
+        assertEquals(1L << 62, evaluate("1 bitShift: 62"));
+        assertEquals(Long.MIN_VALUE, evaluate("-1 bitShift: 63"));
+        assertEquals(0L, evaluate("0 bitShift: 200"));
+        assertEvaluatesToTrue("(1 bitShift: 63) = 9223372036854775808");
+        assertEvaluatesToTrue("(3 bitShift: 64) = 55340232221128654848");
+        assertEquals(-4L, evaluate("-8 bitShift: -1"));
+        assertEquals(-1L, evaluate("-8 bitShift: -63"));
+        assertEquals(-1L, evaluate("-8 bitShift: -64"));
+        assertEquals(-1L, evaluate("-8 bitShift: -200"));
+        assertEquals(0L, evaluate("8 bitShift: -200"));
+        assertEvaluatesToTrue("((1 bitShift: 100) bitShift: -99) = 2");
+    }
+
+    @Test
+    public void testFloatMultiply() {
+        assertEquals(3.0, (double) evaluate("1.5 * 2.0"), 0.0);
+        assertEvaluatesToTrue("(1.0e200 * 1.0e200) = Float infinity");
+        assertEvaluatesToTrue("(1.0e-200 * 1.0e-200) = 0.0");
+        assertEvaluatesToTrue("(Float nan * 2.0) isNaN");
+        assertEquals(3.0, (double) evaluate("1.5 * 2"), 0.0);
+    }
+
     /** Comparisons that are followed by a conditional jump and comparisons whose result is used. */
     @Test
     public void testComparisonsAndJumps() {

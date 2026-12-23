@@ -8,6 +8,8 @@ package de.hpi.swa.trufflesqueak.nodes.interpreter;
 
 import static com.oracle.truffle.api.HostCompilerDirectives.BytecodeInterpreterHandlerConfig.Argument.ExpansionKind.MATERIALIZED;
 import static com.oracle.truffle.api.HostCompilerDirectives.BytecodeInterpreterHandlerConfig.Argument.ExpansionKind.VIRTUAL;
+import static de.hpi.swa.trufflesqueak.nodes.SqueakGuards.isIntegralWhenDividedBy;
+import static de.hpi.swa.trufflesqueak.nodes.SqueakGuards.isLShiftLongOverflow;
 import static de.hpi.swa.trufflesqueak.nodes.SqueakGuards.isOverflowDivision;
 
 import com.oracle.truffle.api.CompilerAsserts;
@@ -879,6 +881,18 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                         pc = handlePrimitiveMultiply(frame, pc, vstate, state);
                         break;
                     }
+                    case BC.BYTECODE_PRIM_DIVIDE: {
+                        pc = handlePrimitiveDivide(frame, pc, vstate, state);
+                        break;
+                    }
+                    case BC.BYTECODE_PRIM_MOD: {
+                        pc = handlePrimitiveMod(frame, pc, vstate, state);
+                        break;
+                    }
+                    case BC.BYTECODE_PRIM_BIT_SHIFT: {
+                        pc = handlePrimitiveBitShift(frame, pc, vstate, state);
+                        break;
+                    }
                     case BC.BYTECODE_PRIM_DIV: {
                         pc = handlePrimitiveDiv(frame, pc, vstate, state);
                         break;
@@ -921,8 +935,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                         pc = handleSend0(frame, pc, vstate, state);
                         break;
                     }
-                    case BC.BYTECODE_PRIM_DIVIDE, BC.BYTECODE_PRIM_MOD, BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_BIT_SHIFT, //
-                        BC.BYTECODE_PRIM_AT, BC.BYTECODE_PRIM_NEXT_PUT, BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG, //
+                    case BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_AT, BC.BYTECODE_PRIM_NEXT_PUT, BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG, //
                         BC.SEND_LIT_SEL1_0, BC.SEND_LIT_SEL1_1, BC.SEND_LIT_SEL1_2, BC.SEND_LIT_SEL1_3, BC.SEND_LIT_SEL1_4, BC.SEND_LIT_SEL1_5, BC.SEND_LIT_SEL1_6, BC.SEND_LIT_SEL1_7, //
                         BC.SEND_LIT_SEL1_8, BC.SEND_LIT_SEL1_9, BC.SEND_LIT_SEL1_A, BC.SEND_LIT_SEL1_B, BC.SEND_LIT_SEL1_C, BC.SEND_LIT_SEL1_D, BC.SEND_LIT_SEL1_E, BC.SEND_LIT_SEL1_F: {
                         pc = handleSend1(frame, pc, vstate, state);
@@ -2318,6 +2331,9 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = multiply(pc, profile, lhs, rhs);
+        } else if (receiver instanceof final Double lhs && arg instanceof final Double rhs && FloatObject.isUnboxable(lhs * rhs)) {
+            enter(pc, profile, BRANCH5);
+            result = lhs * rhs;
         } else {
             enter(pc, profile, BRANCH1);
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
@@ -2341,6 +2357,84 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         }
         enter(pc, profile, BRANCH4);
         return result;
+    }
+
+    @EarlyInline
+    @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_DIVIDE, safepoint = false)
+    private int handlePrimitiveDivide(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+        final Object arg = pop(frame, --vstate.sp);
+        final Object receiver = pop(frame, --vstate.sp);
+        final short profile = getProfile(pc);
+        final int nextPC = pc + 1;
+        final Object result;
+        if (receiver instanceof final Long lhs && arg instanceof final Long rhs && rhs != 0 && !isOverflowDivision(lhs, rhs) && isIntegralWhenDividedBy(lhs, rhs)) {
+            enter(pc, profile, BRANCH2);
+            result = lhs / rhs;
+        } else if (receiver instanceof final Double lhs && arg instanceof final Double rhs && FloatObject.isUnboxable(lhs / rhs)) {
+            /* A division by zero is not unboxable (infinite or NaN) and fails in the primitive. */
+            enter(pc, profile, BRANCH3);
+            result = lhs / rhs;
+        } else {
+            enter(pc, profile, BRANCH1);
+            FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
+            result = send(frame, pc, receiver, arg);
+        }
+        push(frame, vstate.sp++, result);
+        return nextPC;
+    }
+
+    @EarlyInline
+    @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_MOD, safepoint = false)
+    private int handlePrimitiveMod(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+        final Object arg = pop(frame, --vstate.sp);
+        final Object receiver = pop(frame, --vstate.sp);
+        final short profile = getProfile(pc);
+        final int nextPC = pc + 1;
+        final Object result;
+        if (receiver instanceof final Long lhs && arg instanceof final Long rhs && rhs != 0) {
+            enter(pc, profile, BRANCH2);
+            /* Profiled version of Math.floorMod(lhs, rhs). */
+            final long r = lhs % rhs;
+            if ((lhs ^ rhs) < 0 && r != 0) {
+                enter(pc, profile, BRANCH3);
+                result = r + rhs;
+            } else {
+                enter(pc, profile, BRANCH4);
+                result = r;
+            }
+        } else {
+            enter(pc, profile, BRANCH1);
+            FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
+            result = send(frame, pc, receiver, arg);
+        }
+        push(frame, vstate.sp++, result);
+        return nextPC;
+    }
+
+    @EarlyInline
+    @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_BIT_SHIFT, safepoint = false)
+    private int handlePrimitiveBitShift(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+        final Object arg = pop(frame, --vstate.sp);
+        final Object receiver = pop(frame, --vstate.sp);
+        final short profile = getProfile(pc);
+        final int nextPC = pc + 1;
+        final Object result;
+        if (receiver instanceof final Long lhs && arg instanceof final Long rhs && (rhs < 0 || !isLShiftLongOverflow(lhs, rhs))) {
+            if (rhs >= 0) {
+                enter(pc, profile, BRANCH2);
+                result = lhs << rhs;
+            } else {
+                enter(pc, profile, BRANCH3);
+                /* Shifting out all bits leaves the sign. */
+                result = lhs >> (rhs > -Long.SIZE ? -rhs : Long.SIZE - 1);
+            }
+        } else {
+            enter(pc, profile, BRANCH1);
+            FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
+            result = send(frame, pc, receiver, arg);
+        }
+        push(frame, vstate.sp++, result);
+        return nextPC;
     }
 
     @EarlyInline
@@ -2490,8 +2584,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     }
 
     @EarlyInline
-    @BytecodeInterpreterHandler(value = {BC.BYTECODE_PRIM_DIVIDE, BC.BYTECODE_PRIM_MOD, BC.BYTECODE_PRIM_MAKE_POINT,
-                    BC.BYTECODE_PRIM_BIT_SHIFT, BC.BYTECODE_PRIM_AT, BC.BYTECODE_PRIM_NEXT_PUT,
+    @BytecodeInterpreterHandler(value = {BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_AT, BC.BYTECODE_PRIM_NEXT_PUT,
                     BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG,
                     BC.SEND_LIT_SEL1_0, BC.SEND_LIT_SEL1_1, BC.SEND_LIT_SEL1_2, BC.SEND_LIT_SEL1_3,
                     BC.SEND_LIT_SEL1_4, BC.SEND_LIT_SEL1_5, BC.SEND_LIT_SEL1_6, BC.SEND_LIT_SEL1_7,
@@ -2924,8 +3017,8 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         return switch (bytecode) {
             case BC.BYTECODE_PRIM_ADD, BC.BYTECODE_PRIM_SUBTRACT, BC.BYTECODE_PRIM_LESS_THAN, BC.BYTECODE_PRIM_GREATER_THAN, //
                 BC.BYTECODE_PRIM_LESS_OR_EQUAL, BC.BYTECODE_PRIM_GREATER_OR_EQUAL, BC.BYTECODE_PRIM_EQUAL, BC.BYTECODE_PRIM_NOT_EQUAL, //
-                BC.BYTECODE_PRIM_MULTIPLY, BC.BYTECODE_PRIM_DIV, BC.BYTECODE_PRIM_BIT_AND, BC.BYTECODE_PRIM_BIT_OR, //
-                BC.BYTECODE_PRIM_SIZE -> true;
+                BC.BYTECODE_PRIM_MULTIPLY, BC.BYTECODE_PRIM_DIVIDE, BC.BYTECODE_PRIM_MOD, BC.BYTECODE_PRIM_BIT_SHIFT, BC.BYTECODE_PRIM_DIV, //
+                BC.BYTECODE_PRIM_BIT_AND, BC.BYTECODE_PRIM_BIT_OR, BC.BYTECODE_PRIM_SIZE -> true;
             default -> false;
         };
     }
