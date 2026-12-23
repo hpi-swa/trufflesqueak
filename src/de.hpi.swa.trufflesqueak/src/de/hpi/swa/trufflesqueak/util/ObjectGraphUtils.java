@@ -766,10 +766,10 @@ public final class ObjectGraphUtils {
     }
 
     /**
-     * Initialized at run time (see native-image.properties), so that a native image uses the number
+     * Initialized at run time (see TruffleSqueakFeature), so that a native image uses the number
      * of processors of the machine it runs on, not of the machine it was built on.
      */
-    private static final class Workers {
+    public static final class Workers {
         private static final int COUNT = Math.min(Runtime.getRuntime().availableProcessors(), 4);
         /* Daemon threads: the idle pool must not keep the JVM of an embedder alive. */
         private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(COUNT, r -> {

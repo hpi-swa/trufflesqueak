@@ -11,12 +11,16 @@ import java.lang.reflect.Method;
 import org.graalvm.nativeimage.dynamicaccess.AccessCondition;
 import org.graalvm.nativeimage.dynamicaccess.ReflectiveAccess;
 import org.graalvm.nativeimage.hosted.Feature;
+import org.graalvm.nativeimage.hosted.RuntimeClassInitialization;
 import org.graalvm.nativeimage.hosted.RuntimeReflection;
 import com.oracle.truffle.api.TruffleOptions;
 import com.oracle.truffle.api.library.LibraryFactory;
 import com.oracle.truffle.api.nodes.LanguageInfo;
 import com.oracle.truffle.api.source.SourceSection;
+import de.hpi.swa.trufflesqueak.SqueakLanguage;
 import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
+import de.hpi.swa.trufflesqueak.interpreterproxy.InterpreterProxy;
+import de.hpi.swa.trufflesqueak.io.MacMenuShortcutDisabler;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
@@ -34,8 +38,19 @@ import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
+import de.hpi.swa.trufflesqueak.shared.PlatformEventLoop;
 
 public final class TruffleSqueakFeature implements Feature {
+    @Override
+    public void duringSetup(final DuringSetupAccess access) {
+        RuntimeClassInitialization.initializeAtBuildTime(SqueakLanguage.class.getPackageName());
+        RuntimeClassInitialization.initializeAtRunTime(
+                        InterpreterProxy.class,
+                        MacMenuShortcutDisabler.ObjC.class,
+                        ObjectGraphUtils.Workers.class,
+                        PlatformEventLoop.class);
+    }
+
     @Override
     public void afterRegistration(final AfterRegistrationAccess access) {
         registerHostInteropTypesForReflection(access.getReflectiveAccess());
