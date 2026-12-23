@@ -4,10 +4,14 @@ on:
   push:
     branches-ignore:
       - 'experiements/**'
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - gu-catalog.properties
+    paths:
+      - '**'
+      - '!**.md'
+      - '!docs/**'
+      - '!gu-catalog.properties'
+      # Ignore changes in .github, except for changes to this workflow
+      - '!.github/**'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
 
 concurrency:
