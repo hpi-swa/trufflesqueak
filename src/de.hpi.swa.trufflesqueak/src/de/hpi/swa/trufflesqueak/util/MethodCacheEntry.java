@@ -31,16 +31,20 @@ public final class MethodCacheEntry {
         return result;
     }
 
-    public DispatchFailureResult getOrCreateDispatchFailureResult() {
-        if (dispatchFailure == null) {
-            dispatchFailure = createDispatchFailureResult();
+    /**
+     * @param arity the number of arguments of the send, or
+     *            {@link DispatchFailureResult#NO_SHORTCUTS}
+     */
+    public DispatchFailureResult getOrCreateDispatchFailureResult(final int arity) {
+        if (dispatchFailure == null || dispatchFailure.arity() != arity) {
+            dispatchFailure = createDispatchFailureResult(arity);
         }
         return dispatchFailure;
     }
 
     @TruffleBoundary
-    private DispatchFailureResult createDispatchFailureResult() {
-        return classObject.resolveDispatchFailure(selector);
+    private DispatchFailureResult createDispatchFailureResult(final int arity) {
+        return classObject.resolveDispatchFailure(selector, arity);
     }
 
     public void setResult(final Object object) {

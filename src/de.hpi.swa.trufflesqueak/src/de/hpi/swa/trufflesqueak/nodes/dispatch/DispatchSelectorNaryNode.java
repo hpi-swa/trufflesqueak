@@ -14,6 +14,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -43,6 +44,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.Abst
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.DispatchResolvedNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchDirectPrimitiveFallbackNaryNodeGen;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchIndirectNaryNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchIndirectNaryNodeGen.DispatchResolvedNaryNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchIndirectNaryNodeGen.TryPrimitiveNaryNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -211,8 +213,14 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         @ReportPolymorphism.Megamorphic
         @Specialization(replaces = "doCached")
         protected final Object doIndirect(final VirtualFrame frame, final ClassObject lookupClass, final Object receiver, final Object[] arguments,
-                        @Cached final DispatchResolvedNaryNode dispatchNode) {
-            return dispatchNode.execute(frame, false, selector, receiver, arguments, lookupClass, getContext().lookup(lookupClass, selector));
+                        @Cached final DispatchResolvedNaryNode dispatchNode,
+                        @Cached final DispatchMessageFallbackNaryNode fallbackNode) {
+            final Object lookupResult = getContext().lookup(lookupClass, selector);
+            if (lookupResult == null) {
+                return fallbackNode.execute(frame, selector, receiver, arguments, lookupClass);
+            } else {
+                return dispatchNode.execute(frame, false, selector, receiver, arguments, lookupClass, lookupResult);
+            }
         }
     }
 
@@ -255,10 +263,15 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
             return create(new Assumption[]{method.getCallTargetStable()}, method);
         }
 
+        /**
+         * Creates a node for a send whose lookup starts in the given class, which is not
+         * necessarily the class of the receiver (super sends). Such a send never uses a DNU
+         * shortcut, so that the message of a failed lookup records the lookup class.
+         */
         @NeverDefault
         public static final DispatchDirectNaryNode create(final NativeObject selector, final ClassObject lookupClass) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
-            final DispatchTarget target = DispatchTarget.resolve(selector, lookupClass, lookupResult, DispatchTarget.ANY_NUM_ARGS, false);
+            final DispatchTarget target = DispatchTarget.resolve(selector, lookupClass, lookupResult, DispatchTarget.ANY_NUM_ARGS, false, false);
             return create(DispatchUtils.createAssumptions(lookupClass, lookupResult, selector, target), selector, target);
         }
 
@@ -266,6 +279,8 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
             return switch (target.kind()) {
                 case METHOD -> create(assumptions, target.method());
                 case MESSAGE_FALLBACK -> new DispatchDirectMessageFallbackNaryNode(assumptions, selector, target.method(), target.lookupClasses());
+                case SHORTCUT_FALLBACK -> throw SqueakException.create("The number of arguments is only known on execute");
+                case UNRESOLVED_FALLBACK -> new DispatchDirectUnresolvedFallbackNaryNode(assumptions, selector);
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethodNaryNode(assumptions, selector, target.method(), target.targetObject());
                 case BAD_ARGUMENTS -> throw SqueakException.create("Number of arguments is checked on execute");
             };
@@ -604,6 +619,33 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         }
     }
 
+    /**
+     * With DNU shortcuts, the fallback method of a failed lookup depends on the number of
+     * arguments, which a send site with an arbitrary number of arguments only knows when it is
+     * called. This node therefore does not cache a fallback method: it resolves the failure on
+     * every call, like a megamorphic send.
+     */
+    static final class DispatchDirectUnresolvedFallbackNaryNode extends DispatchDirectNaryNode {
+        private final NativeObject selector;
+        @Child private DispatchIndirectNaryNode dispatchNode = DispatchIndirectNaryNodeGen.create();
+
+        DispatchDirectUnresolvedFallbackNaryNode(final Assumption[] assumptions, final NativeObject selector) {
+            super(assumptions);
+            this.selector = selector;
+        }
+
+        @Override
+        protected void checkNumArguments(final Object[] arguments) {
+            // nothing to do
+        }
+
+        @Override
+        public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
+            /* The lookup fails again, so there is no method whose number of arguments must be checked. */
+            return dispatchNode.execute(frame, false, selector, receiver, arguments);
+        }
+    }
+
     static final class DispatchDirectObjectAsMethodNaryNode extends DispatchDirectNaryNode {
         private final NativeObject selector;
         private final Object targetObject;
@@ -624,6 +666,26 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
             return callNode.call(FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arguments), receiver));
+        }
+    }
+
+    /**
+     * Calls the fallback method of a failed lookup that started in an explicitly given class
+     * (megamorphic super sends). The message records that class, so DNU shortcuts are not used.
+     */
+    @GenerateInline(false)
+    public abstract static class DispatchMessageFallbackNaryNode extends AbstractCreateFrameArgumentsForIndirectCallNode {
+        public abstract Object execute(VirtualFrame frame, NativeObject selector, Object receiver, Object[] arguments, ClassObject lookupClass);
+
+        @Specialization
+        protected static final Object doFallback(final VirtualFrame frame, final NativeObject selector, final Object receiver, final Object[] arguments, final ClassObject lookupClass,
+                        @Bind final Node node,
+                        @Bind final SqueakImageContext image,
+                        @Cached final InlinedConditionProfile isNestedProfile,
+                        @Cached final AbstractPointersObjectWriteNode writeNode,
+                        @Cached final IndirectCallNode callNode) {
+            final DispatchFailureResult result = image.findMethodCacheEntry(lookupClass, selector).getOrCreateDispatchFailureResult(DispatchFailureResult.NO_SHORTCUTS);
+            return callNode.call(result.fallbackMethod().getCallTarget(), newMessage(node, frame, receiver, arguments, selector, result, image, isNestedProfile, writeNode));
         }
     }
 
@@ -740,14 +802,55 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
                 return FrameAccess.newWith(senderFrame, null, receiver, arguments);
             }
 
-            @Specialization(guards = "lookupResult == null")
+            @Specialization(guards = "lookupResult == null", assumptions = "image.getDnuShortcutsAbsent()")
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments, final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
                             @Bind final SqueakImageContext image,
-                            @Cached final InlinedConditionProfile isNestedProfile,
-                            @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
-                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult();
+                            @Shared("isNested") @Cached final InlinedConditionProfile isNestedProfile,
+                            @Shared("writeNode") @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
+                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult(arguments.length);
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
+            }
+
+            @Specialization(guards = {"lookupResult == null", "arguments.length == cachedArity"}, limit = "1", replaces = "doMessageFallback")
+            protected static final Object[] doMessageFallbackWithShortcutsCached(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments,
+                            final ClassObject receiverClass,
+                            @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
+                            @Bind final SqueakImageContext image,
+                            @Shared("isShortcut") @Cached final InlinedConditionProfile isShortcutProfile,
+                            @Shared("isNested") @Cached final InlinedConditionProfile isNestedProfile,
+                            @Cached("arguments.length") final int cachedArity,
+                            @Shared("writeNode") @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
+                return doMessageFallbackWithShortcutsShared(node, senderFrame, receiver, arguments, receiverClass, selector, cachedArity, image, isShortcutProfile, isNestedProfile, writeNode);
+            }
+
+            @Specialization(guards = "lookupResult == null", replaces = {"doMessageFallback", "doMessageFallbackWithShortcutsCached"})
+            protected static final Object[] doMessageFallbackWithShortcutsGeneric(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments,
+                            final ClassObject receiverClass,
+                            @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
+                            @Bind final SqueakImageContext image,
+                            @Shared("isShortcut") @Cached final InlinedConditionProfile isShortcutProfile,
+                            @Shared("isNested") @Cached final InlinedConditionProfile isNestedProfile,
+                            @Shared("writeNode") @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
+                return doMessageFallbackWithShortcutsShared(node, senderFrame, receiver, arguments, receiverClass, selector, arguments.length, image, isShortcutProfile, isNestedProfile, writeNode);
+            }
+
+            private static Object[] doMessageFallbackWithShortcutsShared(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments,
+                            final ClassObject receiverClass,
+                            final NativeObject selector, final int arity, final SqueakImageContext image,
+                            final InlinedConditionProfile isShortcutProfile, final InlinedConditionProfile isNestedProfile, final AbstractPointersObjectWriteNode writeNode) {
+                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult(arity);
+                if (isShortcutProfile.profile(node, result.isShortcut())) {
+                    return switch (arity) {
+                        case 0 -> FrameAccess.newWith(senderFrame, null, receiver, selector);
+                        case 1 -> FrameAccess.newWith(senderFrame, null, receiver, arguments[0], selector);
+                        case 2 -> FrameAccess.newWith(senderFrame, null, receiver, arguments[0], arguments[1], selector);
+                        case 3 -> FrameAccess.newWith(senderFrame, null, receiver, arguments[0], arguments[1], arguments[2], selector);
+                        default -> throw CompilerDirectives.shouldNotReachHere("Shortcuts have a maximum arity of 3");
+                    };
+                } else {
+                    return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
+                }
             }
 
             @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})

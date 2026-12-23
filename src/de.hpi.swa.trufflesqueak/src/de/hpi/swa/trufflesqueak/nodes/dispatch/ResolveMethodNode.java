@@ -17,6 +17,7 @@ import com.oracle.truffle.api.nodes.Node;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
@@ -52,7 +53,10 @@ public abstract class ResolveMethodNode extends AbstractNode {
                     final ClassObject receiverClass,
                     final Object lookupResult) {
         final MethodCacheEntry cacheEntry = image.findMethodCacheEntry(receiverClass, selector);
-        return cacheEntry.getOrCreateDispatchFailureResult().fallbackMethod();
+        final DispatchFailureResult result = cacheEntry.getOrCreateDispatchFailureResult(expectedNumArgs);
+        final CompiledCodeObject fallbackMethod = result.fallbackMethod();
+        assert fallbackMethod.getNumArgs() == (result.isShortcut() ? expectedNumArgs + 1 : 1) : "Fallback method with unexpected number of arguments, got " + fallbackMethod.getNumArgs();
+        return fallbackMethod;
     }
 
     @SuppressWarnings("unused")

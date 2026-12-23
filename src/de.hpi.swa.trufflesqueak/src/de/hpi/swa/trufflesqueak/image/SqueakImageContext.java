@@ -172,6 +172,12 @@ public final class SqueakImageContext {
                     ArrayUtils.EMPTY_ARRAY, compiledMethodClass);
     public final VirtualFrame externalSenderFrame = Truffle.getRuntime().createVirtualFrame(FrameAccess.newWith(NilObject.SINGLETON, null, NilObject.SINGLETON), dummyMethod.getFrameDescriptor());
 
+    /* The maximum message arity that supports DNU shortcuts. */
+    public static final int MAX_DNU_SHORTCUT_ARITY = 3;
+
+    @CompilationFinal private Assumption dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
+    @CompilationFinal(dimensions = 1) private NativeObject[] dnuShortcutSelectors = null;
+
     /* Method Cache */
     private static final int METHOD_CACHE_SIZE = 2 << 12;
     private static final int METHOD_CACHE_MASK = METHOD_CACHE_SIZE - 1;
@@ -182,7 +188,7 @@ public final class SqueakImageContext {
     private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
     /* Per selector: the lookup assumption of each class in which the selector was looked up. */
     private final Map<NativeObject, Map<ClassObject, LookupAssumption>> lookupAssumptions = new WeakHashMap<>();
-    /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, or run:with:in:. */
+    /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, run:with:in:, or a DNU shortcut. */
     private final DependentAssumptions fallbackLookupAssumptions = new DependentAssumptions(64);
     private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
 
@@ -716,8 +722,8 @@ public final class SqueakImageContext {
      *
      * @param lookupResult the result of the lookup ({@code null} if not found)
      * @param fallbackMethod the method that is called if the lookup did not find a method
-     *            ({@code doesNotUnderstand:}, {@code cannotInterpret:}, or {@code run:with:in:}),
-     *            or {@code null} if the caller only looks up
+     *            ({@code doesNotUnderstand:}, {@code cannotInterpret:}, {@code run:with:in:}, or
+     *            a DNU shortcut), or {@code null} if the caller only looks up
      */
     @TruffleBoundary
     public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult, final CompiledCodeObject fallbackMethod) {
@@ -731,8 +737,20 @@ public final class SqueakImageContext {
                  * example, the class of an object used as method changed): send sites that
                  * hold it would keep calling that method.
                  */
-                if (existing.assumption.isValid() && existing.isFor(lookupResult) && (calledMethod == null || existing.calledMethod.get() == calledMethod)) {
-                    return existing.assumption;
+                if (existing.assumption.isValid() && existing.isFor(lookupResult)) {
+                    if (calledMethod == null || existing.calledMethod.get() == calledMethod) {
+                        return existing.assumption;
+                    } else if (lookupResult == null) {
+                        /*
+                         * Send sites can call different methods for the same failed lookup (the
+                         * DNU shortcut for their number of arguments, or doesNotUnderstand: if
+                         * they must not use shortcuts). They share the assumption, which then
+                         * depends on all of these methods. Otherwise, the send sites would
+                         * invalidate the assumptions of each other again and again.
+                         */
+                        calledMethod.addDependentLookupAssumption(existing.assumption);
+                        return existing.assumption;
+                    }
                 }
                 existing.assumption.invalidate("outdated method lookup");
             }
@@ -819,12 +837,84 @@ public final class SqueakImageContext {
                     }
                 }
             }
-            if (selector == doesNotUnderstand || selector == cannotInterpretSelector || selector == runWithInSelector) {
+            if (isFallbackSelector(selector)) {
                 fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
             }
         }
         anySelectorLookupStable.invalidate("primitive 119");
         flushMethodCacheForSelector(selector);
+    }
+
+    /**
+     * Returns true if the methods of the selector are called when a lookup does not find a method.
+     * Which of them is called depends on the lookup of the selector itself, so that all caches of
+     * failed lookups are outdated when it is flushed.
+     */
+    private boolean isFallbackSelector(final NativeObject selector) {
+        return selector == doesNotUnderstand || selector == cannotInterpretSelector || selector == runWithInSelector || isDNUShortcutSelector(selector);
+    }
+
+    /*
+     * DNU SHORTCUTS
+     */
+
+    public NativeObject getDNUShortcutSelector(final int arity) {
+        if (0 <= arity && arity < dnuShortcutSelectors.length) {
+            return dnuShortcutSelectors[arity];
+        }
+        return null;
+    }
+
+    public boolean hasDNUShortcut(final int arity) {
+        return hasDNUShortcuts() && 0 <= arity && arity <= MAX_DNU_SHORTCUT_ARITY;
+    }
+
+    public boolean hasDNUShortcuts() {
+        assert (dnuShortcutSelectors == null) == dnuShortcutsAbsent.isValid() : "DNU shortcuts assumption out of sync";
+        return dnuShortcutSelectors != null;
+    }
+
+    public Assumption getDnuShortcutsAbsent() {
+        return dnuShortcutsAbsent;
+    }
+
+    public void setDNUShortcutSelectors(final NativeObject[] newSelectors) {
+        CompilerDirectives.transferToInterpreterAndInvalidate();
+
+        if (newSelectors != null) {
+            // Invalidate the fast-path assumption if it's currently valid.
+            if (dnuShortcutsAbsent.isValid()) {
+                dnuShortcutsAbsent.invalidate("DNU shortcuts set");
+            }
+        } else {
+            // Recreate the assumption so the fast path can recover.
+            if (!dnuShortcutsAbsent.isValid()) {
+                dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
+            }
+        }
+
+        dnuShortcutSelectors = newSelectors;
+        // Failed lookups resolve differently now: drop their send site caches and cache entries.
+        invalidateFallbackLookupAssumptions("DNU shortcut selectors changed");
+        flushMethodCache();
+    }
+
+    @TruffleBoundary
+    private void invalidateFallbackLookupAssumptions(final String reason) {
+        synchronized (lookupAssumptions) {
+            fallbackLookupAssumptions.invalidateAll(reason);
+        }
+    }
+
+    private boolean isDNUShortcutSelector(final NativeObject selector) {
+        if (hasDNUShortcuts()) {
+            for (final NativeObject shortcutSelector : dnuShortcutSelectors) {
+                if (selector == shortcutSelector) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public TruffleFile getHomePath() {
@@ -1266,7 +1356,11 @@ public final class SqueakImageContext {
 
     /* Clear cache entries for selector (prim 119). */
     private void flushMethodCacheForSelector(final NativeObject selector) {
-        if (selector == doesNotUnderstand || selector == cannotInterpretSelector) {
+        if (isFallbackSelector(selector)) {
+            /*
+             * A fallback method changed. Flush the entire method cache to ensure that no entry of
+             * a failed lookup is holding onto a stale fallback method.
+             */
             flushMethodCache();
             return;
         }
