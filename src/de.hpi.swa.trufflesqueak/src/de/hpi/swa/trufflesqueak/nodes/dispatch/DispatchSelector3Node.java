@@ -332,7 +332,8 @@ public final class DispatchSelector3Node extends DispatchSelectorNode {
                             @Cached final IndirectCallNode callNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), 3, canPrimFail, selector, receiverClass, lookupResult);
-                final Object result = tryPrimitiveNode.execute(frame, method, receiver, arg1, arg2, arg3);
+                /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
+                final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver, arg1, arg2, arg3) : null;
                 if (result != null) {
                     return result;
                 } else {
