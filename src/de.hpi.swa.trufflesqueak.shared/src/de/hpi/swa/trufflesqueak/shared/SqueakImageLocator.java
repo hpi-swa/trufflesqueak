@@ -68,7 +68,7 @@ public final class SqueakImageLocator {
                     if (!isQuiet) {
                         out.printf(downloadText);
                     }
-                    final Path downloadedImage = downloadAndUnzip(downloadUrl, resourcesDirectory, isQuiet, downloadText, out);
+                    final Path downloadedImage = downloadAndUnzip(downloadUrl, selectedEntry.subdirectory(), resourcesDirectory, isQuiet, downloadText, out);
                     Files.writeString(cachePath, resourcesDirectory.toPath().relativize(downloadedImage).toString(), StandardCharsets.UTF_8);
                     return downloadedImage.toString();
                 }
@@ -150,14 +150,14 @@ public final class SqueakImageLocator {
         return languageHome.resolve("resources").toFile();
     }
 
-    private static Path downloadAndUnzip(final String url, final File destDirectory, final boolean isQuiet, final String downloadText, final PrintStream out) throws IOException {
+    private static Path downloadAndUnzip(final String url, final String subdirectory, final File destDirectory, final boolean isQuiet, final String downloadText, final PrintStream out) throws IOException {
         final ImageDownloadSupport.DownloadStream download = ImageDownloadSupport.openStream(URI.create(url));
 
         // Suppress the progress if the user requested quiet mode, or if there is no console or running on CI.
         final boolean disableProgress = isQuiet || System.console() == null || Boolean.parseBoolean(System.getenv("CI"));
 
         try (BufferedInputStream bis = download.stream(); InputStream is = disableProgress ? bis : new ProgressTrackingInputStream(bis, download.contentLength(), downloadText, out)) {
-            return unzip(is, destDirectory);
+            return unzip(is, subdirectory, destDirectory);
         } finally {
             if (!isQuiet) {
                 if (disableProgress) {
@@ -169,31 +169,46 @@ public final class SqueakImageLocator {
         }
     }
 
-    private static Path unzip(final InputStream bis, final File destDirectory) throws IOException {
-        final ZipInputStream zis = new ZipInputStream(bis);
-        ZipEntry zipEntry = zis.getNextEntry();
+    /**
+     * Extracts the zip file into {@code destDirectory} and returns the path to the extracted image
+     * file. If {@code subdirectory} is not {@code null}, only the files directly in that directory
+     * are extracted (into {@code destDirectory}); everything else in the zip file, including nested
+     * directories, is skipped.
+     */
+    static Path unzip(final InputStream bis, final String subdirectory, final File destDirectory) throws IOException {
         Path extractedImage = null;
-        while (zipEntry != null) {
-            final File destFile = new File(destDirectory, zipEntry.getName());
-            // https://snyk.io/research/zip-slip-vulnerability
-            if (!destFile.getCanonicalPath().startsWith(destDirectory.getCanonicalPath() + File.separator)) {
-                throw new IOException("Zip entry is outside of the dest dir: " + zipEntry.getName());
-            }
-            if (zipEntry.isDirectory()) {
-                ensureDirectory(destFile);
-            } else {
-                ensureDirectory(destFile.getParentFile());
-                try (OutputStream fos = Files.newOutputStream(destFile.toPath())) {
-                    zis.transferTo(fos);
+        try (ZipInputStream zis = new ZipInputStream(bis)) {
+            ZipEntry zipEntry;
+            while ((zipEntry = zis.getNextEntry()) != null) {
+                final String entryName;
+                if (subdirectory == null) {
+                    entryName = zipEntry.getName();
+                } else if (zipEntry.getName().startsWith(subdirectory) && !zipEntry.isDirectory() && zipEntry.getName().indexOf('/', subdirectory.length()) < 0) {
+                    entryName = zipEntry.getName().substring(subdirectory.length());
+                } else {
+                    continue; // not a file directly in subdirectory
                 }
-                if (zipEntry.getName().endsWith(".image")) {
-                    extractedImage = destFile.toPath();
+                final File destFile = new File(destDirectory, entryName);
+                // https://snyk.io/research/zip-slip-vulnerability
+                if (!destFile.getCanonicalPath().startsWith(destDirectory.getCanonicalPath() + File.separator)) {
+                    throw new IOException("Zip entry is outside of the dest dir: " + zipEntry.getName());
+                }
+                if (zipEntry.isDirectory()) {
+                    ensureDirectory(destFile);
+                } else {
+                    ensureDirectory(destFile.getParentFile());
+                    try (OutputStream fos = Files.newOutputStream(destFile.toPath())) {
+                        zis.transferTo(fos);
+                    }
+                    if (entryName.endsWith(".image")) {
+                        extractedImage = destFile.toPath();
+                    }
                 }
             }
-            zipEntry = zis.getNextEntry();
         }
-        zis.closeEntry();
-        zis.close();
+        if (extractedImage == null) {
+            throw new IOException("No .image file found in zip file" + (subdirectory == null ? "" : " (subdirectory: " + subdirectory + ")"));
+        }
         return extractedImage;
     }
 
