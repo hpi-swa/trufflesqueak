@@ -41,6 +41,18 @@ public final class FloatArrayPluginScalarTest extends AbstractSqueakTestCaseWith
         assertScalarPrimitive("primitiveMulScalar", (value, scalar) -> value * scalar);
     }
 
+    @Test
+    public void testDivScalarMultipliesByReciprocal() {
+        assertScalarPrimitive("primitiveDivScalar", (value, scalar) -> value * (1.0 / scalar));
+        /*
+         * Recorded on the OpenSmalltalk VM: the exact quotient is halfway between two floats and
+         * would round to 0x38498BC0, the product with the reciprocal rounds to 0x38498BC1.
+         */
+        final NativeObject receiver = NativeObject.newNativeInts(image.bitmapClass, new int[]{0x35C17BEC});
+        ((Primitive1) newPrimitive("primitiveDivScalar")).execute(null, receiver, 0.3 * 0.1);
+        assertArrayEquals(new int[]{0x38498BC1}, receiver.getIntStorage());
+    }
+
     private static void assertScalarPrimitive(final String name, final DoubleBinaryOperator reference) {
         final Primitive1 primitive = (Primitive1) newPrimitive(name);
         for (final double scalar : SCALARS) {
