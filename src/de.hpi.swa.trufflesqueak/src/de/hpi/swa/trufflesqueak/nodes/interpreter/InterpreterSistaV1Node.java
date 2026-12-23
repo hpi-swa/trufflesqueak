@@ -2171,12 +2171,11 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_LESS_THAN, safepoint = false)
-    private int handlePrimitiveLessThan(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveLessThan(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
         final short profile = getProfile(pc);
-        final int nextPC = pc + 1;
-        final Object result;
+        final boolean result;
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = PrimLessThanNode.doLong(lhs, rhs);
@@ -2185,21 +2184,21 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
             result = PrimSmallFloatLessThanNode.doDouble(lhs, rhs);
         } else {
             enter(pc, profile, BRANCH1);
+            final int nextPC = pc + 1;
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
-            result = send(frame, pc, receiver, arg);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+            return nextPC;
         }
-        push(frame, vstate.sp++, result);
-        return nextPC;
+        return booleanCheat(frame, pc, vstate, state, result);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_GREATER_THAN, safepoint = false)
-    private int handlePrimitiveGreaterThan(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveGreaterThan(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
         final short profile = getProfile(pc);
-        final int nextPC = pc + 1;
-        final Object result;
+        final boolean result;
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = PrimGreaterThanNode.doLong(lhs, rhs);
@@ -2208,21 +2207,21 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
             result = PrimSmallFloatGreaterThanNode.doDouble(lhs, rhs);
         } else {
             enter(pc, profile, BRANCH1);
+            final int nextPC = pc + 1;
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
-            result = send(frame, pc, receiver, arg);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+            return nextPC;
         }
-        push(frame, vstate.sp++, result);
-        return nextPC;
+        return booleanCheat(frame, pc, vstate, state, result);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_LESS_OR_EQUAL, safepoint = false)
-    private int handlePrimitiveLessOrEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveLessOrEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
         final short profile = getProfile(pc);
-        final int nextPC = pc + 1;
-        final Object result;
+        final boolean result;
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = PrimLessOrEqualNode.doLong(lhs, rhs);
@@ -2231,21 +2230,21 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
             result = PrimSmallFloatLessOrEqualNode.doDouble(lhs, rhs);
         } else {
             enter(pc, profile, BRANCH1);
+            final int nextPC = pc + 1;
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
-            result = send(frame, pc, receiver, arg);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+            return nextPC;
         }
-        push(frame, vstate.sp++, result);
-        return nextPC;
+        return booleanCheat(frame, pc, vstate, state, result);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_GREATER_OR_EQUAL, safepoint = false)
-    private int handlePrimitiveGreaterOrEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveGreaterOrEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
         final short profile = getProfile(pc);
-        final int nextPC = pc + 1;
-        final Object result;
+        final boolean result;
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = PrimGreaterOrEqualNode.doLong(lhs, rhs);
@@ -2254,21 +2253,21 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
             result = PrimSmallFloatGreaterOrEqualNode.doDouble(lhs, rhs);
         } else {
             enter(pc, profile, BRANCH1);
+            final int nextPC = pc + 1;
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
-            result = send(frame, pc, receiver, arg);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+            return nextPC;
         }
-        push(frame, vstate.sp++, result);
-        return nextPC;
+        return booleanCheat(frame, pc, vstate, state, result);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_EQUAL, safepoint = false)
-    private int handlePrimitiveEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
         final short profile = getProfile(pc);
-        final int nextPC = pc + 1;
-        final Object result;
+        final boolean result;
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = PrimEqualNode.doLong(lhs, rhs);
@@ -2277,21 +2276,21 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
             result = PrimSmallFloatEqualNode.doDouble(lhs, rhs);
         } else {
             enter(pc, profile, BRANCH1);
+            final int nextPC = pc + 1;
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
-            result = send(frame, pc, receiver, arg);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+            return nextPC;
         }
-        push(frame, vstate.sp++, result);
-        return nextPC;
+        return booleanCheat(frame, pc, vstate, state, result);
     }
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_NOT_EQUAL, safepoint = false)
-    private int handlePrimitiveNotEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveNotEqual(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
         final short profile = getProfile(pc);
-        final int nextPC = pc + 1;
-        final Object result;
+        final boolean result;
         if (receiver instanceof final Long lhs && arg instanceof final Long rhs) {
             enter(pc, profile, BRANCH2);
             result = PrimNotEqualNode.doLong(lhs, rhs);
@@ -2300,11 +2299,12 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
             result = PrimSmallFloatNotEqualNode.doDouble(lhs, rhs);
         } else {
             enter(pc, profile, BRANCH1);
+            final int nextPC = pc + 1;
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
-            result = send(frame, pc, receiver, arg);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+            return nextPC;
         }
-        push(frame, vstate.sp++, result);
-        return nextPC;
+        return booleanCheat(frame, pc, vstate, state, result);
     }
 
     @EarlyInline
@@ -2431,11 +2431,10 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_IDENTICAL, safepoint = false)
-    private int handlePrimitiveIdentical(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveIdentical(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
-        push(frame, vstate.sp++, ACCESS.uncheckedCast(getData(pc), SqueakObjectIdentityNodeGen.class).execute(this, receiver, arg));
-        return pc + 1;
+        return booleanCheat(frame, pc, vstate, state, ACCESS.uncheckedCast(getData(pc), SqueakObjectIdentityNodeGen.class).execute(this, receiver, arg));
     }
 
     @EarlyInline
@@ -2448,11 +2447,10 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_NOT_IDENTICAL, safepoint = false)
-    private int handlePrimitiveNotIdentical(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+    private int handlePrimitiveNotIdentical(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object arg = pop(frame, --vstate.sp);
         final Object receiver = pop(frame, --vstate.sp);
-        push(frame, vstate.sp++, !ACCESS.uncheckedCast(getData(pc), SqueakObjectIdentityNodeGen.class).execute(this, receiver, arg));
-        return pc + 1;
+        return booleanCheat(frame, pc, vstate, state, !ACCESS.uncheckedCast(getData(pc), SqueakObjectIdentityNodeGen.class).execute(this, receiver, arg));
     }
 
     @EarlyInline
@@ -2679,15 +2677,10 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @EarlyInline
     private int handleShortConditionalJumpTrue(final VirtualFrame frame, final int pc, final VirtualState vstate, final int jumpOffset) {
         final Object stackValue = pop(frame, --vstate.sp);
-        final int nextPC = pc + 1;
         if (stackValue instanceof final Boolean condition) {
-            if (ACCESS.uncheckedCast(getData(pc), CountingConditionProfile.class).profile(condition)) {
-                return nextPC + jumpOffset;
-            } else {
-                return nextPC;
-            }
+            return shortConditionalJump(pc, jumpOffset, condition);
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            throw sendMustBeBooleanInInterpreter(frame, pc + 1, vstate.sp, stackValue);
         }
     }
 
@@ -2742,15 +2735,58 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @EarlyInline
     private int handleShortConditionalJumpFalse(final VirtualFrame frame, final int pc, final VirtualState vstate, final int jumpOffset) {
         final Object stackValue = pop(frame, --vstate.sp);
-        final int nextPC = pc + 1;
         if (stackValue instanceof final Boolean condition) {
-            if (ACCESS.uncheckedCast(getData(pc), CountingConditionProfile.class).profile(!condition)) {
-                return nextPC + jumpOffset;
-            } else {
-                return nextPC;
-            }
+            return shortConditionalJump(pc, jumpOffset, !condition);
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            throw sendMustBeBooleanInInterpreter(frame, pc + 1, vstate.sp, stackValue);
+        }
+    }
+
+    /** Takes or skips the short conditional jump at {@code pc}. */
+    @EarlyInline
+    private int shortConditionalJump(final int pc, final int jumpOffset, final boolean jump) {
+        final int nextPC = pc + 1;
+        if (ACCESS.uncheckedCast(getData(pc), CountingConditionProfile.class).profile(jump)) {
+            return nextPC + jumpOffset;
+        } else {
+            return nextPC;
+        }
+    }
+
+    /** Takes or skips the extended conditional jump at {@code pc}. */
+    @EarlyInline
+    private int extendedConditionalJump(final int pc, final VirtualState vstate, final State state, final boolean jump) {
+        final int jumpOffset = getByteExtended(state.bytecode, pc + 1, vstate.getExtB());
+        final int nextPC = pc + 2;
+        vstate.resetExtAB();
+        if (ACCESS.uncheckedCast(getData(pc), CountingConditionProfile.class).profile(jump)) {
+            return nextPC + jumpOffset;
+        } else {
+            return nextPC;
+        }
+    }
+
+    /**
+     * The result of an inlined comparison is almost always consumed by the conditional jump that
+     * follows it. In this case, jump right away instead of pushing a Boolean that the jump bytecode
+     * pops and unboxes again after another bytecode dispatch (see
+     * {@code StackInterpreter>>#booleanCheatSistaV1:} in the OpenSmalltalk-VM).
+     */
+    @EarlyInline
+    private int booleanCheat(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state, final boolean result) {
+        final int nextPC = pc + 1;
+        final int nextBytecode = getUnsignedInt(state.bytecode, nextPC);
+        if (BC.SHORT_CJUMP_FALSE_0 <= nextBytecode && nextBytecode <= BC.SHORT_CJUMP_FALSE_7) {
+            return shortConditionalJump(nextPC, calculateShortOffset(nextBytecode), !result);
+        } else if (nextBytecode == BC.EXT_JUMP_IF_FALSE) {
+            return extendedConditionalJump(nextPC, vstate, state, !result);
+        } else if (BC.SHORT_CJUMP_TRUE_0 <= nextBytecode && nextBytecode <= BC.SHORT_CJUMP_TRUE_7) {
+            return shortConditionalJump(nextPC, calculateShortOffset(nextBytecode), result);
+        } else if (nextBytecode == BC.EXT_JUMP_IF_TRUE) {
+            return extendedConditionalJump(nextPC, vstate, state, result);
+        } else {
+            push(frame, vstate.sp++, result);
+            return nextPC;
         }
     }
 
@@ -2796,17 +2832,10 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_JUMP_IF_TRUE, safepoint = false)
     private int handleExtendedConditionalJumpTrue(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object stackValue = pop(frame, --vstate.sp);
-        final int jumpOffset = getByteExtended(state.bytecode, pc + 1, vstate.getExtB());
-        final int nextPC = pc + 2;
         if (stackValue instanceof final Boolean condition) {
-            vstate.resetExtAB();
-            if (ACCESS.uncheckedCast(getData(pc), CountingConditionProfile.class).profile(condition)) {
-                return nextPC + jumpOffset;
-            } else {
-                return nextPC;
-            }
+            return extendedConditionalJump(pc, vstate, state, condition);
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            throw sendMustBeBooleanInInterpreter(frame, pc + 2, vstate.sp, stackValue);
         }
     }
 
@@ -2814,17 +2843,10 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     @BytecodeInterpreterHandler(value = BC.EXT_JUMP_IF_FALSE, safepoint = false)
     private int handleExtendedConditionalJumpFalse(final VirtualFrame frame, final int pc, final VirtualState vstate, final State state) {
         final Object stackValue = pop(frame, --vstate.sp);
-        final int jumpOffset = getByteExtended(state.bytecode, pc + 1, vstate.getExtB());
-        final int nextPC = pc + 2;
         if (stackValue instanceof final Boolean condition) {
-            vstate.resetExtAB();
-            if (ACCESS.uncheckedCast(getData(pc), CountingConditionProfile.class).profile(!condition)) {
-                return nextPC + jumpOffset;
-            } else {
-                return nextPC;
-            }
+            return extendedConditionalJump(pc, vstate, state, !condition);
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            throw sendMustBeBooleanInInterpreter(frame, pc + 2, vstate.sp, stackValue);
         }
     }
 
