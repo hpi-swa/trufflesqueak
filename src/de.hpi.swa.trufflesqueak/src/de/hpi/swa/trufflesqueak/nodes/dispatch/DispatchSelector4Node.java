@@ -48,7 +48,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
-public final class DispatchSelector4Node extends DispatchSelectorNode {
+public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
     public static final class Dispatch4Node extends AbstractSendNode {
         @Child private DispatchResolved4Node megamorphicCallNode;
 

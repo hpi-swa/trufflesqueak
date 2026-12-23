@@ -50,7 +50,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
-public final class DispatchSelector2Node extends DispatchSelectorNode {
+public final class DispatchSelector2Node extends AbstractDispatchSelectorNode {
     public static final class Dispatch2Node extends AbstractSendNode {
         @Child private DispatchResolved2Node megamorphicCallNode;
 
