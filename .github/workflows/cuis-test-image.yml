@@ -4,13 +4,31 @@ on:
   push:
     paths:
       - '.github/workflows/cuis-test-image.yml'
-  workflow_dispatch:
+  workflow_call:
     inputs:
       cuis-ref:
-        default: 'master'
         description: 'Branch, tag, or commit of Cuis-Smalltalk-Dev'
         required: true
         type: string
+      skip-tests:
+        default: false
+        description: 'Do not run the tests on the Cuis VM after creating the image'
+        type: boolean
+    outputs:
+      artifact-name:
+        description: 'Name of the artifact with the Cuis image, changes, and sources file'
+        value: ${{ jobs.create-cuis-test-image.outputs.artifact-name }}
+  workflow_dispatch:
+    inputs:
+      cuis-ref:
+        default: 'facbe22ffecb3cbbc046ff79b76524a49d8fbd8b' # Cuis 7.11 Rolling Release
+        description: 'Branch, tag, or commit of Cuis-Smalltalk-Dev'
+        required: true
+        type: string
+
+env:
+  # Cuis 7.11 Rolling Release, used when the workflow is triggered by a push
+  DEFAULT_CUIS_REF: 'facbe22ffecb3cbbc046ff79b76524a49d8fbd8b'
 
 permissions:
   contents: read
@@ -20,13 +38,17 @@ jobs:
     name: Create Cuis test image
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    outputs:
+      artifact-name: ${{ steps.test_image.outputs.artifact_name }}
     steps:
     - name: Clone Cuis repository
       uses: actions/checkout@v7.0.1
       with:
         repository: Cuis-Smalltalk/Cuis-Smalltalk-Dev
-        ref: ${{ inputs.cuis-ref }} # empty on push, which selects the default branch
+        ref: ${{ inputs.cuis-ref || env.DEFAULT_CUIS_REF }}
     - name: Install Cuis VM
+      # Sets CUIS_VM_PATH and CUIS_VM_ARGUMENTS. The image is started directly rather than through
+      # runCuis.sh, which looks for a hard-coded image version that does not match in every commit.
       run: .ContinuousIntegrationScripts/installVm.sh
     - name: Create Cuis test image
       id: test_image
@@ -41,7 +63,7 @@ jobs:
 
         Smalltalk saveAndQuit.
         EOF
-        .ContinuousIntegrationScripts/runCuis.sh -s "${RUNNER_TEMP}/createCuisTestImage.st"
+        "${CUIS_VM_PATH}" ${CUIS_VM_ARGUMENTS} CuisImage/Cuis*-*.image -s "${RUNNER_TEMP}/createCuisTestImage.st"
         image_name=$(basename CuisImage/Cuis*-*.image .image)
         echo "artifact_name=CuisTestImage-${image_name#Cuis}" >> "$GITHUB_OUTPUT"
     - name: Upload Cuis test image
@@ -55,6 +77,7 @@ jobs:
         compression-level: 9
         if-no-files-found: error
     - name: Run Cuis tests on Cuis VM
+      if: ${{ !inputs.skip-tests }}
       run: |
         cat > "${RUNNER_TEMP}/runCuisTests.st" <<'EOF'
         "Startup resets DoingStartup to true and runs this script before clearing it again"
@@ -72,4 +95,4 @@ jobs:
 
         Smalltalk quitPrimitive: exitCode
         EOF
-        .ContinuousIntegrationScripts/runCuis.sh -s "${RUNNER_TEMP}/runCuisTests.st"
+        "${CUIS_VM_PATH}" ${CUIS_VM_ARGUMENTS} CuisImage/Cuis*-*.image -s "${RUNNER_TEMP}/runCuisTests.st"

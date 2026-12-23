@@ -30,6 +30,13 @@ env:
   VERBOSE_GRAALVM_LAUNCHERS: true
 
 jobs:
+  create-cuis-test-image:
+    name: Create Cuis test image
+    uses: ./.github/workflows/cuis-test-image.yml
+    with:
+      cuis-ref: 'facbe22ffecb3cbbc046ff79b76524a49d8fbd8b' # Cuis 7.11 Rolling Release
+      skip-tests: true # the tests run on TruffleSqueak below
+
   gate:
     name: gate
     timeout-minutes: 15
@@ -56,6 +63,7 @@ jobs:
       run: mx --java-home="${JAVA_HOME}" gate --strict-mode --omit-clean --tags style,fullbuild,test
 
   build-jvm-standalone:
+    needs: create-cuis-test-image
     strategy:
       fail-fast: false
       matrix:
@@ -78,12 +86,12 @@ jobs:
       # NOTE: If a dedicated Windows step is added for Cuis 7.3, update the step ID below
       cuis73_windows_2022: ${{ steps.timer_cuis73.outputs.cuis73_windows_2022 }}
 
-      # Cuis 7.5 timings
-      cuis75_ubuntu_22_04: ${{ steps.timer_cuis75.outputs.cuis75_ubuntu_22_04 }}
-      cuis75_ubuntu_22_04_arm: ${{ steps.timer_cuis75.outputs.cuis75_ubuntu_22_04_arm }}
-      cuis75_macos_15: ${{ steps.timer_cuis75.outputs.cuis75_macos_15 }}
-      # NOTE: If a dedicated Windows step is added for Cuis 7.5, update the step ID below
-      cuis75_windows_2022: ${{ steps.timer_cuis75.outputs.cuis75_windows_2022 }}
+      # Cuis timings
+      cuis_ubuntu_22_04: ${{ steps.timer_cuis.outputs.cuis_ubuntu_22_04 }}
+      cuis_ubuntu_22_04_arm: ${{ steps.timer_cuis.outputs.cuis_ubuntu_22_04_arm }}
+      cuis_macos_15: ${{ steps.timer_cuis.outputs.cuis_macos_15 }}
+      # NOTE: If a dedicated Windows step is added for Cuis, update the step ID below
+      cuis_windows_2022: ${{ steps.timer_cuis.outputs.cuis_windows_2022 }}
     env:
       VM_ARGS: "--vm.ea --vm.Xmx6G --experimental-options --smalltalk.resource-summary=true --watchdog-timeout=25 --sdl-poll-timeout=16 --compiler.TreatPerformanceWarningsAsErrors=call,instanceof,store,trivial --compiler.DeoptCycleDetectionThreshold=-1 --engine.CompilationFailureAction=Diagnose --engine.CompilationStatistics"
     name: build ${{ matrix.type }} ${{ matrix.os }}
@@ -172,16 +180,23 @@ jobs:
         echo "cuis73_${SAFE_OS}=${FORMATTED_TIME}" >> "$GITHUB_OUTPUT"
       timeout-minutes: 10
       if: ${{ matrix.os == 'macos-15' }}
-    - &run_cuis75_tests
-      name: Run Cuis 7.5 tests on TruffleSqueak standalone
-      id: timer_cuis75
+    - &download_cuis_test_image
+      name: Download Cuis test image
+      uses: actions/download-artifact@v8.0.2
+      with:
+        name: ${{ needs.create-cuis-test-image.outputs.artifact-name }}
+        path: cuis-test-image
+      if: ${{ matrix.os == 'ubuntu-22.04' || matrix.os == 'ubuntu-22.04-arm' }}
+    - &run_cuis_tests
+      name: Run Cuis tests on TruffleSqueak standalone
+      id: timer_cuis
       run: |
         START_TIME=$SECONDS
-        trufflesqueak --download-image cuis-7.5-test ${{ env.VM_ARGS }} -- -s src/image-tests/runCuisTests.st
+        trufflesqueak ${{ env.VM_ARGS }} cuis-test-image/Cuis*.image -s src/image-tests/runCuisTests.st
         ELAPSED_TIME=$(($SECONDS - $START_TIME))
         FORMATTED_TIME=$(printf "%02d:%02d" $((ELAPSED_TIME / 60)) $((ELAPSED_TIME % 60)))
         SAFE_OS=$(echo "${{ matrix.os }}" | tr '-' '_' | tr '.' '_')
-        echo "cuis75_${SAFE_OS}=${FORMATTED_TIME}" >> "$GITHUB_OUTPUT"
+        echo "cuis_${SAFE_OS}=${FORMATTED_TIME}" >> "$GITHUB_OUTPUT"
       timeout-minutes: 10
       if: ${{ matrix.os == 'ubuntu-22.04' || matrix.os == 'ubuntu-22.04-arm' }}
     - &run_squeak_tests_windows
@@ -262,7 +277,7 @@ jobs:
         path: trufflesqueak-*.iprof
 
   build-native-standalone:
-    needs: build-instrumented
+    needs: [create-cuis-test-image, build-instrumented]
     strategy:
       fail-fast: false
       matrix:
@@ -283,12 +298,12 @@ jobs:
       # NOTE: If a dedicated Windows step is added for Cuis 7.3, update the step ID below
       cuis73_windows_2022: ${{ steps.timer_cuis73.outputs.cuis73_windows_2022 }}
 
-      # Cuis 7.5 timings
-      cuis75_ubuntu_22_04: ${{ steps.timer_cuis75.outputs.cuis75_ubuntu_22_04 }}
-      cuis75_ubuntu_22_04_arm: ${{ steps.timer_cuis75.outputs.cuis75_ubuntu_22_04_arm }}
-      cuis75_macos_15: ${{ steps.timer_cuis75.outputs.cuis75_macos_15 }}
-      # NOTE: If a dedicated Windows step is added for Cuis 7.5, update the step ID below
-      cuis75_windows_2022: ${{ steps.timer_cuis75.outputs.cuis75_windows_2022 }}
+      # Cuis timings
+      cuis_ubuntu_22_04: ${{ steps.timer_cuis.outputs.cuis_ubuntu_22_04 }}
+      cuis_ubuntu_22_04_arm: ${{ steps.timer_cuis.outputs.cuis_ubuntu_22_04_arm }}
+      cuis_macos_15: ${{ steps.timer_cuis.outputs.cuis_macos_15 }}
+      # NOTE: If a dedicated Windows step is added for Cuis, update the step ID below
+      cuis_windows_2022: ${{ steps.timer_cuis.outputs.cuis_windows_2022 }}
     env:
       VM_ARGS: "--vm.Xmx6G --headless --experimental-options --smalltalk.resource-summary=true --watchdog-timeout=25 --sdl-poll-timeout=16 --compiler.DeoptCycleDetectionThreshold=-1 --engine.CompilationFailureAction=Diagnose"
     name: build ${{ matrix.type }} ${{ matrix.os }}
@@ -361,7 +376,8 @@ jobs:
     - *upload_standalone
     - *run_polyglot_smoketest
     - *run_cuis73_tests
-    - *run_cuis75_tests
+    - *download_cuis_test_image
+    - *run_cuis_tests
     - *run_squeak_tests_windows
     - *run_squeak_tests_unix
     - *upload_graal_dumps
@@ -486,7 +502,7 @@ jobs:
       if: ${{ matrix.kind == 'peak' }}
   test-summary:
     name: Generate Test Summary
-    needs: [ build-jvm-standalone, build-native-standalone ]
+    needs: [ create-cuis-test-image, build-jvm-standalone, build-native-standalone ]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
     permissions:
@@ -501,6 +517,9 @@ jobs:
 
       - name: Build table and post to commit
         env:
+          # Name of the Cuis test image artifact, for example CuisTestImage-7.11-8442
+          CUIS_TEST_IMAGE: ${{ needs.create-cuis-test-image.outputs.artifact-name }}
+
           # Pass JVM timings
           JVM_SQUEAK_U22: ${{ needs.build-jvm-standalone.outputs.squeak_ubuntu_22_04 }}
           JVM_SQUEAK_ARM: ${{ needs.build-jvm-standalone.outputs.squeak_ubuntu_22_04_arm }}
@@ -510,10 +529,10 @@ jobs:
           JVM_C73_ARM: ${{ needs.build-jvm-standalone.outputs.cuis73_ubuntu_22_04_arm }}
           JVM_C73_MAC: ${{ needs.build-jvm-standalone.outputs.cuis73_macos_15 }}
           JVM_C73_WIN: ${{ needs.build-jvm-standalone.outputs.cuis73_windows_2022 }}
-          JVM_C75_U22: ${{ needs.build-jvm-standalone.outputs.cuis75_ubuntu_22_04 }}
-          JVM_C75_ARM: ${{ needs.build-jvm-standalone.outputs.cuis75_ubuntu_22_04_arm }}
-          JVM_C75_MAC: ${{ needs.build-jvm-standalone.outputs.cuis75_macos_15 }}
-          JVM_C75_WIN: ${{ needs.build-jvm-standalone.outputs.cuis75_windows_2022 }}
+          JVM_CUIS_U22: ${{ needs.build-jvm-standalone.outputs.cuis_ubuntu_22_04 }}
+          JVM_CUIS_ARM: ${{ needs.build-jvm-standalone.outputs.cuis_ubuntu_22_04_arm }}
+          JVM_CUIS_MAC: ${{ needs.build-jvm-standalone.outputs.cuis_macos_15 }}
+          JVM_CUIS_WIN: ${{ needs.build-jvm-standalone.outputs.cuis_windows_2022 }}
 
           # Pass Native timings
           NAT_SQUEAK_U22: ${{ needs.build-native-standalone.outputs.squeak_ubuntu_22_04 }}
@@ -524,10 +543,10 @@ jobs:
           NAT_C73_ARM: ${{ needs.build-native-standalone.outputs.cuis73_ubuntu_22_04_arm }}
           NAT_C73_MAC: ${{ needs.build-native-standalone.outputs.cuis73_macos_15 }}
           NAT_C73_WIN: ${{ needs.build-native-standalone.outputs.cuis73_windows_2022 }}
-          NAT_C75_U22: ${{ needs.build-native-standalone.outputs.cuis75_ubuntu_22_04 }}
-          NAT_C75_ARM: ${{ needs.build-native-standalone.outputs.cuis75_ubuntu_22_04_arm }}
-          NAT_C75_MAC: ${{ needs.build-native-standalone.outputs.cuis75_macos_15 }}
-          NAT_C75_WIN: ${{ needs.build-native-standalone.outputs.cuis75_windows_2022 }}
+          NAT_CUIS_U22: ${{ needs.build-native-standalone.outputs.cuis_ubuntu_22_04 }}
+          NAT_CUIS_ARM: ${{ needs.build-native-standalone.outputs.cuis_ubuntu_22_04_arm }}
+          NAT_CUIS_MAC: ${{ needs.build-native-standalone.outputs.cuis_macos_15 }}
+          NAT_CUIS_WIN: ${{ needs.build-native-standalone.outputs.cuis_windows_2022 }}
         shell: bash
         run: |
           echo "### ⏱️ Test Durations Summary" > summary.md
@@ -570,11 +589,11 @@ jobs:
             echo "| Test Suite | ${h_u22} | ${h_arm} | ${h_mac} | ${h_win} |" >> summary.md
             echo "| :--- | :---: | :---: | :---: | :---: |" >> summary.md
           
-            for test in SQUEAK C73 C75; do
+            for test in SQUEAK C73 CUIS; do
               case $test in
                 SQUEAK) name="**Squeak / Smalltalk**" ;;
                 C73) name="**Cuis 7.3**" ;;
-                C75) name="**Cuis 7.5**" ;;
+                CUIS) name="**Cuis ${CUIS_TEST_IMAGE#CuisTestImage-}**" ;;
               esac
           
               # Dynamically fetch the env variable using Bash indirect expansion
