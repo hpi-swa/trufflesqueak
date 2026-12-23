@@ -44,11 +44,10 @@ public abstract class AbstractSqueakTestCase {
     }
 
     protected static final CompiledCodeObject makeMethod(final long header, final Object[] literals, final int... intbytes) {
-        final byte[] bytes = new byte[intbytes.length + 1];
+        final byte[] bytes = new byte[intbytes.length]; // no method trailer
         for (int i = 0; i < intbytes.length; i++) {
             bytes[i] = (byte) intbytes[i];
         }
-        bytes[intbytes.length] = 0; // Set flagByte = 0 for no method trailer.
         final int numLiterals = (int) header & 0x7FFF;
         final Object[] allLiterals = Arrays.copyOf(literals, numLiterals);
         allLiterals[numLiterals - 2] = image.asByteString("DoIt"); // compiledInSelector

@@ -6,8 +6,6 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
-import static de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.trailerPosition;
-
 import java.util.Arrays;
 
 import org.graalvm.collections.UnmodifiableEconomicMap;
@@ -38,6 +36,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.Abst
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.ShadowBlockParams;
+import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.StackAnalysis;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.DecoderSistaV1;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.DecoderV3PlusClosures;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -77,6 +76,8 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         private DispatchPrimitiveNode primitiveNodeOrNull = UNINITIALIZED_PRIMITIVE_NODE;
 
         private FrameDescriptor frameDescriptor;
+        /* The index after the last bytecode, only valid if there is a frame descriptor. */
+        private int endPC;
 
         private ShadowBlockMetadata shadowBlockMetadata;
 
@@ -255,7 +256,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         invalidateCallTargetStable("new literals and bytes");
     }
 
-    /* The number of stack slots depends on header and bytecodes. */
+    /* The number of stack slots and the end of the bytecodes depend on header and bytecodes. */
     private void invalidateFrameDescriptor() {
         if (hasExecutionData()) {
             executionData.frameDescriptor = null;
@@ -418,7 +419,10 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (getExecutionData().frameDescriptor == null) {
             /* Never let shadow blocks escape, use their outer method instead. */
             final CompiledCodeObject exposedMethod = isShadowBlock() ? executionData.shadowBlockMetadata.outerMethod : this;
-            executionData.frameDescriptor = FrameAccess.newFrameDescriptor(exposedMethod, getMaxNumStackSlots());
+            /* One pass over the bytecodes determines both the number of stack slots and their end. */
+            final StackAnalysis analysis = getDecoder().analyzeStack(this);
+            executionData.endPC = analysis.endPC();
+            executionData.frameDescriptor = FrameAccess.newFrameDescriptor(exposedMethod, analysis.maxNumStackSlots());
         }
         return executionData.frameDescriptor;
     }
@@ -457,15 +461,16 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     }
 
     public int getMaxPCZeroBased() {
-        return isShadowBlock() ? getShadowBlockMetadata().getOuterMethodMaxPCZeroBased() : trailerPosition(this);
+        if (isShadowBlock()) {
+            return getShadowBlockMetadata().getOuterMethodMaxPCZeroBased();
+        } else {
+            getFrameDescriptor(); // determines the end of the bytecodes as well
+            return executionData.endPC;
+        }
     }
 
     public int getInitialSP() {
         return isShadowBlock() ? getShadowBlockMetadata().getInitialSP() : getNumTemps();
-    }
-
-    public int getMaxNumStackSlots() {
-        return getDecoder().determineMaxNumStackSlots(this, getStartPCZeroBased(), getMaxPCZeroBased(), getInitialSP());
     }
 
     public boolean getHasV3PlusClosuresBytecodes() {

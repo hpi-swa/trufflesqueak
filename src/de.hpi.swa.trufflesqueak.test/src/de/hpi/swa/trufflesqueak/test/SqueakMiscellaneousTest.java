@@ -171,7 +171,7 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
                         176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188,
                         189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201,
                         202, 203, 204, 205, 206, 207, 208, 225, 240);
-        final CharSequence source = DecoderV3PlusClosures.SINGLETON.decodeToString(code);
+        final CharSequence source = DecoderV3PlusClosures.SINGLETON.decodeToString(code, code.getBytes().length);
         assertEquals(ALL_BYTECODES_EXPECTED_RESULT, source);
     }
 

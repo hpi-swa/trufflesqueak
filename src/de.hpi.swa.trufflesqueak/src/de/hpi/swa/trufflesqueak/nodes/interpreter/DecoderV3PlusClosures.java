@@ -26,9 +26,9 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
     }
 
     /*
-     * Split the implementation of determineMaxNumStackSlots into a fast path (bytecodes that do not
-     * need additional bytes to determine the stack pointer change) decoded by a table lookup, and a
-     * slow path, decoded using a switch.
+     * Split the implementation of analyzeStack into a fast path (bytecodes that do not need
+     * additional bytes to determine the stack pointer change) decoded by a table lookup, and a slow
+     * path, decoded using a switch.
      */
     static {
         // Default everything to "Requires Switch Logic"
@@ -249,7 +249,7 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
      * allows dead code (at least the one for SistaV1), which simplifies the implementation.
      */
     @Override
-    public int determineMaxNumStackSlots(final CompiledCodeObject code, final int initialPC, final int maxPC, final int initialSP) {
+    protected StackAnalysis analyzeStack(final CompiledCodeObject code, final int initialPC, final int maxPC, final int initialSP, final boolean findEndPC) {
         final SqueakImageContext image = code.getSqueakClass().getImage();
         final int contextSize = code.getSqueakContextSize();
         final byte[] joins = new byte[maxPC];
@@ -260,7 +260,8 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
         int maxStackPointer = currentStackPointer;
 
         int index = initialPC;
-        while (index < maxPC) {
+        int endPC = maxPC;
+        while (index < endPC) {
             joins[index] = (byte) currentStackPointer;
 
             final int b = Byte.toUnsignedInt(bc[index]);
@@ -278,6 +279,9 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
                 // Slow path: stack offset determined by multiple bytes.
                 currentStackPointer = decodeStackPointer(bc, index, currentStackPointer, joins);
                 index += decodeNumBytesSkipOverBlocks(bc, index);
+                if (findEndPC && 120 <= b && b <= 125 && isLastReturn(joins, index)) {
+                    endPC = index;
+                }
             }
 
             if (currentStackPointer > maxStackPointer) {
@@ -290,7 +294,7 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
 
         // Leave space for a push that could occur during unwind handling or process/context
         // manipulation. For example, Context class>>contextEnsure: and ContextPart>>unwindAndStop:
-        return finalMaxStackPointer < contextSize ? finalMaxStackPointer + 1 : finalMaxStackPointer;
+        return new StackAnalysis(finalMaxStackPointer < contextSize ? finalMaxStackPointer + 1 : finalMaxStackPointer, endPC);
     }
 
     private static int decodeStackPointer(final byte[] bc, final int index, final int sp, final byte[] joins) {
