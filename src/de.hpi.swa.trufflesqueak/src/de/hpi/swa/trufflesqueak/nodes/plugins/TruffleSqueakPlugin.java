@@ -13,15 +13,22 @@ import java.util.logging.Level;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.Truffle;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.DirectCallNode;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.interop.JavaObjectWrapper;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -112,6 +119,49 @@ public final class TruffleSqueakPlugin extends AbstractPrimitiveFactoryHolder {
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
+        }
+    }
+
+    /**
+     * Configures the DNU shortcuts: element {@code n} of the array is the selector that is sent
+     * instead of {@code doesNotUnderstand:} if a message with {@code n} arguments is not
+     * understood ({@code nil} for none). It is sent with the arguments of the message followed by
+     * its selector, so that no {@code Message} is created. An empty array removes all shortcuts.
+     */
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveSetDNUShortcutSelectors")
+    protected abstract static class PrimSetDNUShortcutSelectorsNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        protected final Object doSet(final Object receiver, final ArrayObject array,
+                        @Bind final Node node,
+                        @Cached final ArrayObjectToObjectArrayCopyNode toObjectArrayNode) {
+            final SqueakImageContext image = getContext();
+            final Object[] elements = toObjectArrayNode.execute(node, array);
+            final int arraySize = elements.length;
+
+            if (arraySize == 0) {
+                image.setDNUShortcutSelectors(null);
+                return receiver;
+            } else if (arraySize > SqueakImageContext.MAX_DNU_SHORTCUT_ARITY + 1) {
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
+            }
+
+            final NativeObject[] isolatedSelectors = new NativeObject[arraySize];
+
+            for (int i = 0; i < arraySize; i++) {
+                final Object element = elements[i];
+
+                if (element instanceof final NativeObject nativeObject && image.isByteSymbol(nativeObject)) {
+                    isolatedSelectors[i] = nativeObject;
+                } else if (element == NilObject.SINGLETON) {
+                    isolatedSelectors[i] = null;
+                } else {
+                    throw PrimitiveFailed.throwBadArgumentInInterpreter();
+                }
+            }
+
+            image.setDNUShortcutSelectors(isolatedSelectors);
+            return receiver;
         }
     }
 }

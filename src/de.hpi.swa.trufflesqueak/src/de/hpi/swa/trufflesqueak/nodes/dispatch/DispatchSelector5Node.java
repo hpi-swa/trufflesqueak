@@ -28,6 +28,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
@@ -178,6 +179,7 @@ public final class DispatchSelector5Node extends DispatchSelectorNode {
                 case METHOD -> create(assumptions, target.method());
                 case BAD_ARGUMENTS -> new DispatchDirectPrimitiveBadArguments5Node(assumptions);
                 case MESSAGE_FALLBACK -> new DispatchDirectMessageFallback5Node(assumptions, selector, target.method(), target.lookupClasses());
+                case SHORTCUT_FALLBACK, UNRESOLVED_FALLBACK -> throw SqueakException.create("DNU shortcuts are not supported for 5 arguments");
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod5Node(assumptions, selector, target.method(), target.targetObject());
             };
         }
@@ -415,7 +417,7 @@ public final class DispatchSelector5Node extends DispatchSelectorNode {
                             @Cached final InlinedConditionProfile isNestedProfile,
                             @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
                 final Object[] arguments = new Object[]{arg1, arg2, arg3, arg4, arg5};
-                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult();
+                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailureResult(5);
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
 
