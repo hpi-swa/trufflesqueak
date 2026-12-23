@@ -378,7 +378,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"image.isLargeInteger(lhs)", "image.isLargeInteger(rhs)"})
         protected static final ArrayObject doLargeInteger(final NativeObject lhs, final NativeObject rhs, final boolean negative,
                         @Bind final SqueakImageContext image) {
-            final BigInteger[] divide = toBigInteger(image, lhs).divideAndRemainder(toBigInteger(image, rhs));
+            final BigInteger divisor = toBigInteger(image, rhs);
+            if (divisor.signum() == 0) {
+                throw PrimitiveFailed.BAD_ARGUMENT; // not normalized
+            }
+            final BigInteger[] divide = toBigInteger(image, lhs).divideAndRemainder(divisor);
             final Object[] result = digitDivNegative(negative, image, divide);
             if (divide[1].bitLength() < Long.SIZE) {
                 result[1] = divide[1].longValue();
@@ -389,7 +393,7 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         }
 
         @TruffleBoundary
-        @Specialization(guards = "image.isLargeInteger(lhs)")
+        @Specialization(guards = {"image.isLargeInteger(lhs)", "rhs != 0"})
         protected static final ArrayObject doLargeIntegerLong(final NativeObject lhs, final long rhs, final boolean negative,
                         @Bind final SqueakImageContext image) {
             final BigInteger[] divide = toBigInteger(image, lhs).divideAndRemainder(BigInteger.valueOf(rhs));
@@ -398,7 +402,7 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
             return image.asArrayOfObjects(result);
         }
 
-        @Specialization(guards = "image.isLargeInteger(rhs)")
+        @Specialization(guards = {"image.isLargeInteger(rhs)", "!isZero(rhs)"})
         protected static final ArrayObject doLongLargeInteger(final long lhs, final NativeObject rhs, @SuppressWarnings("unused") final boolean negative,
                         @Bind final SqueakImageContext image,
                         @Bind final Node node,
@@ -410,7 +414,7 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @Specialization
+        @Specialization(guards = "rhs != 0")
         protected static final ArrayObject doLong(final long lhs, final long rhs, final boolean negative,
                         @Bind final SqueakImageContext image,
                         @Bind final Node node,
@@ -424,6 +428,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
                 divide = -divide;
             }
             return image.asArrayOfLongs(divide, lhs % rhs);
+        }
+
+        /** A large integer that is not normalized can be zero. */
+        protected static final boolean isZero(final NativeObject value) {
+            return LargeIntegers.fitsIntoLong(value) && LargeIntegers.longValue(value) == 0;
         }
 
         private static Object[] digitDivNegative(final boolean negative, final SqueakImageContext image, final BigInteger[] divide) {

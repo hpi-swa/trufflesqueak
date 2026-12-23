@@ -29,6 +29,17 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
         assertTrue((boolean) evaluate("(-9223372036854775808 / 3) numerator = -9223372036854775808"));
     }
 
+    /** Dividing a large integer by zero must fail in primDigitDivNegative instead of crashing. */
+    @Test
+    public void testLargeIntegerDivisionByZero() {
+        for (final String receiver : new String[]{"(1 bitShift: 62)", "(1 bitShift: 64)", "(1 bitShift: 64) negated"}) {
+            for (final String selector : new String[]{"\\\\", "//", "/", "rem:", "quo:"}) {
+                assertTrue((boolean) evaluate("[" + receiver + " " + selector + " 0. false] on: ZeroDivide do: [:e | true]"));
+            }
+        }
+        assertTrue((boolean) evaluate("[(1 bitShift: 64) digitDiv: 0 neg: false. false] on: ZeroDivide do: [:e | true]"));
+    }
+
     /**
      * A context that was suspended in a method must see changes to the method's bytecodes when it
      * is resumed, even if contexts of that method have been resumed before.
