@@ -60,6 +60,10 @@ failingTests := OrderedCollection new.
         assoc value do: [:sel | failingTests add: (testCase selector: sel) ]].
 ].
 
+"Cuis sets DoingStartup to true on startup and runs this script before clearing it again (Cuis 7.3 has no such variable)."
+(SystemDictionary classPool includesKey: #DoingStartup) ifTrue: [
+    SystemDictionary classPool at: #DoingStartup put: false ].
+
 StdIOWriteStream stdout newLine; nextPutAll: 'Passing TestCases:'; newLine; flush.
 testSuite := TestCase buildSuite.
 testSuite tests removeAllSuchThat: [:ea | failingTests anySatisfy: [:t | ea class == t class and: [ ea selector == t selector ]]].

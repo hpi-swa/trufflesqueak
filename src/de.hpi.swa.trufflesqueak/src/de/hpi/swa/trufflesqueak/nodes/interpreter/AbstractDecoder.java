@@ -8,7 +8,6 @@ package de.hpi.swa.trufflesqueak.nodes.interpreter;
 
 import com.oracle.truffle.api.CompilerAsserts;
 
-import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 
 public abstract class AbstractDecoder {
@@ -18,6 +17,8 @@ public abstract class AbstractDecoder {
 
     protected static final byte SP_NIL_TAG = 0;
     protected static final byte SP_BIAS = 1;
+
+    private static final int CALL_PRIMITIVE_NUM_BYTES = 3;
 
     public record ShadowBlockParams(int numArgs, int numCopied, int blockSize) {
     }
@@ -37,12 +38,12 @@ public abstract class AbstractDecoder {
     public final String decodeToString(final CompiledCodeObject code) {
         CompilerAsserts.neverPartOfCompilation();
         final StringBuilder sb = new StringBuilder();
-        final int trailerPosition = trailerPosition(code);
+        final int endPC = endPC(code);
         int bytecodeIndex = 0;
         int lineIndex = 1;
         int indent = 0;
         final byte[] bytes = code.getBytes();
-        while (bytecodeIndex < trailerPosition) {
+        while (bytecodeIndex < endPC) {
             final int currentByte = Byte.toUnsignedInt(bytes[bytecodeIndex]);
             sb.append(lineIndex);
             for (int j = 0; j < 1 + indent; j++) {
@@ -67,7 +68,7 @@ public abstract class AbstractDecoder {
             }
             lineIndex++;
             bytecodeIndex += numBytecodes;
-            if (bytecodeIndex < trailerPosition) {
+            if (bytecodeIndex < endPC) {
                 sb.append('\n');
             }
         }
@@ -78,55 +79,47 @@ public abstract class AbstractDecoder {
         if (successorIndex == 0) { // handle backjumps to startPC
             return 1;
         }
-        final int trailerPosition = trailerPosition(code);
+        final int endPC = endPC(code);
         int index = 0;
-        assert index < successorIndex && successorIndex <= trailerPosition : successorIndex + " not between 0 and " + trailerPosition;
+        assert index < successorIndex && successorIndex <= endPC : successorIndex + " not between 0 and " + endPC;
         int lineNumber = 0;
-        while (index != successorIndex && index < trailerPosition) {
+        while (index != successorIndex && index < endPC) {
             index += decodeNumBytes(code, index);
             lineNumber++;
         }
-        assert index == successorIndex && lineNumber <= trailerPosition;
+        assert index == successorIndex && lineNumber <= endPC;
         return lineNumber;
     }
 
-    public static final int trailerPosition(final CompiledCodeObject code) {
-        return code.isCompiledBlock() ? code.getBytes().length : trailerPosition(code.getBytes());
-    }
-
-    private static int trailerPosition(final byte[] bytecode) {
-        final int bytecodeLength = bytecode.length;
-        final int flagByte = Byte.toUnsignedInt(bytecode[bytecodeLength - 1]);
-        final int index = (flagByte >> 2) + 1;
-        return switch (index) {
-            // #decodeNoTrailer and #decodeSourceBySelector
-            case 1, 5 -> bytecodeLength - 1;
-            // #decodeClearedTrailer, #decodeTempsNamesQCompress, #decodeTempsNamesZip,
-            // #decodeSourceByStringIdentifier, #decodeEmbeddedSourceQCompress, and
-            // #decodeEmbeddedSourceZip
-            case 2, 3, 4, 6, 7, 8 -> decodeLengthField(bytecode, bytecodeLength, flagByte);
-            // #decodeVarLengthSourcePointer
-            case 9 -> {
-                int pos = bytecodeLength - 2;
-                while (bytecode[pos] < 0) {
-                    pos--;
-                }
-                yield pos;
-            }
-            // #decodeSourcePointer
-            case 64 -> bytecodeLength - 4;
-            default -> throw SqueakException.create("Undefined method encoding (see CompiledMethodTrailer).");
-        };
-    }
-
-    private static int decodeLengthField(final byte[] bytecode, final int bytecodeLength, final int flagByte) {
-        final int numBytes = (flagByte & 3) + 1;
-        int length = 0;
-        final int firstLengthValueIndex = bytecodeLength - 2;
-        for (int i = 0; i < numBytes; i++) {
-            length = (length << 8) + Byte.toUnsignedInt(bytecode[firstLengthValueIndex - i]);
+    /**
+     * Answers the index after the last bytecode of the given code object. Compiled blocks consist
+     * of bytecodes only. Methods end with a trailer, whose format is up to the image: Squeak encodes
+     * its kind and length in the last byte (see CompiledMethodTrailer), Cuis used to do something
+     * similar and now always uses four bytes for its history pointer, which can have any value.
+     * Therefore, the end is determined from the bytecodes, in the same way as Cogit>>endPCOf: does
+     * in the OpenSmalltalk VM: it is the first return that no branch or block jumps over. All bytes
+     * of a malformed method without such a return are considered bytecodes.
+     */
+    public final int endPC(final CompiledCodeObject code) {
+        final byte[] bc = code.getBytes();
+        if (code.isCompiledBlock()) {
+            return bc.length;
+        } else if (isQuickMethod(code)) {
+            return CALL_PRIMITIVE_NUM_BYTES; // no bytecodes other than the callPrimitive
+        } else {
+            return findEndPC(bc);
         }
-        return bytecodeLength - (1 + numBytes + length);
     }
 
+    /* Quick methods return self, a constant, or an instance variable (see #isQuick). */
+    private static boolean isQuickMethod(final CompiledCodeObject code) {
+        if (code.hasPrimitive()) {
+            final int primitiveIndex = code.primitiveIndex();
+            return 256 <= primitiveIndex && primitiveIndex <= 519;
+        } else {
+            return false;
+        }
+    }
+
+    protected abstract int findEndPC(byte[] bc);
 }
