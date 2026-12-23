@@ -1,0 +1,75 @@
+name: Create Cuis test image
+
+on:
+  push:
+    paths:
+      - '.github/workflows/cuis-test-image.yml'
+  workflow_dispatch:
+    inputs:
+      cuis-ref:
+        default: 'master'
+        description: 'Branch, tag, or commit of Cuis-Smalltalk-Dev'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  create-cuis-test-image:
+    name: Create Cuis test image
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+    - name: Clone Cuis repository
+      uses: actions/checkout@v7.0.1
+      with:
+        repository: Cuis-Smalltalk/Cuis-Smalltalk-Dev
+        ref: ${{ inputs.cuis-ref }} # empty on push, which selects the default branch
+    - name: Install Cuis VM
+      run: .ContinuousIntegrationScripts/installVm.sh
+    - name: Create Cuis test image
+      id: test_image
+      run: |
+        cat > "${RUNNER_TEMP}/createCuisTestImage.st" <<'EOF'
+        Preferences name: #authorInitials category: #programming value: 'TS'.
+        Preferences name: #authorName category: #programming value: 'TruffleSqueak'.
+
+        CodePackageFile installPackage: DirectoryEntry currentDirectory // 'Packages/BaseImageTests.pck.st'.
+
+        ChangeSet fileIn: DirectoryEntry currentDirectory // '.ContinuousIntegrationScripts/TestResultConsolePrinter.st'.
+
+        Smalltalk saveAndQuit.
+        EOF
+        .ContinuousIntegrationScripts/runCuis.sh -s "${RUNNER_TEMP}/createCuisTestImage.st"
+        image_name=$(basename CuisImage/Cuis*-*.image .image)
+        echo "artifact_name=CuisTestImage-${image_name#Cuis}" >> "$GITHUB_OUTPUT"
+    - name: Upload Cuis test image
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: ${{ steps.test_image.outputs.artifact_name }}
+        path: |
+          CuisImage/Cuis*.image
+          CuisImage/Cuis*.changes
+          CuisImage/Cuis*.sources
+        compression-level: 9
+        if-no-files-found: error
+    - name: Run Cuis tests on Cuis VM
+      run: |
+        cat > "${RUNNER_TEMP}/runCuisTests.st" <<'EOF'
+        "Startup resets DoingStartup to true and runs this script before clearing it again"
+        SystemDictionary classPool at: #DoingStartup put: false.
+
+        testSuite := TestSuite new.
+        testCases := TestCase allSubclasses reject: [:testCase | testCase isAbstract].
+        testCases do: [:testCase | testCase addToSuiteFromSelectors: testSuite].
+
+        result := testSuite run.
+
+        result printReport.
+
+        exitCode := (result hasFailures or: [ result hasErrors ]) ifTrue: [ 1 ] ifFalse: [ 0 ].
+
+        Smalltalk quitPrimitive: exitCode
+        EOF
+        .ContinuousIntegrationScripts/runCuis.sh -s "${RUNNER_TEMP}/runCuisTests.st"
