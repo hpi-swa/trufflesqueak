@@ -190,6 +190,32 @@ public final class DecoderSistaV1 extends AbstractDecoder {
         }
     }
 
+    @Override
+    protected int findEndPC(final byte[] bc) {
+        int latestContinuation = 0;
+        int pc = 0;
+        while (pc < bc.length) {
+            int b = Byte.toUnsignedInt(bc[pc]);
+            final DecodedExtension extension = b == 0xE0 || b == 0xE1 ? decodeExtension(bc, pc) : DecodedExtension.DEFAULT;
+            final int index = pc + extension.offset;
+            b = Byte.toUnsignedInt(bc[index]);
+            final int nextPC = index + decodeNoExtensionNumBytes(b);
+            if (0x58 <= b && b <= 0x5E) { // returns
+                if (pc >= latestContinuation) {
+                    return nextPC;
+                }
+            } else if (0xB0 <= b && b <= 0xC7) { // short jumps
+                latestContinuation = Math.max(latestContinuation, nextPC + AbstractInterpreterNode.calculateShortOffset(b));
+            } else if (0xED <= b && b <= 0xEF) { // long jumps
+                latestContinuation = Math.max(latestContinuation, nextPC + InterpreterSistaV1Node.calculateLongExtendedOffset(bc[index + 1], extension.extB));
+            } else if (b == 0xFA) { // push closure
+                latestContinuation = Math.max(latestContinuation, nextPC + Byte.toUnsignedInt(bc[index + 2]) + (extension.extB << 8));
+            }
+            pc = nextPC;
+        }
+        return bc.length; // malformed: no such return
+    }
+
     private record DecodedExtension(int offset, int extA, int extB) {
         private static final DecodedExtension DEFAULT = new DecodedExtension(0, 0, 0);
     }

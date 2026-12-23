@@ -223,6 +223,31 @@ public final class DecoderV3PlusClosures extends AbstractDecoder {
         return decodeNumBytes(Byte.toUnsignedInt(code.getBytes()[index]));
     }
 
+    @Override
+    protected int findEndPC(final byte[] bc) {
+        int latestContinuation = 0;
+        int pc = 0;
+        while (pc < bc.length) {
+            final int b = Byte.toUnsignedInt(bc[pc]);
+            final int nextPC = pc + decodeNumBytes(b);
+            if (120 <= b && b <= 125) { // returns
+                if (pc >= latestContinuation) {
+                    return nextPC;
+                }
+            } else if (144 <= b && b <= 159) { // short jumps
+                latestContinuation = Math.max(latestContinuation, nextPC + AbstractInterpreterNode.calculateShortOffset(b));
+            } else if (160 <= b && b <= 167) { // long unconditional jumps
+                latestContinuation = Math.max(latestContinuation, nextPC + ((b & 7) - 4 << 8) + Byte.toUnsignedInt(bc[pc + 1]));
+            } else if (168 <= b && b <= 175) { // long conditional jumps
+                latestContinuation = Math.max(latestContinuation, nextPC + ((b & 3) << 8) + Byte.toUnsignedInt(bc[pc + 1]));
+            } else if (b == 143) { // push closure
+                latestContinuation = Math.max(latestContinuation, nextPC + (Byte.toUnsignedInt(bc[pc + 2]) << 8 | Byte.toUnsignedInt(bc[pc + 3])));
+            }
+            pc = nextPC;
+        }
+        return bc.length; // malformed: no such return
+    }
+
     private static int decodeNumBytesSkipOverBlocks(final byte[] bc, final int index) {
         final int numBytes = decodeNumBytes(Byte.toUnsignedInt(bc[index]));
         if (numBytes == DYNAMIC_LENGTH) {
