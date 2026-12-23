@@ -481,7 +481,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                 final Object lookupResult = getContext(node).lookup(lookupClass, selector);
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), sizeNode.execute(node, arguments), true, selector, lookupClass, lookupResult);
                 final Object[] argumentArray = getObjectArrayNode.execute(node, arguments);
-                final Object result = tryPrimitiveNode.execute(frame, method, receiver, argumentArray);
+                /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
+                final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver, argumentArray) : null;
                 if (result != null) {
                     return result;
                 } else {
