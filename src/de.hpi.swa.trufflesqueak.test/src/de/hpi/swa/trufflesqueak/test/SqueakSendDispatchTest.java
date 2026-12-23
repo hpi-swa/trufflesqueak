@@ -405,4 +405,44 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
             assertTrue((boolean) evaluate("(" + RECEIVERS + " collect: [:x | Object new tsPerformBad: x]) asSet asArray = #(#failed)"));
         }
     }
+
+    /**
+     * Extended sends pass up to five arguments directly and more arguments in an array. The
+     * literals of the padding move the selectors out of the range of the short send bytecodes.
+     */
+    private static void assertExtendedSends(final String encoderClass) {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| c |",
+                        "c := Object newSubclass.",
+                        "[CompiledMethod preferredBytecodeSetEncoderClass: " + encoderClass + ".",
+                        "    c compileSilently: 'tsArgs0 ^ 0'.",
+                        "    c compileSilently: 'tsArgs: a ^ a'.",
+                        "    c compileSilently: 'tsArgs: a b: b ^ a + b'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c ^ a + b + c'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d ^ a + b + c + d'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d e: e ^ a + b + c + d + e'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d e: e f: f ^ a + b + c + d + e + f'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d e: e f: f g: g ^ a + b + c + d + e + f + g'.",
+                        "    c compileSilently: 'tsValue: aBlock b: b c: c ^ aBlock value: b + c'.",
+                        "    c compileSilently: 'tsSendAll | padding |",
+                        "        padding := {#p1. #p2. #p3. #p4. #p5. #p6. #p7. #p8}, {#p9. #p10. #p11. #p12. #p13. #p14. #p15. #p16}.",
+                        "        ^ {self tsArgs0. self tsArgs: 1. self tsArgs: 1 b: 2. self tsArgs: 1 b: 2 c: 3. self tsArgs: 1 b: 2 c: 3 d: 4.",
+                        "            self tsArgs: 1 b: 2 c: 3 d: 4 e: 5. self tsArgs: 1 b: 2 c: 3 d: 4 e: 5 f: 6. self tsArgs: 1 b: 2 c: 3 d: 4 e: 5 f: 6 g: 7}'.",
+                        "    c compileSilently: 'tsNonLocalReturn self tsValue: [:x | ^ x] b: 2 c: 3. ^ 0'.",
+                        "    c compileSilently: 'doesNotUnderstand: aMessage ^ aMessage arguments'.",
+                        "    c compileSilently: 'tsNotUnderstood ^ self tsMissing: 1 b: 2 c: 3']",
+                        "    ensure: [CompiledMethod preferredBytecodeSetEncoderClass: EncoderForSistaV1].",
+                        "((c >> #tsSendAll) encoderClass == " + encoderClass + ") and: [(1 to: 3) allSatisfy: [:i |",
+                        "    c new tsSendAll = #(0 1 3 6 10 15 21 28) and: [c new tsNonLocalReturn = 5 and: [c new tsNotUnderstood = #(1 2 3)]]]]")));
+    }
+
+    @Test
+    public void testExtendedSendsSistaV1() {
+        assertExtendedSends("EncoderForSistaV1");
+    }
+
+    @Test
+    public void testExtendedSendsV3PlusClosures() {
+        assertExtendedSends("EncoderForV3PlusClosures");
+    }
 }
