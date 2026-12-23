@@ -154,8 +154,10 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isIntType()"})
         protected static final NativeObject doDiv(final NativeObject receiver, final double scalarValue) {
             final int[] ints = receiver.getIntStorage();
+            /* Like the OpenSmalltalk VM, multiply by the reciprocal. */
+            final double inverse = 1.0 / scalarValue;
             for (int i = 0; i < ints.length; i++) {
-                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) / scalarValue));
+                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) * inverse));
             }
             return receiver;
         }
