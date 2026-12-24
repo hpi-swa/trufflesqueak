@@ -812,9 +812,22 @@ public final class FrameAccess {
         setStackValue(frame, stackPointer - 1, value);
     }
 
+    /**
+     * Terminates a frame of the Bytecode DSL interpreter that returns with the given sp. The sp is
+     * kept because the temporaries of a context can still be read after it has returned. It is
+     * passed in (and not read from the frame) to keep reads of the slot out of compiled code: the
+     * slot is in different states on different paths, which the compiler only tolerates as long as
+     * it is not read.
+     */
+    public static void terminateDSLFrame(final Frame frame, final int sp) {
+        assert BYTECODE_DSL;
+        frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.encodePCAndSP(0, sp) | DSLFrameInfo.DEAD_FLAG);
+        setSender(frame, NilObject.SINGLETON);
+    }
+
     public static void terminateFrame(final Frame frame) {
         if (BYTECODE_DSL) {
-            /* Keeps the sp: the temporaries of a context can still be read after it has returned. */
+            /* Keeps the sp (see terminateDSLFrame). */
             frame.setLong(DSLFrameInfo.PC_AND_SP, getDSLPCAndSP(frame) & DSLFrameInfo.SP_MASK | DSLFrameInfo.DEAD_FLAG);
         } else {
             setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);

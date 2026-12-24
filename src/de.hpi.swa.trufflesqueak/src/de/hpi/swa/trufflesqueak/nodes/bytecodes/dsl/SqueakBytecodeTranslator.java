@@ -1463,21 +1463,22 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     value.run();
                     b.endNonLocalReturnFromBlock();
                 } else {
-                    b.beginNormalReturn();
+                    /* The sp of the returned frame: without the returned value. */
+                    b.beginNormalReturn(insn.kind == SqueakBytecodeIR.RETURN_TOP ? sp - 1 : sp);
                     value.run();
                     b.endNormalReturn();
                 }
             }
             case SqueakBytecodeIR.BLOCK_RETURN_NIL -> {
                 flushAll();
-                b.beginNormalReturn();
+                b.beginNormalReturn(sp);
                 b.emitLoadConstant(NilObject.SINGLETON);
                 b.endNormalReturn();
             }
             case SqueakBytecodeIR.BLOCK_RETURN_TOP -> {
                 spill(sp - 1);
                 final Runnable value = take(sp - 1);
-                b.beginNormalReturn();
+                b.beginNormalReturn(sp - 1);
                 value.run();
                 b.endNormalReturn();
             }

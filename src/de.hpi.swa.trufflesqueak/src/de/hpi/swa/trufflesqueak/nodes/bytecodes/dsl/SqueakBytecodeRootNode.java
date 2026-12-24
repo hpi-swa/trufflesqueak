@@ -1957,9 +1957,10 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * Return from a method, or local return from a block (i.e., return to the sender).
      */
     @Return
+    @ConstantOperand(type = int.class, name = "sp")
     public static final class NormalReturn {
         @Specialization
-        static Object doReturn(final VirtualFrame frame, final Object value,
+        static Object doReturn(final VirtualFrame frame, final int sp, final Object value,
                         @Bind final SqueakBytecodeRootNode root) {
             final ContextObject context = FrameAccess.getContext(frame);
             /* Without a context, nothing can refer to the frame after the return. */
@@ -1972,7 +1973,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         throw cannotReturn(frame, value);
                     }
                 }
-                FrameAccess.terminateFrame(frame);
+                FrameAccess.terminateDSLFrame(frame, sp);
             }
             exitContext(root);
             return value;
