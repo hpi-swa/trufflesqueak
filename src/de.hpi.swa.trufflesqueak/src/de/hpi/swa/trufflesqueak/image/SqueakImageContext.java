@@ -1350,6 +1350,10 @@ public final class SqueakImageContext {
         return object == blockClosureClass;
     }
 
+    public boolean isArray(final ArrayObject object) {
+        return object.hasSqueakClass(arrayClass);
+    }
+
     public boolean isByteString(final NativeObject object) {
         return object.hasSqueakClass(byteStringClass);
     }

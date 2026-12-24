@@ -2511,16 +2511,74 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         final short profile = getProfile(pc);
         final int nextPC = pc + 1;
         final Object result;
+        final int arraySize;
         if (receiver instanceof final NativeObject nativeObject && getContext().isByteString(nativeObject)) {
             enter(pc, profile, BRANCH2);
             result = (long) nativeObject.getByteLength();
-        } else { // TODO: OSVM also special cases arrays
+        } else if (receiver instanceof final ArrayObject array && getContext().isArray(array) && (arraySize = arraySize(pc, profile, array)) >= 0) {
+            result = (long) arraySize;
+        } else {
             enter(pc, profile, BRANCH1);
             FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
             result = send(frame, pc, receiver);
         }
         push(frame, vstate.sp++, result);
         return nextPC;
+    }
+
+    /**
+     * Size of an Array. Every storage strategy has a profile bit, and only the strategies that were
+     * seen at pc are checked. Compiled code therefore tests the storage for the strategies in use,
+     * not for all of them in turn.
+     *
+     * @return -1 for a storage strategy that is not handled here ({@code #size} must be sent)
+     */
+    @EarlyInline
+    private int arraySize(final int pc, final short profile, final ArrayObject array) {
+        if ((profile & BRANCH3) != 0 && array.isObjectType()) {
+            return array.getObjectLength();
+        } else if ((profile & BRANCH4) != 0 && array.isLongType()) {
+            return array.getLongLength();
+        } else if ((profile & BRANCH5) != 0 && array.isDoubleType()) {
+            return array.getDoubleLength();
+        } else if ((profile & BRANCH6) != 0 && array.isBooleanType()) {
+            return array.getBooleanLength();
+        } else if ((profile & BRANCH7) != 0 && array.isCharType()) {
+            return array.getCharLength();
+        } else if ((profile & BRANCH8) != 0 && array.isEmptyType()) {
+            return array.getEmptyLength();
+        } else {
+            return arraySizeOfNewStorage(pc, array);
+        }
+    }
+
+    private int arraySizeOfNewStorage(final int pc, final ArrayObject array) {
+        final short branch;
+        final int size;
+        if (array.isObjectType()) {
+            branch = BRANCH3;
+            size = array.getObjectLength();
+        } else if (array.isLongType()) {
+            branch = BRANCH4;
+            size = array.getLongLength();
+        } else if (array.isDoubleType()) {
+            branch = BRANCH5;
+            size = array.getDoubleLength();
+        } else if (array.isBooleanType()) {
+            branch = BRANCH6;
+            size = array.getBooleanLength();
+        } else if (array.isCharType()) {
+            branch = BRANCH7;
+            size = array.getCharLength();
+        } else if (array.isEmptyType()) {
+            branch = BRANCH8;
+            size = array.getEmptyLength();
+        } else {
+            return -1;
+        }
+        CompilerDirectives.transferToInterpreterAndInvalidate();
+        setActive(pc, branch);
+        return size;
     }
 
     @EarlyInline
