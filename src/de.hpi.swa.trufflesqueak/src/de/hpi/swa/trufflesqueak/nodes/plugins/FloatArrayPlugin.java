@@ -6,7 +6,6 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
-import java.util.Arrays;
 import java.util.List;
 
 import com.oracle.truffle.api.dsl.Bind;
@@ -185,7 +184,18 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "other.isIntType()"})
         protected static final boolean doEqual(final NativeObject receiver, final NativeObject other) {
-            return BooleanObject.wrap(Arrays.equals(receiver.getIntStorage(), other.getIntStorage()));
+            final int[] words1 = receiver.getIntStorage();
+            final int[] words2 = other.getIntStorage();
+            if (words1.length != words2.length) {
+                return BooleanObject.FALSE;
+            }
+            /* Compare float values (e.g. 0.0 = -0.0 and NaN ~= NaN), not their bits. */
+            for (int i = 0; i < words1.length; i++) {
+                if (Float.intBitsToFloat(words1[i]) != Float.intBitsToFloat(words2[i])) {
+                    return BooleanObject.FALSE;
+                }
+            }
+            return BooleanObject.TRUE;
         }
 
         /*

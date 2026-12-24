@@ -82,6 +82,16 @@ public final class FloatArrayPluginTest extends AbstractSqueakTestCaseWithDummyI
         assertTrue(dotProduct.execute(null, floatArray(Float.NEGATIVE_INFINITY), floatArray(2.0f)) instanceof final FloatObject f && f.isNegativeInfinity());
     }
 
+    @Test
+    public void testEqualComparesFloatValues() {
+        final Primitive1 equal = (Primitive1) newPrimitive("primitiveEqual");
+        assertEquals(true, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f, 2.5f)));
+        assertEquals(true, equal.execute(null, floatArray(0.0f, 2.5f), floatArray(-0.0f, 2.5f)));
+        assertEquals(false, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f, 2.0f)));
+        assertEquals(false, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f)));
+        assertEquals(false, equal.execute(null, floatArray(Float.NaN), floatArray(Float.NaN)));
+    }
+
     /* Mirrors FloatArrayPlugin>>primitiveNormalize of the OpenSmalltalk VM. */
     private static float[] normalized(final float... values) {
         double length = 0;
