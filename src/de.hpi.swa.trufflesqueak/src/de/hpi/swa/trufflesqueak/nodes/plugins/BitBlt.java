@@ -1809,7 +1809,13 @@ public final class BitBlt {
     private static long intOrFloatValueOf(final Object fieldOop) {
         if (fieldOop instanceof final Long longValue) {
             return checkSmallInteger(longValue);
-        } else if (fieldOop instanceof final FloatObject o) {
+        } else {
+            return floatValueOf(fieldOop);
+        }
+    }
+
+    private static long floatValueOf(final Object fieldOop) {
+        if (fieldOop instanceof final FloatObject o) {
             return floatToLong(o.getValue());
         } else if (fieldOop instanceof final Double d) {
             return floatToLong(d);
@@ -4236,8 +4242,9 @@ public final class BitBlt {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
+    /** Reads a field like the uncached AbstractPointersObjectReadNode, without going through the node. */
     private static Object fetchPointerofObject(final int index, final AbstractPointersObject object) {
-        return object.instVarAt0Slow(index);
+        return object.getLayout().getLocation(index).read(object);
     }
 
     private static boolean isBytes(final NativeObject object) {
