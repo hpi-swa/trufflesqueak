@@ -42,6 +42,7 @@ public final class BitBlt {
 
     /* Constants */
     private static final long ALL_ONES = 0xFFFFFFFFL;
+    private static final long COMPONENTS_MASK = 0x00FF00FF00FF00FFL;
     private static final int ALPHA_INDEX = 3;
     private static final int BB_CLIP_HEIGHT_INDEX = 13;
     private static final int BB_CLIP_WIDTH_INDEX = 12;
@@ -321,21 +322,18 @@ public final class BitBlt {
     private static long alphaBlendScaledwith(final long sourceWord, final long destinationWord) {
         /* High 8 bits of source pixel is source opacity (ARGB format) */
         final long unAlpha = 0xFF - (sourceWord >>> 24);
+        /*
+         * BitBltSimulation computes red and blue in one word and alpha and green in another one.
+         * Here, all four components are in one 64-bit word with 16 bits for each of them, which
+         * needs one multiplication instead of two and computes the same values.
+         */
         /* add 16r80 for rounding division to nearest byte */
-        long rb = (destinationWord & 0xFF00FF) * unAlpha + 0x800080;
-        long ag = (destinationWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
-        /* divide by 255 */
-        rb = (rb >>> 8 & 0xFF00FF) + rb >>> 8;
-        ag = (ag >>> 8 & 0xFF00FF) + ag >>> 8;
-        /* blend red and blue components */
-        rb = (rb & 0xFF00FF) + (sourceWord & 0xFF00FF);
-        /* blend alpha and green components */
-        ag = (ag & 0xFF00FF) + (sourceWord >>> 8 & 0xFF00FF);
-        /* saturate red and blue components if there is a carry */
-        rb = rb & 0xFF00FF | (rb & 0x1000100) * 0xFF >>> 8;
-        /* saturate alpha and green components if there is a carry */
-        ag = (ag & 0xFF00FF) << 8 | (ag & 0x1000100) * 0xFF;
-        return (ag | rb) & ALL_ONES;
+        long blend = spreadComponents(destinationWord) * unAlpha + 0x0080008000800080L;
+        /* divide by 255 and blend the components */
+        blend = ((blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK) + spreadComponents(sourceWord);
+        /* saturate the components if there is a carry */
+        blend = blend & COMPONENTS_MASK | (blend & 0x0100010001000100L) * 0xFF >>> 8 & COMPONENTS_MASK;
+        return packComponents(blend);
     }
 
     /*
@@ -375,6 +373,16 @@ public final class BitBlt {
         return blendR | blendB | blendG | blendA << 24;
     }
 
+    /** Answer the components of a 32-bit pixel in a 64-bit word with 16 bits per component (alpha, green, red, blue). */
+    private static long spreadComponents(final long pixel) {
+        return (pixel & 0xFF00FF00L) << 24 | pixel & 0xFF00FF;
+    }
+
+    /** The inverse of spreadComponents. */
+    private static long packComponents(final long components) {
+        return components >>> 24 & 0xFF00FF00L | components & 0xFF00FF;
+    }
+
     /*
      * Blend sourceWord with destinationWord, assuming both are 32-bit pixels. The source is assumed
      * to have 255*alpha in the high 8 bits of each pixel, while the high 8 bits of the
@@ -394,14 +402,11 @@ public final class BitBlt {
             return sourceWord;
         }
         final long unAlpha = 0xFF - alpha;
-        /* blend red and blue */
-        long blendRB = (sourceWord & 0xFF00FF) * alpha + (destinationWord & 0xFF00FF) * unAlpha + 0x800080;
-        /* blend alpha and green */
-        long blendAG = ((sourceWord >>> 8 | 0xFF0000) & 0xFF00FF) * alpha + (destinationWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
+        /* blend the four components at once (see alphaBlendScaledwith), the alpha of the source counts as 255 */
+        long blend = spreadComponents(sourceWord | 0xFF000000L) * alpha + spreadComponents(destinationWord) * unAlpha + 0x0080008000800080L;
         /* divide by 255 */
-        blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
-        blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
-        return blendRB | blendAG << 8;
+        blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+        return packComponents(blend);
     }
 
     /* BitBltSimulation>>#alphaPaintConst:with: */
@@ -1292,13 +1297,9 @@ public final class BitBlt {
             if (alpha == 0xFF) {
                 dest[destStart + i] = (int) sourceWord;
             } else if (alpha != 0) {
-                final long destWord = Integer.toUnsignedLong(dest[destStart + i]);
-                final long unAlpha = 0xFF - alpha;
-                long blendRB = (sourceWord & 0xFF00FF) * alpha + (destWord & 0xFF00FF) * unAlpha + 0x800080;
-                long blendAG = ((sourceWord >>> 8 | 0xFF0000) & 0xFF00FF) * alpha + (destWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
-                blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
-                blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
-                dest[destStart + i] = (int) (blendRB | blendAG << 8);
+                long blend = spreadComponents(sourceWord | 0xFF000000L) * alpha + spreadComponents(Integer.toUnsignedLong(dest[destStart + i])) * (0xFF - alpha) + 0x0080008000800080L;
+                blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+                dest[destStart + i] = (int) packComponents(blend);
             }
         }
     }
@@ -1484,15 +1485,11 @@ public final class BitBlt {
             Arrays.fill(dest, destStart, destStart + count, (int) sourceWord);
         } else if (alpha != 0) {
             final long unAlpha = 0xFF - alpha;
-            final long sourceRB = (sourceWord & 0xFF00FF) * alpha + 0x800080;
-            final long sourceAG = ((sourceWord >>> 8 | 0xFF0000) & 0xFF00FF) * alpha + 0x800080;
+            final long source = spreadComponents(sourceWord | 0xFF000000L) * alpha + 0x0080008000800080L;
             for (int i = destStart; i < destStart + count; i++) {
-                final long destWord = Integer.toUnsignedLong(dest[i]);
-                long blendRB = sourceRB + (destWord & 0xFF00FF) * unAlpha;
-                long blendAG = sourceAG + (destWord >>> 8 & 0xFF00FF) * unAlpha;
-                blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
-                blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
-                dest[i] = (int) (blendRB | blendAG << 8);
+                long blend = source + spreadComponents(Integer.toUnsignedLong(dest[i])) * unAlpha;
+                blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+                dest[i] = (int) packComponents(blend);
             }
         }
     }
