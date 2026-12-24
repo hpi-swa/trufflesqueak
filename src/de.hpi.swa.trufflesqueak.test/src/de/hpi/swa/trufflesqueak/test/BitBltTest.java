@@ -140,6 +140,13 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "tsPixelValueAtX: 1 y: 8. f tsPixelValueAtX: 7 y: 7} = {0. 0. 0. 16rFFFFFFFF} "));
     }
 
+    @Test
+    public void testPixelValueAtPut() {
+        assertTrue((boolean) evaluate("| f old | f := Form extent: 9@3 depth: 8. f bits at: 1 put: 16r11223344. old := f tsPixelValueAtX: 2 y: 0 put: 16rAB. " +
+                        "{old. f bits at: 1. (f tsPixelValueAtX: 9 y: 0 put: 1) == #failed. (f tsPixelValueAtX: 0 y: 0 put: -1) == #failed} = " +
+                        "{16r33. 16r1122AB44. true. true} "));
+    }
+
     /** rgbDiff (rule 32) counts the differences of all words, including the first word of a row. */
     @Test
     public void testRgbDiffCountsAllWords() {

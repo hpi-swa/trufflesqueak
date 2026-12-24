@@ -28,6 +28,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToOb
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive6WithFallback;
@@ -140,6 +141,15 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected static final long doValueAt(final PointersObject receiver, final long xValue, final long yValue) {
             return BitBlt.primitivePixelValueAt(receiver, xValue, yValue);
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitivePixelValueAtPut")
+    protected abstract static class PrimPixelValueAtPutNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
+        @Specialization
+        protected static final long doValueAtPut(final PointersObject receiver, final long xValue, final long yValue, final long pixel) {
+            return BitBlt.primitivePixelValueAtPut(receiver, xValue, yValue, pixel);
         }
     }
 
