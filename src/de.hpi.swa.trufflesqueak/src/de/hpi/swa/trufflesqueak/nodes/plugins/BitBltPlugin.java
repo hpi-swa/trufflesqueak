@@ -16,10 +16,8 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
-import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
-import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -30,7 +28,6 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0WithFallbac
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive6WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
-import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
 
@@ -150,7 +147,7 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimWarpBits1Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         protected final PointersObject doWarpBits(final PointersObject receiver, final long n) {
-            getContext().bitblt.primitiveWarpBits(receiver, MiscUtils.toIntExact(n), null);
+            getContext().bitblt.primitiveWarpBits(receiver, n, null);
             return receiver;
         }
     }
@@ -159,17 +156,8 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveWarpBits")
     protected abstract static class PrimWarpBits2Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization
-        protected final PointersObject doWarpBits(final PointersObject receiver, final long n, final NilObject nil) {
-            return warpBits(receiver, n, nil);
-        }
-
-        @Specialization
-        protected final PointersObject doWarpBits(final PointersObject receiver, final long n, final NativeObject sourceMap) {
-            return warpBits(receiver, n, sourceMap);
-        }
-
-        private PointersObject warpBits(final PointersObject receiver, final long n, final AbstractSqueakObject sourceMap) {
-            getContext().bitblt.primitiveWarpBits(receiver, MiscUtils.toIntExact(n), sourceMap);
+        protected final PointersObject doWarpBits(final PointersObject receiver, final long n, final Object sourceMap) {
+            getContext().bitblt.primitiveWarpBits(receiver, n, sourceMap);
             return receiver;
         }
     }
