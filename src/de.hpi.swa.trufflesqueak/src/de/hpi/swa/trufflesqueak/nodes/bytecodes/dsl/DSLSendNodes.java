@@ -115,6 +115,15 @@ public final class DSLSendNodes {
      * Forwarding pointers
      */
 
+    /** Whether the value is an object that can be forwarded (guard of operations). */
+    public static boolean isForwardable(final Object value) {
+        return value instanceof AbstractSqueakObjectWithClassAndHash;
+    }
+
+    public static Object getArgument(final VirtualFrame frame, final int index) {
+        return frame.getArguments()[index];
+    }
+
     /**
      * Follows forwarding pointers without a profile and therefore without any node state, which
      * keeps the interpreter fast. Forwarded objects are rare and deoptimize (like
@@ -137,7 +146,11 @@ public final class DSLSendNodes {
         }
     }
 
-    private static Object followForwarded(final Object value, final Node node, final InlinedConditionProfile profile) {
+    static Object followForwarded(final AbstractSqueakObjectWithClassAndHash object) {
+        return object.resolveForwardingPointer();
+    }
+
+    static Object followForwarded(final Object value, final Node node, final InlinedConditionProfile profile) {
         if (profile.profile(node, value instanceof AbstractSqueakObjectWithClassAndHash)) {
             return ((AbstractSqueakObjectWithClassAndHash) value).resolveForwardingPointer();
         } else {

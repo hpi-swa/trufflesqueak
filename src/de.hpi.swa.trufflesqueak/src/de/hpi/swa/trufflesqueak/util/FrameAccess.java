@@ -163,6 +163,13 @@ public final class FrameAccess {
         public record TempRecipe(int index) {
         }
 
+        /**
+         * Recipe for stack slots whose value is on the operand stack of the Bytecode DSL
+         * interpreter (at the given depth) while the frame is suspended in a send.
+         */
+        public record OperandRecipe(int depth) {
+        }
+
         public DSLFrameInfo() {
         }
 
@@ -202,6 +209,9 @@ public final class FrameAccess {
                 return code.getAndResolveLiteral(literal.index);
             } else if (recipe instanceof final TempRecipe temp) {
                 return getStackValue(frame, temp.index);
+            } else if (recipe instanceof final OperandRecipe operand) {
+                /* The operand stack follows the locals of the frame. */
+                return getDSLSlotValue(frame, numStackSlots + operand.depth);
             } else {
                 return recipe;
             }
@@ -780,9 +790,8 @@ public final class FrameAccess {
 
     public static void terminateFrame(final Frame frame) {
         if (BYTECODE_DSL) {
-            /* Keep the sp if it has been stored. */
-            final int sp = frame.getTag(DSLFrameInfo.PC_AND_SP) == FrameSlotKind.Long.tag ? (int) frame.getLong(DSLFrameInfo.PC_AND_SP) & DSLFrameInfo.SP_MASK : 0;
-            frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.DEAD_FLAG | sp);
+            /* The stack of a terminated frame is unreachable (see clearStackSlots). */
+            frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.DEAD_FLAG);
         } else {
             setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);
         }

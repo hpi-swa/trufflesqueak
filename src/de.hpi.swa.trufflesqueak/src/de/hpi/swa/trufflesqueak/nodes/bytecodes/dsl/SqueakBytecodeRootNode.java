@@ -95,6 +95,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final int SOURCE_ARGUMENT = 1 << SOURCE_SHIFT;
     public static final int SOURCE_TEMP = 2 << SOURCE_SHIFT;
     public static final int SOURCE_RECEIVER_VARIABLE = 3 << SOURCE_SHIFT;
+    public static final int SOURCE_LITERAL_VARIABLE = 4 << SOURCE_SHIFT;
     private static final int SOURCE_INDEX_MASK = (1 << SOURCE_SHIFT) - 1;
 
     /* Flags of EnterMethod. */
@@ -251,6 +252,23 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         for (int i = numArgs; i < numArgs + closure.getNumCopied(); i++) {
             frame.setObject(STACK_START + i, arguments[FrameAccess.getArgumentStartIndex() + i]);
         }
+    }
+
+    private static Object readLiteralVariable(final SqueakBytecodeRootNode root, final int index, final Node node, final SqueakObjectAt0Node at0Node) {
+        final Object literal = root.code.getAndResolveLiteral(index);
+        final Object value = at0Node.execute(node, literal, ASSOCIATION.VALUE);
+        if (value instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
+            CompilerDirectives.transferToInterpreter();
+            return resolveAndPatchLiteralVariable(literal, obj);
+        }
+        return value;
+    }
+
+    @TruffleBoundary
+    private static Object resolveAndPatchLiteralVariable(final Object literal, final AbstractSqueakObjectWithClassAndHash obj) {
+        final Object resolved = obj.resolveForwardingPointer();
+        AbstractPointersObjectWriteNode.executeUncached((AbstractPointersObject) literal, ASSOCIATION.VALUE, resolved);
+        return resolved;
     }
 
     private static Object slotValue(final VirtualFrame frame, final int slot) {
@@ -434,10 +452,18 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
          * The frame slot is read directly (and not through a LocalAccessor) because stack slots
          * are also written from outside of the bytecode (context modifications).
          */
-        @Specialization(guards = "frame.isObject(slot)")
-        static Object doObject(final VirtualFrame frame, final int slot) {
-            final Object value = frame.getObject(slot);
-            return value == null ? NilObject.SINGLETON : DSLSendNodes.followForwardedRarely(value);
+        /*
+         * Two specializations for objects, so that compiled code only checks for forwarding
+         * pointers if the temporary has held an object that can be forwarded.
+         */
+        @Specialization(guards = {"frame.isObject(slot)", "isForwardable(frame.getObject(slot))"})
+        static Object doForwardable(final VirtualFrame frame, final int slot) {
+            return DSLSendNodes.followForwarded((AbstractSqueakObjectWithClassAndHash) frame.getObject(slot));
+        }
+
+        @Specialization(guards = {"frame.isObject(slot)", "!isForwardable(frame.getObject(slot))"})
+        static Object doOther(final VirtualFrame frame, final int slot) {
+            return NilObject.nullToNil(frame.getObject(slot));
         }
 
         @Specialization(guards = "frame.isLong(slot)")
@@ -469,9 +495,15 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushArgument {
-        @Specialization
-        static Object doPush(final VirtualFrame frame, final int index) {
-            return DSLSendNodes.followForwardedRarely(frame.getArguments()[index]);
+        /* Two specializations: see PushTemp. */
+        @Specialization(guards = "isForwardable(getArgument(frame, index))")
+        static Object doForwardable(final VirtualFrame frame, final int index) {
+            return DSLSendNodes.followForwarded((AbstractSqueakObjectWithClassAndHash) DSLSendNodes.getArgument(frame, index));
+        }
+
+        @Specialization(guards = "!isForwardable(getArgument(frame, index))")
+        static Object doOther(final VirtualFrame frame, final int index) {
+            return DSLSendNodes.getArgument(frame, index);
         }
     }
 
@@ -491,8 +523,9 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         @Specialization
         static Object doPush(final VirtualFrame frame, final int index,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node) {
-            return DSLSendNodes.followForwardedRarely(at0Node.execute(node, FrameAccess.getReceiver(frame), index));
+                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile followProfile) {
+            return DSLSendNodes.followForwarded(at0Node.execute(node, FrameAccess.getReceiver(frame), index), node, followProfile);
         }
     }
 
@@ -514,20 +547,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node) {
-            final Object literal = root.code.getAndResolveLiteral(index);
-            final Object value = at0Node.execute(node, literal, ASSOCIATION.VALUE);
-            if (value instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
-                CompilerDirectives.transferToInterpreter();
-                return resolveAndPatch(literal, obj);
-            }
-            return value;
-        }
-
-        @TruffleBoundary
-        private static Object resolveAndPatch(final Object literal, final AbstractSqueakObjectWithClassAndHash obj) {
-            final Object resolved = obj.resolveForwardingPointer();
-            AbstractPointersObjectWriteNode.executeUncached((AbstractPointersObject) literal, ASSOCIATION.VALUE, resolved);
-            return resolved;
+            return readLiteralVariable(root, index, node, at0Node);
         }
     }
 
@@ -566,8 +586,9 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         @Specialization
         static Object doPush(final int indexInVector, final Object tempVector,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node) {
-            return DSLSendNodes.followForwardedRarely(at0Node.execute(node, tempVector, indexInVector));
+                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile followProfile) {
+            return DSLSendNodes.followForwarded(at0Node.execute(node, tempVector, indexInVector), node, followProfile);
         }
     }
 
@@ -643,6 +664,22 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
+    /** Stores a value that is read directly from a simple source (see loadSource). */
+    @Operation
+    @ConstantOperand(type = int.class, name = "index")
+    @ConstantOperand(type = int.class, name = "valueSource")
+    public static final class StoreReceiverVariableFrom {
+        @Specialization
+        static void doStore(final VirtualFrame frame, final int index, final int valueSource,
+                        @Bind final SqueakBytecodeRootNode root,
+                        @Bind final Node node,
+                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile followProfile,
+                        @Cached(inline = true) final SqueakObjectAtPut0Node atPut0Node) {
+            atPut0Node.execute(node, FrameAccess.getReceiver(frame), index, loadSource(frame, valueSource, root, node, at0Node, followProfile));
+        }
+    }
+
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class StoreLiteralVariable {
@@ -693,11 +730,13 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
     /*
      * Some sends read their receiver (and argument) directly from a simple source (the receiver,
-     * an argument, a temporary, or an instance variable of the receiver) instead of from the
+     * an argument, a temporary, an instance variable of the receiver, or a literal variable) instead of from the
      * operand stack. This saves the instructions that push these values. The translator only uses
      * them if nothing can change the source between the original push and the send.
      */
-    private static Object loadSource(final VirtualFrame frame, final int source, final Node node, final SqueakObjectAt0Node at0Node) {
+    private static Object loadSource(final VirtualFrame frame, final int source, final SqueakBytecodeRootNode root, final Node node, final SqueakObjectAt0Node at0Node,
+                    final InlinedConditionProfile followProfile) {
+        CompilerAsserts.partialEvaluationConstant(source);
         final int index = source & SOURCE_INDEX_MASK;
         final int kind = source >>> SOURCE_SHIFT;
         final Object value;
@@ -705,10 +744,12 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
             value = frame.getArguments()[index];
         } else if (kind == SOURCE_TEMP >>> SOURCE_SHIFT) {
             value = slotValue(frame, index);
-        } else {
+        } else if (kind == SOURCE_RECEIVER_VARIABLE >>> SOURCE_SHIFT) {
             value = at0Node.execute(node, FrameAccess.getReceiver(frame), index);
+        } else {
+            return readLiteralVariable(root, index, node, at0Node);
         }
-        return DSLSendNodes.followForwardedRarely(value);
+        return DSLSendNodes.followForwarded(value, node, followProfile);
     }
 
     @Operation
@@ -763,12 +804,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send0From {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource,
+                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch0(selector)", uncached = "noDispatch0()") final Dispatch0Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send0(frame, node, selector, receiver, dispatchNode, returnProfile, followProfile);
         }
@@ -781,12 +824,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send1From {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource, final Object arg1,
+                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile);
         }
@@ -800,13 +845,16 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send1From2 {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource, final int argumentSource,
+                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
+                        @Cached final InlinedConditionProfile argumentProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
-            final Object arg1 = loadSource(frame, argumentSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object arg1 = loadSource(frame, argumentSource, root, node, at0Node, argumentProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile);
         }
@@ -819,12 +867,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send2From {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource, final Object arg1, final Object arg2,
+                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch2(selector)", uncached = "noDispatch2()") final Dispatch2Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send2(frame, node, selector, receiver, arg1, arg2, dispatchNode, returnProfile, followProfile);
         }
@@ -878,10 +928,11 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch0(selector)", uncached = "noDispatch0()") final Dispatch0Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return testBoolean(frame, jumpPcAndSp, expected, DSLSendNodes.send0(frame, node, selector, receiver, dispatchNode, returnProfile, followProfile), root);
         }
@@ -899,10 +950,11 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return testBoolean(frame, jumpPcAndSp, expected, DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile), root);
         }
@@ -921,11 +973,13 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
+                        @Cached final InlinedConditionProfile receiverProfile,
+                        @Cached final InlinedConditionProfile argumentProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, node, at0Node);
-            final Object arg1 = loadSource(frame, argumentSource, node, at0Node);
+            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object arg1 = loadSource(frame, argumentSource, root, node, at0Node, argumentProfile);
             externalizePCAndSP(frame, pcAndSp);
             return testBoolean(frame, jumpPcAndSp, expected, DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile), root);
         }

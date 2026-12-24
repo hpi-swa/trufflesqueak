@@ -130,10 +130,15 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     /** Frame slot of the local with offset 0 (slot 0 holds the bytecode index). */
     private static final int SLOT_OF_FIRST_LOCAL = DSLFrameInfo.STACK_START - DSLFrameInfo.NUM_RESERVED_LOCALS;
     private static final int RECEIVER_INDEX = FrameAccess.getReceiverStartIndex();
+    /** Must be (well) below the limit up to which the generated interpreter keeps variadic operands on the stack. */
+    private static final int MAX_VARIADIC_OPERANDS_ON_STACK = 16;
 
     private static final boolean USE_FUSED_SENDS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-fused-sends");
     private static final boolean USE_VIRTUAL_SLOTS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-virtual-slots");
     private static final boolean USE_IF_REGIONS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-if-regions");
+
+    /** For debugging: dump the bytecode of methods whose name contains the given string. */
+    private static final String DUMP_FILTER = System.getProperty("trufflesqueak.bytecode-dsl.dump");
 
     /** For testing: translate all methods with the generic translation. */
     private static final boolean FORCE_GENERIC = Boolean.getBoolean("trufflesqueak.bytecode-dsl.force-generic");
@@ -196,6 +201,16 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private Object[] deferredRecipe;
     /** Per pc stored by an operation: slots and recipes of values that are not in the frame. */
     private HashMap<Integer, Object[]> virtualSlots;
+    /**
+     * Model of the operand stack of the Bytecode DSL interpreter while an expression is emitted:
+     * the Squeak stack slots whose values are on the operand stack, from bottom to top.
+     */
+    private ArrayList<Integer> operandStack;
+    /**
+     * Pairs of stack slot and recipe for the fused operands of operations that are being emitted.
+     * These values are neither in their stack slots nor on the operand stack.
+     */
+    private ArrayList<Object> fusedOperands;
     private BytecodeLabel[] stateLabels;
     private BytecodeLabel continueLabel;
     private int currentState;
@@ -577,6 +592,12 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static SqueakBytecodeRootNode createRoot(final SqueakLanguage language, final CompiledCodeObject code, final SqueakBytecodeTranslator translator) {
         final SqueakBytecodeRootNode root = SqueakBytecodeRootNodeGen.create(language, BytecodeConfig.DEFAULT, translator).getNode(0);
         root.initialize(translator.image, code, translator.numArgsAndCopied, translator.getResumableStates(), translator.virtualSlots);
+        if (DUMP_FILTER != null && code.toString().contains(DUMP_FILTER)) {
+            // Checkstyle: stop
+            System.err.println("=== " + code + (translator.isResumption ? " (resume)" : "") + (translator.isGeneric ? " (generic)" : ""));
+            System.err.println(root.dump());
+            // Checkstyle: resume
+        }
         return root;
     }
 
@@ -684,6 +705,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         deferredSource = new int[numStackSlots];
         deferredRecipe = new Object[numStackSlots];
         virtualSlots = new HashMap<>();
+        operandStack = new ArrayList<>();
+        fusedOperands = new ArrayList<>();
 
         b.beginBlock();
         final int contextFlag = modifiesContext ? SqueakBytecodeRootNode.ENTER_MODIFIES_CONTEXT : 0;
@@ -718,6 +741,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         deferredTest = null;
         deferredSource = null;
         deferredRecipe = null;
+        operandStack = null;
+        fusedOperands = null;
         stateLabels = null;
         continueLabel = null;
     }
@@ -934,11 +959,15 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
      * that consumes it, which avoids most loads and stores of stack slots. Deferred expressions
      * are emitted in stack order (i.e., in the order in which they were pushed), either as
      * operands of their consumer or when they are spilled into their stack slot, so the order of
-     * evaluation is never changed. They must be spilled before:
-     * (1) any statement (stores, jumps, labels, returns), and
-     * (2) any operation during which the frame can be observed (sends), for all values below the
-     * operands of that operation. This guarantees that the stack slots hold the complete Squeak
-     * stack whenever the frame is suspended, inspected, or resumed.
+     * evaluation is never changed. They must be spilled before any statement (stores, jumps,
+     * labels, returns).
+     *
+     * Values are not spilled before operations during which the frame can be observed (sends).
+     * When such an operation executes, the values below its operands are either still in their
+     * stack slots, can be recomputed, or are on the operand stack of the Bytecode DSL interpreter,
+     * because the operation is an operand of the operation that consumes them. For the latter two
+     * cases, a table in the frame descriptor info tells observers of a suspended frame where to
+     * find the values (see DSLFrameInfo and registerVirtualSlots).
      *
      * Resumption roots do not defer anything: every stack slot is stored immediately.
      */
@@ -950,7 +979,14 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             b.endStoreLocal();
         } else {
             assert deferred[slot] == null;
-            deferred[slot] = expression;
+            deferred[slot] = () -> {
+                /* An expression pops its operands from the operand stack. */
+                final int depth = operandStack.size();
+                expression.run();
+                while (operandStack.size() > depth) {
+                    operandStack.removeLast();
+                }
+            };
         }
     }
 
@@ -963,16 +999,21 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
 
     /** Removes the value in the given slot from the abstract stack and returns its expression. */
     private Runnable take(final int slot) {
-        final Runnable expression = deferred[slot];
-        if (expression != null) {
+        final Runnable expression;
+        if (deferred[slot] != null) {
+            expression = deferred[slot];
             deferred[slot] = null;
             deferredTest[slot] = null;
             deferredSource[slot] = 0;
             deferredRecipe[slot] = null;
-            return expression;
         } else {
-            return () -> b.emitLoadLocal(stack[slot]);
+            expression = () -> b.emitLoadLocal(stack[slot]);
         }
+        return () -> {
+            expression.run();
+            /* The value is now on the operand stack until its consumer has been emitted. */
+            operandStack.add(slot);
+        };
     }
 
     private Runnable[] take(final int firstSlot, final int count) {
@@ -991,7 +1032,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
 
     /**
      * Spills the deferred values below the given slot into their stack slots, except for values
-     * that can be recomputed at any time (the receiver and constants). Those stay deferred.
+     * that can be recomputed at any time (see deferredRecipe). Those stay deferred.
      */
     private void flush(final int limit) {
         spill(limit, false);
@@ -1018,23 +1059,42 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     }
 
     /**
-     * Spills the values below the operands of an operation during which the frame can be observed
-     * (the operation stores the given pc). Recomputable values are not spilled; instead, they are
-     * recorded so that observers of the frame can recompute them (see DSLFrameInfo).
+     * Called when an operation during which the frame can be observed (a send) is translated.
+     * Values below its operands that cannot be recomputed must be evaluated before the operation:
+     * they can no longer be fused into their consumer.
      */
-    private void flushBelowSend(final int limit, final int pc) {
-        flush(limit);
-        ArrayList<Object> entries = null;
+    private void noteSendAbove(final int limit) {
         for (int slot = 0; slot < limit; slot++) {
-            if (deferredRecipe[slot] != null) {
-                if (entries == null) {
-                    entries = new ArrayList<>();
-                }
+            if (deferredRecipe[slot] == null) {
+                deferredSource[slot] = 0;
+            }
+        }
+    }
+
+    /**
+     * Called when an operation during which the frame can be observed (it stores the given pc) is
+     * emitted, before its operands are emitted. Records where observers of the frame find the
+     * values below the operands of the operation that are not in their stack slots.
+     */
+    private void registerVirtualSlots(final int pc, final int limit) {
+        if (isResumption || isGeneric) {
+            return; // all values are in their stack slots
+        }
+        final ArrayList<Object> entries = new ArrayList<>();
+        for (int slot = 0; slot < limit; slot++) {
+            if (deferred[slot] != null) {
+                assert deferredRecipe[slot] != null : "Value must have been spilled or emitted";
                 entries.add(slot);
                 entries.add(deferredRecipe[slot]);
             }
         }
-        if (entries != null) {
+        for (int depth = 0; depth < operandStack.size(); depth++) {
+            assert operandStack.get(depth) < limit;
+            entries.add(operandStack.get(depth));
+            entries.add(new DSLFrameInfo.OperandRecipe(depth));
+        }
+        entries.addAll(fusedOperands);
+        if (!entries.isEmpty()) {
             virtualSlots.put(pc, entries.toArray());
         }
     }
@@ -1106,6 +1166,9 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     }
 
     private void emitInstruction(final int index, final Instruction insn, final int sp) {
+        /* Nothing is on the operand stack between statements. */
+        operandStack.clear();
+        assert fusedOperands.isEmpty();
         switch (insn.kind) {
             case SqueakBytecodeIR.PUSH_TEMPORARY, SqueakBytecodeIR.STORE_TEMPORARY -> materializeTemp(insn.a);
             case SqueakBytecodeIR.PUSH_REMOTE_TEMP, SqueakBytecodeIR.STORE_REMOTE_TEMP -> materializeTemp(insn.b);
@@ -1115,7 +1178,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         }
         switch (insn.kind) {
             case SqueakBytecodeIR.PUSH_RECEIVER_VARIABLE -> pushSource(sp, SqueakBytecodeRootNode.SOURCE_RECEIVER_VARIABLE | insn.a, () -> b.emitPushReceiverVariable(insn.a));
-            case SqueakBytecodeIR.PUSH_LITERAL_VARIABLE -> push(sp, () -> b.emitPushLiteralVariable(insn.a));
+            case SqueakBytecodeIR.PUSH_LITERAL_VARIABLE -> pushSource(sp, SqueakBytecodeRootNode.SOURCE_LITERAL_VARIABLE | insn.a, () -> b.emitPushLiteralVariable(insn.a));
             case SqueakBytecodeIR.PUSH_LITERAL_CONSTANT -> {
                 final Object literal = code.getLiteral(insn.a);
                 if (literal instanceof Long || literal instanceof Double || literal instanceof Boolean || literal == NilObject.SINGLETON) {
@@ -1161,10 +1224,15 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 // nothing to do
             }
             case SqueakBytecodeIR.STORE_RECEIVER_VARIABLE -> {
+                final int valueSource = insn.b != 0 ? deferredSource[sp - 1] : 0;
                 final Runnable value = takeForStore(sp, insn.b != 0);
-                b.beginStoreReceiverVariable(insn.a);
-                value.run();
-                b.endStoreReceiverVariable();
+                if (valueSource != 0) {
+                    b.emitStoreReceiverVariableFrom(insn.a, valueSource);
+                } else {
+                    b.beginStoreReceiverVariable(insn.a);
+                    value.run();
+                    b.endStoreReceiverVariable();
+                }
             }
             case SqueakBytecodeIR.STORE_LITERAL_VARIABLE -> {
                 final Runnable value = takeForStore(sp, insn.b != 0);
@@ -1174,7 +1242,13 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             }
             case SqueakBytecodeIR.STORE_TEMPORARY -> {
                 spillReadsOfTemp(insn.a);
-                final Runnable value = takeForStore(sp, insn.b != 0);
+                final boolean pop = insn.b != 0;
+                final boolean isSameTemp = deferredRecipe[sp - 1] instanceof final DSLFrameInfo.TempRecipe recipe && recipe.index() == insn.a;
+                if (isSameTemp && !pop) {
+                    break; // the temporary already holds the value
+                }
+                /* The value is taken in both cases: afterwards, it can be read from the temporary. */
+                final Runnable value = takeForStore(sp, true);
                 if (insn.a < numArgsAndCopied) {
                     b.beginStoreArgument(FrameAccess.getArgumentStartIndex() + insn.a);
                     value.run();
@@ -1183,6 +1257,10 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     b.beginStoreLocal(stack[insn.a]);
                     value.run();
                     b.endStoreLocal();
+                }
+                if (!pop) {
+                    operandStack.clear();
+                    pushTemp(sp - 1, insn.a);
                 }
             }
             case SqueakBytecodeIR.PUSH_REMOTE_TEMP -> push(sp, () -> {
@@ -1201,6 +1279,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 if (insn.b != 0) {
                     final int first = sp - insn.a;
                     final Runnable[] values = take(first, insn.a);
+                    spillLargeVariadic(values, first);
                     push(first, () -> {
                         b.beginPushNewArrayWithValues();
                         emitAll(values);
@@ -1216,6 +1295,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 final int firstCopied = sp - numCopied;
                 if ((insn.c & SqueakBytecodeIR.FULL_CLOSURE_RECEIVER_ON_STACK) != 0) {
                     final Runnable[] receiverAndCopied = take(firstCopied - 1, numCopied + 1);
+                    spillLargeVariadic(receiverAndCopied, firstCopied - 1);
                     push(firstCopied - 1, () -> {
                         b.beginPushFullClosureWithReceiver(insn.a, ignoreOuterContext);
                         emitAll(receiverAndCopied);
@@ -1223,6 +1303,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     });
                 } else {
                     final Runnable[] copied = take(firstCopied, numCopied);
+                    spillLargeVariadic(copied, firstCopied);
                     push(firstCopied, () -> {
                         b.beginPushFullClosure(insn.a, ignoreOuterContext);
                         emitAll(copied);
@@ -1236,6 +1317,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 final CompiledCodeObject shadowBlock = shadowBlocks.computeIfAbsent(blockStartPC, pc -> code.createShadowBlock(code.getInitialPC() + pc, insn.a, numCopied, insn.c));
                 final int firstCopied = sp - numCopied;
                 final Runnable[] copied = take(firstCopied, numCopied);
+                spillLargeVariadic(copied, firstCopied);
                 push(firstCopied, () -> {
                     b.beginPushClosure(shadowBlock);
                     emitAll(copied);
@@ -1258,6 +1340,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     final Runnable[] receiverAndArguments = take(receiverSlot, numArgs + 1);
                     final Runnable lookupClass = take(classSlot);
                     push(receiverSlot, () -> {
+                        registerVirtualSlots(insn.nextPC, receiverSlot);
                         b.beginDirectedSuperSend(selector, pcAndSp(insn.nextPC, receiverSlot));
                         lookupClass.run();
                         emitAll(receiverAndArguments);
@@ -1265,9 +1348,11 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     });
                 } else {
                     final int receiverSlot = sp - numArgs - 1;
-                    flushBelowSend(receiverSlot, insn.nextPC);
+                    noteSendAbove(receiverSlot);
                     final Runnable[] receiverAndArguments = take(receiverSlot, numArgs + 1);
+                    spillLargeVariadic(receiverAndArguments, receiverSlot);
                     push(receiverSlot, () -> {
+                        registerVirtualSlots(insn.nextPC, receiverSlot);
                         b.beginSuperSend(selector, pcAndSp(insn.nextPC, receiverSlot));
                         emitAll(receiverAndArguments);
                         b.endSuperSend();
@@ -1403,12 +1488,30 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private void emitSend(final NativeObject selector, final int numArgs, final int sp, final int nextPC) {
         final int receiverSlot = sp - numArgs - 1;
         final int pcAndSp = pcAndSp(nextPC, receiverSlot);
-        /* The frame can be observed during the send: spill everything below its operands. */
-        flushBelowSend(receiverSlot, nextPC);
+        noteSendAbove(receiverSlot);
         final int receiverSource = numArgs <= 2 ? deferredSource[receiverSlot] : 0;
         final int argumentSource = numArgs == 1 && receiverSource != 0 ? deferredSource[receiverSlot + 1] : 0;
+        final Object receiverRecipe = deferredRecipe[receiverSlot];
         final Runnable[] operands = take(receiverSlot, numArgs + 1);
+        if (numArgs > 2) {
+            spillLargeVariadic(operands, receiverSlot);
+        }
+        /* While the other operands are emitted, a fused receiver is neither in its slot nor on the operand stack. */
+        final Runnable beginFused = () -> {
+            registerVirtualSlots(nextPC, receiverSlot);
+            if (receiverSource != 0 && receiverRecipe != null) {
+                fusedOperands.add(receiverSlot);
+                fusedOperands.add(receiverRecipe);
+            }
+        };
+        final Runnable endFused = () -> {
+            if (receiverSource != 0 && receiverRecipe != null) {
+                fusedOperands.removeLast();
+                fusedOperands.removeLast();
+            }
+        };
         push(receiverSlot, () -> {
+            beginFused.run();
             switch (numArgs) {
                 case 0 -> {
                     if (receiverSource != 0) {
@@ -1450,9 +1553,45 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     b.endSendN();
                 }
             }
+            endFused.run();
         });
         if (deferred[receiverSlot] != null && numArgs <= 1) {
             deferredTest[receiverSlot] = (expected, jumpPcAndSp) -> {
+                beginFused.run();
+                try {
+                    emitSendTest(selector, numArgs, pcAndSp, jumpPcAndSp, expected, receiverSource, argumentSource, operands);
+                } finally {
+                    endFused.run();
+                }
+            };
+        }
+    }
+
+    /**
+     * The Bytecode DSL interpreter collects many variadic operands in chunks, so their values do
+     * not stay on the operand stack. Make sure that such operands do not contain operations
+     * during which the frame can be observed by loading them from their stack slots.
+     */
+    private void spillLargeVariadic(final Runnable[] operands, final int firstSlot) {
+        if (operands.length > MAX_VARIADIC_OPERANDS_ON_STACK && !(isResumption || isGeneric)) {
+            for (int i = 0; i < operands.length; i++) {
+                final int slot = firstSlot + i;
+                b.beginStoreLocal(stack[slot]);
+                operands[i].run();
+                b.endStoreLocal();
+                operandStack.clear();
+                operands[i] = () -> {
+                    b.emitLoadLocal(stack[slot]);
+                    operandStack.add(slot);
+                };
+            }
+        }
+    }
+
+    private void emitSendTest(final NativeObject selector, final int numArgs, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource, final int argumentSource,
+                    final Runnable[] operands) {
+        {
+            {
                 if (numArgs == 0) {
                     if (receiverSource != 0) {
                         b.emitSend0TestFrom(selector, pcAndSp, jumpPcAndSp, expected, receiverSource);
@@ -1472,7 +1611,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     emitAll(operands);
                     b.endSend1Test();
                 }
-            };
+            }
         }
     }
 
@@ -1486,12 +1625,16 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             emitSend(selector, numArgs, sp, insn.nextPC);
             return;
         }
-        if (specialIndex != SPECIAL_IDENTICAL && specialIndex != SPECIAL_NOT_IDENTICAL && specialIndex != SPECIAL_CLASS) {
-            /* May fall back to a real send. */
-            flushBelowSend(receiverSlot, insn.nextPC);
+        /* All others may fall back to a real send. */
+        final boolean isSend = specialIndex != SPECIAL_IDENTICAL && specialIndex != SPECIAL_NOT_IDENTICAL && specialIndex != SPECIAL_CLASS;
+        if (isSend) {
+            noteSendAbove(receiverSlot);
         }
         final Runnable[] operands = take(receiverSlot, numArgs + 1);
         push(receiverSlot, () -> {
+            if (isSend) {
+                registerVirtualSlots(insn.nextPC, receiverSlot);
+            }
             switch (specialIndex) {
                 case SPECIAL_ADD -> {
                     b.beginPrimAdd(selector, pcAndSp);
@@ -1601,6 +1744,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 };
             } else if (SPECIAL_LESS_THAN <= specialIndex && specialIndex <= SPECIAL_NOT_EQUAL) {
                 deferredTest[receiverSlot] = (expected, jumpPcAndSp) -> {
+                    registerVirtualSlots(insn.nextPC, receiverSlot);
                     switch (specialIndex) {
                         case SPECIAL_LESS_THAN -> {
                             b.beginPrimLessThanTest(selector, pcAndSp, jumpPcAndSp, expected);
