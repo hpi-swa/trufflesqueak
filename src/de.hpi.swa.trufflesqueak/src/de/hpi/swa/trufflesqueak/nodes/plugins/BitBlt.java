@@ -14,6 +14,7 @@ import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
@@ -24,7 +25,6 @@ import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
-import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 import sun.misc.Unsafe;
@@ -123,10 +123,10 @@ public final class BitBlt {
     private int bbW;
     private PointersObject bitBltOop;
     private long bitCount;
-    private int clipHeight;
-    private int clipWidth;
-    private int clipX;
-    private int clipY;
+    private long clipHeight;
+    private long clipWidth;
+    private long clipX;
+    private long clipY;
     private int cmBitsPerColor;
     private int cmFlags;
     private int[] cmLookupTable;
@@ -153,14 +153,14 @@ public final class BitBlt {
     private int destDepth;
     private PointersObject destForm;
     private int destHeight;
-    private int destIndex;
+    private long destIndex;
     private long destMask;
     private boolean destMSB;
     private int destPitch;
     private int destPPW;
     private int destWidth;
-    private int destX;
-    private int destY;
+    private long destX;
+    private long destY;
     @CompilationFinal(dimensions = 1) private static final int[] DITHER_8_LOOKUP = new int[4096];
     @CompilationFinal(dimensions = 1) private static final int[] DITHER_MATRIX_4X4 = {
                     0, 8, 2, 10,
@@ -183,7 +183,7 @@ public final class BitBlt {
     private int[] halftoneBits;
     private int halftoneHeight;
     private int hDir;
-    private int height;
+    private long height;
     @SuppressWarnings("unused") private boolean isWarping;
     private long mask1;
     private long mask2;
@@ -210,8 +210,8 @@ public final class BitBlt {
     private int sourcePitch;
     private int sourcePPW;
     private int sourceWidth;
-    private int sourceX;
-    private int sourceY;
+    private long sourceX;
+    private long sourceY;
     private int srcBitShift;
     private int sx;
     private int sy;
@@ -221,7 +221,10 @@ public final class BitBlt {
     private int warpAlignShift;
     private final int[] warpBitShiftTable = new int[32];
     private int warpSrcMask;
-    private int width;
+    /* Source position of WarpBlt in fixed point, which needs more than 32 bits for large forms. */
+    private long warpX;
+    private long warpY;
+    private long width;
 
     public BitBlt(final SqueakImageContext image) {
         this.image = image;
@@ -380,8 +383,8 @@ public final class BitBlt {
         /* This is the outer loop */
         mask1 = shl(0xFFFF, 16 - srcShift);
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 2 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 2 << 2);
             final int ditherBase = (dstY & 3) << 2;
             /* For pre-increment */
             int ditherIndex = (sx & 3) - 1;
@@ -470,8 +473,8 @@ public final class BitBlt {
         /* This is the outer loop */
         int dstY = dy;
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx << 2);
             /* So we can pre-decrement */
             /* This is the inner loop */
             int deltaX = bbW + 1;
@@ -544,8 +547,8 @@ public final class BitBlt {
         }
         while (--deltaY > 0) {
             adjust = adjust ^ 522133279;
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 4 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 4 << 2);
             /* So we can pre-decrement */
             int deltaX = bbW + 1;
             long srcShift = mask1;
@@ -682,7 +685,7 @@ public final class BitBlt {
                     }
                 }
             }
-            destIndex = dy * destPitch + (div(dx, destPPW) << 2);
+            destIndex = (long) dy * destPitch + (div(dx, destPPW) << 2);
             destDelta = destPitch * vDir - 4 * (nWords * hDir);
         }
     }
@@ -697,49 +700,73 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#clipRange */
     private void clipRange() {
+        /*
+         * The OpenSmalltalk VM clips with 64-bit values. Do the same, so that the sums cannot
+         * overflow for positions and extents that are far outside of the forms.
+         */
+        long clippedSx;
+        long clippedDx;
+        long clippedW;
         if (destX >= clipX) {
-            sx = sourceX;
-            dx = destX;
-            bbW = width;
+            clippedSx = sourceX;
+            clippedDx = destX;
+            clippedW = width;
         } else {
-            sx = sourceX + clipX - destX;
-            bbW = width - (clipX - destX);
-            dx = clipX;
+            clippedSx = sourceX + (clipX - destX);
+            clippedW = width - (clipX - destX);
+            clippedDx = clipX;
         }
-        if (dx + bbW > clipX + clipWidth) {
-            bbW -= dx + bbW - (clipX + clipWidth);
+        if (clippedDx + clippedW > clipX + clipWidth) {
+            clippedW -= clippedDx + clippedW - (clipX + clipWidth);
         }
+        long clippedSy;
+        long clippedDy;
+        long clippedH;
         if (destY >= clipY) {
-            sy = sourceY;
-            dy = destY;
-            bbH = height;
+            clippedSy = sourceY;
+            clippedDy = destY;
+            clippedH = height;
         } else {
-            sy = sourceY + clipY - destY;
-            bbH = height - (clipY - destY);
-            dy = clipY;
+            clippedSy = sourceY + (clipY - destY);
+            clippedH = height - (clipY - destY);
+            clippedDy = clipY;
         }
-        if (dy + bbH > clipY + clipHeight) {
-            bbH -= dy + bbH - (clipY + clipHeight);
+        if (clippedDy + clippedH > clipY + clipHeight) {
+            clippedH -= clippedDy + clippedH - (clipY + clipHeight);
         }
-        if (noSource) {
+        if (!noSource) {
+            if (clippedSx < 0) {
+                clippedDx -= clippedSx;
+                clippedW += clippedSx;
+                clippedSx = 0;
+            }
+            if (clippedSx + clippedW > sourceWidth) {
+                clippedW -= clippedSx + clippedW - sourceWidth;
+            }
+            if (clippedSy < 0) {
+                clippedDy -= clippedSy;
+                clippedH += clippedSy;
+                clippedSy = 0;
+            }
+            if (clippedSy + clippedH > sourceHeight) {
+                clippedH -= clippedSy + clippedH - sourceHeight;
+            }
+        }
+        if (clippedW <= 0 || clippedH <= 0) {
+            /* Nothing to do, the values below are not used. */
+            bbW = bbH = 0;
             return;
         }
-        if (sx < 0) {
-            dx -= sx;
-            bbW += sx;
-            sx = 0;
-        }
-        if (sx + bbW > sourceWidth) {
-            bbW -= sx + bbW - sourceWidth;
-        }
-        if (sy < 0) {
-            dy -= sy;
-            bbH += sy;
-            sy = 0;
-        }
-        if (sy + bbH > sourceHeight) {
-            bbH -= sy + bbH - sourceHeight;
-        }
+        /* A non-empty rectangle is inside of the destination and of the source, if there is one. */
+        assert 0 <= clippedDx && clippedDx + clippedW <= destWidth && 0 <= clippedDy && clippedDy + clippedH <= destHeight;
+        assert noSource || 0 <= clippedSx && clippedSx + clippedW <= sourceWidth && 0 <= clippedSy && clippedSy + clippedH <= sourceHeight;
+        dx = (int) clippedDx;
+        dy = (int) clippedDy;
+        bbW = (int) clippedW;
+        bbH = (int) clippedH;
+        /* Without a source, the source position is not used. */
+        sx = (int) clippedSx;
+        sy = (int) clippedSy;
     }
 
     /* This function is exported for the Balloon engine */
@@ -1040,7 +1067,7 @@ public final class BitBlt {
             return false;
         }
         sourceIndex += (long) wordCount * hInc;
-        destIndex += wordCount * hInc;
+        destIndex += (long) wordCount * hInc;
         return true;
     }
 
@@ -1142,7 +1169,7 @@ public final class BitBlt {
             if (combinationRule == 3) {
                 /* Special inner loop for STORE */
                 if (nWords > 2 && destBits instanceof final int[] destWords) {
-                    final int fromWord = destIndex >>> 2;
+                    final int fromWord = (int) (destIndex >>> 2);
                     Arrays.fill(destWords, fromWord, fromWord + nWords - 2, (int) halftoneWord);
                     destIndex += (nWords - 2) * 4;
                 } else {
@@ -1196,7 +1223,7 @@ public final class BitBlt {
         final int sourcePixMask = MASK_TABLE[sourceDepth];
         final int destPixMask = MASK_TABLE[destDepth];
         final int mapperFlags = cmFlags & ~COLOR_MAP_NEW_STYLE;
-        sourceIndex = sy * sourcePitch + (div(sx, sourcePPW) << 2);
+        sourceIndex = (long) sy * sourcePitch + (div(sx, sourcePPW) << 2);
         final int scrStartBits = sourcePPW - (sx & sourcePPW - 1);
         final int nSourceIncs;
         if (bbW < scrStartBits) {
@@ -1274,14 +1301,14 @@ public final class BitBlt {
     /* Utility routine for computing Warp increments. */
 
     /* BitBltSimulation>>#deltaFrom:to:nSteps: */
-    private static int deltaFromtonSteps(final int x1, final int x2, final int n) {
+    private static long deltaFromtonSteps(final long x1, final long x2, final long n) {
         if (x2 > x1) {
-            return div(x2 - x1 + FIXED_PT1, n + 1) + 1;
+            return (x2 - x1 + FIXED_PT1) / (n + 1) + 1;
         } else {
             if (x2 == x1) {
                 return 0;
             }
-            return -(div(x1 - x2 + FIXED_PT1, n + 1) + 1);
+            return -((x1 - x2 + FIXED_PT1) / (n + 1) + 1);
         }
     }
 
@@ -1318,7 +1345,7 @@ public final class BitBlt {
         /* calculate byte addr and delta, based on first word of data */
         /* Note pitch is bytes and nWords is longs, not bytes */
         hDir = vDir = 1;
-        destIndex = dy * destPitch + (div(dx, destPPW) << 2);
+        destIndex = (long) dy * destPitch + (div(dx, destPPW) << 2);
         /* byte addr delta */
         destDelta = destPitch * vDir - 4 * (nWords * hDir);
     }
@@ -1362,8 +1389,8 @@ public final class BitBlt {
                 dy1 = -1;
             }
         }
-        final int px = Math.abs(MiscUtils.toIntExact(yDelta));
-        final int py = Math.abs(MiscUtils.toIntExact(xDelta));
+        final long px = Math.abs(yDelta);
+        final long py = Math.abs(xDelta);
         /* init null rectangle */
         int affL = 9999;
         int affR = -9999;
@@ -1371,8 +1398,8 @@ public final class BitBlt {
         int affB = -9999;
         if (py > px) {
             /* more horizontal */
-            int p = py / 2;
-            for (int i = 1; i <= py; i++) {
+            long p = py / 2;
+            for (long i = 1; i <= py; i++) {
                 destX += dx1;
                 if ((p -= px) < 0) {
                     destY += dy1;
@@ -1405,8 +1432,8 @@ public final class BitBlt {
             }
         } else {
             /* more vertical */
-            int p = px / 2;
-            for (int i = 1; i <= px; i++) {
+            long p = px / 2;
+            for (long i = 1; i <= px; i++) {
                 destY += dy1;
                 if ((p -= py) < 0) {
                     destX += dx1;
@@ -1486,14 +1513,13 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#fetchIntOrFloat:ofObject: */
-    private static int fetchIntOrFloatofObject(final int fieldIndex, final PointersObject objectPointer) {
-        final Object fieldOop = fetchPointerofObject(fieldIndex, objectPointer);
+    private static long fetchIntOrFloatofObject(final int fieldIndex, final AbstractPointersObject objectPointer) {
+        return intOrFloatValueOf(fetchPointerofObject(fieldIndex, objectPointer));
+    }
+
+    private static long intOrFloatValueOf(final Object fieldOop) {
         if (fieldOop instanceof final Long longValue) {
-            final int intValue = longValue.intValue();
-            if (intValue == longValue) {
-                return intValue;
-            }
-            throw PrimitiveFailed.andTransferToInterpreter(); // Fail because value is too big.
+            return checkSmallInteger(longValue);
         } else if (fieldOop instanceof final FloatObject o) {
             return floatToLong(o.getValue());
         } else if (fieldOop instanceof final Double d) {
@@ -1503,11 +1529,11 @@ public final class BitBlt {
         throw PrimitiveFailed.andTransferToInterpreter();
     }
 
-    private static int floatToLong(final double floatValue) {
+    private static long floatToLong(final double floatValue) {
         if (!(-2.147483648e9 <= floatValue && floatValue <= 2.147483647e9)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        return (int) floatValue;
+        return (long) floatValue;
     }
 
     /*
@@ -1517,26 +1543,9 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#fetchIntOrFloat:ofObject:ifNil: */
-    private static int fetchIntOrFloatofObjectifNil(final int fieldIndex, final PointersObject objectPointer, final long defaultValue) {
+    private static long fetchIntOrFloatofObjectifNil(final int fieldIndex, final AbstractPointersObject objectPointer, final long defaultValue) {
         final Object fieldOop = fetchPointerofObject(fieldIndex, objectPointer);
-        if (fieldOop instanceof final Long longValue) {
-            final int intValue = longValue.intValue();
-            if (intValue == longValue) {
-                return intValue;
-            } else {
-                throw PrimitiveFailed.andTransferToInterpreter(); // Fail because longValue is too
-                                                                  // big.
-            }
-        }
-        if (fieldOop == NilObject.SINGLETON) {
-            return (int) defaultValue;
-        } else if (fieldOop instanceof final Double d) {
-            return floatToLong(d);
-        } else if (fieldOop instanceof final FloatObject o) {
-            return floatToLong(o.getValue());
-        }
-        /* Fail if the value is not an int or float (e.g. Fraction). */
-        throw PrimitiveFailed.andTransferToInterpreter();
+        return fieldOop == NilObject.SINGLETON ? defaultValue : intOrFloatValueOf(fieldOop);
     }
 
     /*
@@ -1676,11 +1685,11 @@ public final class BitBlt {
             return false;
         }
         destPPW = div(32, destDepth);
-        destPitch = div(destWidth + destPPW - 1, destPPW) << 2;
-        final int destBitsSize;
+        destPitch = toIntOrFail(((long) destWidth + destPPW - 1) / destPPW << 2);
+        final long destBitsSize;
         if (isWords(destBitsNative)) {
             destBits = destBitsNative.getIntStorage();
-            destBitsSize = destBitsNative.getIntLength() * Integer.BYTES;
+            destBitsSize = (long) destBitsNative.getIntLength() * Integer.BYTES;
             destBitsBaseOffset = Unsafe.ARRAY_INT_BASE_OFFSET;
         } else if (isBytes(destBitsNative)) {
             destBits = destBitsNative.getByteStorage();
@@ -1688,14 +1697,14 @@ public final class BitBlt {
             destBitsBaseOffset = Unsafe.ARRAY_BYTE_BASE_OFFSET;
         } else if (destBitsNative.isLongType()) {
             destBits = destBitsNative.getLongStorage();
-            destBitsSize = destBitsNative.getLongLength() * Long.BYTES;
+            destBitsSize = (long) destBitsNative.getLongLength() * Long.BYTES;
             destBitsBaseOffset = Unsafe.ARRAY_LONG_BASE_OFFSET;
         } else {
             destBits = destBitsNative.getShortStorage();
-            destBitsSize = destBitsNative.getShortLength() * Short.BYTES;
+            destBitsSize = (long) destBitsNative.getShortLength() * Short.BYTES;
             destBitsBaseOffset = Unsafe.ARRAY_SHORT_BASE_OFFSET;
         }
-        return destBitsSize >= destPitch * destHeight;
+        return destBitsSize >= (long) destPitch * destHeight;
     }
 
     /*
@@ -1790,8 +1799,8 @@ public final class BitBlt {
         if (!(isPointers(sourceForm) && slotSizeOf(sourceForm) >= 4)) {
             return false;
         }
-        sourceWidth = fetchIntOrFloatofObject(FORM.WIDTH, sourceForm);
-        sourceHeight = fetchIntOrFloatofObject(FORM.HEIGHT, sourceForm);
+        sourceWidth = toIntOrFail(fetchIntOrFloatofObject(FORM.WIDTH, sourceForm));
+        sourceHeight = toIntOrFail(fetchIntOrFloatofObject(FORM.HEIGHT, sourceForm));
         if (!(sourceWidth >= 0 && sourceHeight >= 0)) {
             return false;
         }
@@ -1805,11 +1814,11 @@ public final class BitBlt {
             return false;
         }
         sourcePPW = div(32, sourceDepth);
-        sourcePitch = div(sourceWidth + sourcePPW - 1, sourcePPW) << 2;
-        final int sourceBitsSize;
+        sourcePitch = toIntOrFail(((long) sourceWidth + sourcePPW - 1) / sourcePPW << 2);
+        final long sourceBitsSize;
         if (isWords(sourceBitsNative)) {
             sourceBits = sourceBitsNative.getIntStorage();
-            sourceBitsSize = sourceBitsNative.getIntLength() * Integer.BYTES;
+            sourceBitsSize = (long) sourceBitsNative.getIntLength() * Integer.BYTES;
             sourceBitsBaseOffset = Unsafe.ARRAY_INT_BASE_OFFSET;
         } else if (isBytes(sourceBitsNative)) {
             sourceBits = sourceBitsNative.getByteStorage();
@@ -1817,14 +1826,14 @@ public final class BitBlt {
             sourceBitsBaseOffset = Unsafe.ARRAY_BYTE_BASE_OFFSET;
         } else if (sourceBitsNative.isLongType()) {
             sourceBits = sourceBitsNative.getLongStorage();
-            sourceBitsSize = sourceBitsNative.getLongLength() * Long.BYTES;
+            sourceBitsSize = (long) sourceBitsNative.getLongLength() * Long.BYTES;
             sourceBitsBaseOffset = Unsafe.ARRAY_LONG_BASE_OFFSET;
         } else {
             sourceBits = sourceBitsNative.getShortStorage();
-            sourceBitsSize = sourceBitsNative.getShortLength() * Short.BYTES;
+            sourceBitsSize = (long) sourceBitsNative.getShortLength() * Short.BYTES;
             sourceBitsBaseOffset = Unsafe.ARRAY_SHORT_BASE_OFFSET;
         }
-        return sourceBitsSize >= sourcePitch * sourceHeight;
+        return sourceBitsSize >= (long) sourcePitch * sourceHeight;
     }
 
     /*
@@ -1958,8 +1967,8 @@ public final class BitBlt {
         assert destBits != null : "Unexpected `null` value";
         assert sourceBits != null || noSource;
 
-        endOfSource = noSource || sourceBits == null ? 0 : sourcePitch * sourceHeight;
-        endOfDestination = destPitch * destHeight;
+        endOfSource = noSource || sourceBits == null ? 0 : (long) sourcePitch * sourceHeight;
+        endOfDestination = (long) destPitch * destHeight;
         return destBits != null && (sourceBits != null || noSource);
     }
 
@@ -2344,16 +2353,16 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#pickWarpPixelAtX:y: */
-    private int pickWarpPixelAtXy(final int xx, final int yy) {
+    private int pickWarpPixelAtXy(final long xx, final long yy) {
         /*
          * note: it would be much faster if we could just avoid these stupid tests for being inside
          * sourceForm.
          */
-        final int x = xx >>> BINARY_POINT;
-        final int y = yy >>> BINARY_POINT;
-        if (xx < 0 || yy < 0 || x >= sourceWidth || y >= sourceHeight) {
+        if (xx < 0 || yy < 0 || xx >> BINARY_POINT >= sourceWidth || yy >> BINARY_POINT >= sourceHeight) {
             return 0;
         }
+        final int x = (int) (xx >> BINARY_POINT);
+        final int y = (int) (yy >> BINARY_POINT);
         final long srcIndex = (long) y * sourcePitch + ((x >>> warpAlignShift) << 2);
         /* Extract pixel from word */
         final long sourceWord = srcLongAt(srcIndex);
@@ -2480,7 +2489,7 @@ public final class BitBlt {
     /* BitBltSimulation>>#primitiveDisplayString */
     @TruffleBoundary(transferToInterpreterOnException = false)
     public void primitiveDisplayString(final PointersObject bbObj, final NativeObject sourceString, final long startIndex, final long stopIndex, final long[] glyphMap,
-                    final long[] xTable, final int kernDelta) {
+                    final long[] xTable, final long kernDelta) {
         /**
          * Most checks moved to guard of specialization in {@link PrimDisplayStringNode}.
          *
@@ -2508,14 +2517,14 @@ public final class BitBlt {
         final boolean quickBlt = destBits != null && sourceBits != null &&
                         !noSource && sourceForm != destForm && (cmFlags != 0 || sourceMSB != destMSB || sourceDepth != destDepth);
         if (quickBlt) {
-            endOfSource = sourcePitch * sourceHeight;
-            endOfDestination = destPitch * destHeight;
+            endOfSource = (long) sourcePitch * sourceHeight;
+            endOfDestination = (long) destPitch * destHeight;
         } else {
             if (!lockSurfaces()) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
         }
-        final int left = destX;
+        final long left = destX;
         final byte[] sourceStringBytes = sourceString.getByteStorage();
         for (int charIndex = (int) startIndex; charIndex <= stopIndex; charIndex++) {
             final int ascii = Byte.toUnsignedInt(sourceStringBytes[charIndex - 1]);
@@ -2523,8 +2532,8 @@ public final class BitBlt {
             if (glyphIndex < 0 || glyphIndex > maxGlyph) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            sourceX = (int) xTable[glyphIndex];
-            width = (int) (xTable[glyphIndex + 1] - sourceX);
+            sourceX = xTable[glyphIndex];
+            width = xTable[glyphIndex + 1] - sourceX;
             assert !failed();
             clipRange();
             if (bbW > 0 && bbH > 0) {
@@ -2542,7 +2551,7 @@ public final class BitBlt {
             assert !failed();
             destX = destX + width + kernDelta;
         }
-        affectedL = left;
+        affectedL = clampToInt(left);
         if (!quickBlt) {
             unlockSurfaces();
         }
@@ -2680,8 +2689,8 @@ public final class BitBlt {
         /* This is the outer loop */
         mask1 = shl(0xFFFF, 16 - srcShift);
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 2 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 2 << 2);
             final int ditherBase = (dstY & 3) << 2;
             /* For pre-increment */
             int ditherIndex = (sx & 3) - 1;
@@ -2759,8 +2768,8 @@ public final class BitBlt {
         /* This is the outer loop */
         int dstY = dy;
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx << 2);
             /* So we can pre-decrement */
             /* This is the inner loop */
             long deltaX = bbW + 1;
@@ -2906,8 +2915,8 @@ public final class BitBlt {
         }
         while (--deltaY != 0) {
             adjust = adjust ^ 522133279;
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 4 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 4 << 2);
             /* So we can pre-decrement */
             int deltaX = bbW + 1;
             long srcShift = mask1;
@@ -3295,7 +3304,7 @@ public final class BitBlt {
             skew = skew < 0 ? skew + 32 : skew - 32;
         }
         /* calculate increments from end of 1 line to start of next */
-        sourceIndex = sy * sourcePitch + (sx / sourcePPW << 2);
+        sourceIndex = (long) sy * sourcePitch + (sx / sourcePPW << 2);
         sourceDelta = sourcePitch * vDir - 4 * (nWords * hDir);
         if (preload) {
             /* Compensate for extra source word fetched */
@@ -3472,31 +3481,31 @@ public final class BitBlt {
         if (slotSizeOf(bitBltOop) < BB_WARP_BASE + 12) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        int nSteps = height - 1;
+        long nSteps = height - 1;
         if (nSteps <= 0) {
             nSteps = 1;
         }
-        int pAx = fetchIntOrFloatofObject(BB_WARP_BASE, bitBltOop);
-        int words = fetchIntOrFloatofObject(BB_WARP_BASE + 3, bitBltOop);
-        final int deltaP12x = deltaFromtonSteps(pAx, words, nSteps);
+        long pAx = fetchIntOrFloatofObject(BB_WARP_BASE, bitBltOop);
+        long words = fetchIntOrFloatofObject(BB_WARP_BASE + 3, bitBltOop);
+        final long deltaP12x = deltaFromtonSteps(pAx, words, nSteps);
         if (deltaP12x < 0) {
             pAx = words - nSteps * deltaP12x;
         }
-        int pAy = fetchIntOrFloatofObject(BB_WARP_BASE + 1, bitBltOop);
+        long pAy = fetchIntOrFloatofObject(BB_WARP_BASE + 1, bitBltOop);
         words = fetchIntOrFloatofObject(BB_WARP_BASE + 4, bitBltOop);
-        final int deltaP12y = deltaFromtonSteps(pAy, words, nSteps);
+        final long deltaP12y = deltaFromtonSteps(pAy, words, nSteps);
         if (deltaP12y < 0) {
             pAy = words - nSteps * deltaP12y;
         }
-        int pBx = fetchIntOrFloatofObject(BB_WARP_BASE + 9, bitBltOop);
+        long pBx = fetchIntOrFloatofObject(BB_WARP_BASE + 9, bitBltOop);
         words = fetchIntOrFloatofObject(BB_WARP_BASE + 6, bitBltOop);
-        final int deltaP43x = deltaFromtonSteps(pBx, words, nSteps);
+        final long deltaP43x = deltaFromtonSteps(pBx, words, nSteps);
         if (deltaP43x < 0) {
             pBx = words - nSteps * deltaP43x;
         }
-        int pBy = fetchIntOrFloatofObject(BB_WARP_BASE + 10, bitBltOop);
+        long pBy = fetchIntOrFloatofObject(BB_WARP_BASE + 10, bitBltOop);
         words = fetchIntOrFloatofObject(BB_WARP_BASE + 7, bitBltOop);
-        final int deltaP43y = deltaFromtonSteps(pBy, words, nSteps);
+        final long deltaP43y = deltaFromtonSteps(pBy, words, nSteps);
         if (deltaP43y < 0) {
             pBy = words - nSteps * deltaP43y;
         }
@@ -3582,17 +3591,17 @@ public final class BitBlt {
         }
         for (int i = 1; i <= bbH; i++) {
             /* here is the vertical loop... */
-            final int xDelta = deltaFromtonSteps(pAx, pBx, nSteps);
+            final long xDelta = deltaFromtonSteps(pAx, pBx, nSteps);
             if (xDelta >= 0) {
-                sx = pAx;
+                warpX = pAx;
             } else {
-                sx = pBx - nSteps * xDelta;
+                warpX = pBx - nSteps * xDelta;
             }
-            final int yDelta = deltaFromtonSteps(pAy, pBy, nSteps);
+            final long yDelta = deltaFromtonSteps(pAy, pBy, nSteps);
             if (yDelta >= 0) {
-                sy = pAy;
+                warpY = pAy;
             } else {
-                sy = pBy - nSteps * yDelta;
+                warpY = pBy - nSteps * yDelta;
             }
             if (destMSB) {
                 dstBitShift = 32 - ((dx & destPPW - 1) + 1) * destDepth;
@@ -3601,8 +3610,8 @@ public final class BitBlt {
             }
             if (destX < clipX) {
                 /* Advance increments if there was clipping in x */
-                sx += (clipX - destX) * xDelta;
-                sy += (clipX - destX) * yDelta;
+                warpX += (clipX - destX) * xDelta;
+                warpY += (clipX - destX) * yDelta;
             }
             if (!noHalftone) {
                 halftoneWord = halftoneLongAt(dy + i - 1);
@@ -3610,7 +3619,7 @@ public final class BitBlt {
             destMask = mask1;
             /* Here is the inner loop... */
             int nPix = startBits;
-            words = nWords;
+            int wordsLeft = nWords;
             do {
                 final long skewWord;
                 if (smoothingCount == 1) {
@@ -3638,7 +3647,7 @@ public final class BitBlt {
                 }
                 /* begin incDestIndex: */
                 destIndex += 4;
-                if (words == 2) {
+                if (wordsLeft == 2) {
                     /* e.g., is the next word the last word? */
                     /* set mask for last word in this row */
                     destMask = mask2;
@@ -3648,7 +3657,7 @@ public final class BitBlt {
                     destMask = ALL_ONES;
                     nPix = destPPW;
                 }
-            } while (--words > 0);
+            } while (--wordsLeft > 0);
             pAx += deltaP12x;
             pAy += deltaP12y;
             pBx += deltaP43x;
@@ -3696,15 +3705,15 @@ public final class BitBlt {
      * BitBltSimulation>>#warpPickSmoothPixels:xDeltah:yDeltah:xDeltav:yDeltav:sourceMap:smoothing:
      * dstShiftInc:
      */
-    private long warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(final int nPixels, final int xDeltah, final int yDeltah, final int xDeltav,
-                    final int yDeltav, final Object sourceMap, final boolean sourceMapIsWords, final int n, final int dstShiftInc) {
+    private long warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(final int nPixels, final long xDeltah, final long yDeltah, final long xDeltav,
+                    final long yDeltav, final Object sourceMap, final boolean sourceMapIsWords, final int n, final int dstShiftInc) {
         /* nope - too much stuff in here */
         final int dstMask = MASK_TABLE[destDepth];
         long destWord = 0;
-        final int xdh;
-        final int xdv;
-        final int ydh;
-        final int ydv;
+        final long xdh;
+        final long xdv;
+        final long ydh;
+        final long ydv;
         if (n == 2) {
             /* Try avoiding divides for most common n (divide by 2 is generated as shift) */
             xdh = xDeltah / 2;
@@ -3712,15 +3721,15 @@ public final class BitBlt {
             xdv = xDeltav / 2;
             ydv = yDeltav / 2;
         } else {
-            xdh = div(xDeltah, n);
-            ydh = div(yDeltah, n);
-            xdv = div(xDeltav, n);
-            ydv = div(yDeltav, n);
+            xdh = xDeltah / n;
+            ydh = yDeltah / n;
+            xdv = xDeltav / n;
+            ydv = yDeltav / n;
         }
         int i = nPixels;
         do {
-            int x = sx;
-            int y = sy;
+            long x = warpX;
+            long y = warpY;
             /* Pick and average n*n subpixels */
             int a = 0;
             int r = 0;
@@ -3730,8 +3739,8 @@ public final class BitBlt {
             int nPix = 0;
             long j = n;
             do {
-                int xx = x;
-                int yy = y;
+                long xx = x;
+                long yy = y;
                 long k = n;
                 do {
                     int rgb = pickWarpPixelAtXy(xx, yy);
@@ -3792,8 +3801,8 @@ public final class BitBlt {
             }
             destWord = destWord | shl(rgb & dstMask, dstBitShift);
             dstBitShift += dstShiftInc;
-            sx += xDeltah;
-            sy += yDeltah;
+            warpX += xDeltah;
+            warpY += yDeltah;
         } while (--i > 0);
         return destWord;
     }
@@ -3804,7 +3813,7 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#warpPickSourcePixels:xDeltah:yDeltah:xDeltav:yDeltav:dstShiftInc:flags: */
-    private long warpPickSourcePixelsxDeltahyDeltahxDeltavyDeltavdstShiftIncflags(final int nPixels, final int xDeltah, final int yDeltah, final int dstShiftInc, final int mapperFlags) {
+    private long warpPickSourcePixelsxDeltahyDeltahxDeltavyDeltavdstShiftIncflags(final int nPixels, final long xDeltah, final long yDeltah, final int dstShiftInc, final int mapperFlags) {
         final int dstMask = MASK_TABLE[destDepth];
         long destWord = 0;
         int nPix = nPixels;
@@ -3812,22 +3821,22 @@ public final class BitBlt {
             /* a little optimization for (pretty crucial) blits using indexed lookups only */
             /* grab, colormap and mix in pixel */
             do {
-                final long sourcePix = pickWarpPixelAtXy(sx, sy);
+                final long sourcePix = pickWarpPixelAtXy(warpX, warpY);
                 final long destPix = cmLookupTable[(int) (sourcePix & cmMask)];
                 destWord = destWord | shl(destPix & dstMask, dstBitShift);
                 dstBitShift += dstShiftInc;
-                sx += xDeltah;
-                sy += yDeltah;
+                warpX += xDeltah;
+                warpY += yDeltah;
             } while (--nPix > 0);
         } else {
             /* grab, colormap and mix in pixel */
             do {
-                final long sourcePix = pickWarpPixelAtXy(sx, sy);
+                final long sourcePix = pickWarpPixelAtXy(warpX, warpY);
                 final long destPix = mapPixelflags(sourcePix, mapperFlags);
                 destWord = destWord | shl(destPix & dstMask, dstBitShift);
                 dstBitShift += dstShiftInc;
-                sx += xDeltah;
-                sy += yDeltah;
+                warpX += xDeltah;
+                warpY += yDeltah;
             } while (--nPix > 0);
         }
         return destWord;
@@ -3837,13 +3846,38 @@ public final class BitBlt {
      * POLYFILLS
      */
 
+    /**
+     * The OpenSmalltalk VM computes with 64-bit values. Values that are not needed in full are
+     * kept in 32 bits here, so fail for values that do not fit instead of truncating them.
+     */
     private static int fetchIntegerofObject(final int index, final AbstractPointersObject object) {
         final Object value = fetchPointerofObject(index, object);
-        if (value instanceof final Long l) {
-            return MiscUtils.toIntExact(l);
+        if (value instanceof final Long l && (int) (long) l == l) {
+            return (int) (long) l;
         } else {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
+    }
+
+    /** Fail for integers that are LargeIntegers in the OpenSmalltalk VM. */
+    private static long checkSmallInteger(final long value) {
+        if (SqueakImageConstants.SMALL_INTEGER_MIN_VAL <= value && value <= SqueakImageConstants.SMALL_INTEGER_MAX_VAL) {
+            return value;
+        } else {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+    }
+
+    private static int toIntOrFail(final long value) {
+        if ((int) value == value) {
+            return (int) value;
+        } else {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+    }
+
+    private static int clampToInt(final long value) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
     private static PointersObject fetchPointerofObjectOrNull(final int index, final AbstractPointersObject object) {

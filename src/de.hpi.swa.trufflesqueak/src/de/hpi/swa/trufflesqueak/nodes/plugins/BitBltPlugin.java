@@ -99,7 +99,7 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
                 CompilerDirectives.transferToInterpreter();
                 respecializeArrayToLongOrPrimFail(xTable);
             }
-            getContext().bitblt.primitiveDisplayString(receiver, aString, startIndex, stopIndex, glyphMap.getLongStorage(), xTable.getLongStorage(), (int) kernDelta);
+            getContext().bitblt.primitiveDisplayString(receiver, aString, startIndex, stopIndex, glyphMap.getLongStorage(), xTable.getLongStorage(), kernDelta);
             return receiver;
         }
 
