@@ -43,4 +43,50 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "combinationRule: 3; destX: 0 destY: 0 width: 4 height: 4; sourceX: 0; sourceY: 0. f instVarNamed: 'bits' put: 12345. bb " +
                         "tsCopyBits == #failed "));
     }
+
+    /** Positions and extents are clipped with 64-bit arithmetic, as in the OpenSmalltalk VM. */
+    @Test
+    public void testClipFarRight() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb combinationRule: 3; fillColor: Color white; destX: " +
+                        "2147483647 destY: 0 width: 10 height: 4. bb tsCopyBits == bb and: [d bits allSatisfy: [:w | w = 0]] "));
+    }
+
+    @Test
+    public void testClipFarBelow() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb combinationRule: 3; fillColor: Color white; destX: " +
+                        "0 destY: 2147483647 width: 4 height: 10. bb tsCopyBits == bb and: [d bits allSatisfy: [:w | w = 0]] "));
+    }
+
+    @Test
+    public void testClipHugeExtent() {
+        assertTrue((boolean) evaluate("[| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb combinationRule: 3; fillColor: Color white; destX: " +
+                        "2 destY: 2 width: 2147483647 height: 2147483647. bb tsCopyBits. d bits inject: 0 into: [:a :b | a + b]] value = " +
+                        "154618822620 "));
+    }
+
+    @Test
+    public void testClipBeyond32Bits() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb combinationRule: 3; fillColor: Color white; destX: " +
+                        "4294967296 destY: 0 width: 4 height: 4. bb tsCopyBits == bb and: [d bits allSatisfy: [:w | w = 0]] "));
+    }
+
+    @Test
+    public void testBitsTooSmallForHugeForm() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 1. bb := BitBlt toForm: d. d instVarNamed: 'width' put: 2097152 * 32; " +
+                        "instVarNamed: 'height' put: 1024. bb combinationRule: 3; fillColor: Color black; destX: 0 destY: 500 width: 8 height: 1. " +
+                        "bb tsCopyBits == #failed "));
+    }
+
+    @Test
+    public void testRuleBeyond32Bits() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb combinationRule: 4294967299; fillColor: Color " +
+                        "white; destX: 0 destY: 0 width: 4 height: 4. bb tsCopyBits == #failed "));
+    }
+
+    @Test
+    public void testDisplayStringLargeKern() {
+        assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
+                        "s; combinationRule: 3; destX: 0 destY: 0 width: 8 height: 16; sourceX: 0; sourceY: 0. bb tsDisplayString: 'abc' from: 1 " +
+                        "to: 3 map: (Array new: 256 withAll: 0) xTable: #(0 8 16) kern: 4294967297. bb instVarNamed: 'destX'] value = 12884901915 "));
+    }
 }
