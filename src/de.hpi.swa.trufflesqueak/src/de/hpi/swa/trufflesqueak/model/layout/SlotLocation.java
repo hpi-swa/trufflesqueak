@@ -12,6 +12,7 @@ import org.graalvm.collections.EconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.SlowPathException;
@@ -115,34 +116,42 @@ public abstract class SlotLocation {
 
     public abstract void unset(AbstractPointersObject object);
 
+    @Idempotent
     public boolean isUninitialized() {
         return false;
     }
 
+    @Idempotent
     public boolean isPrimitive() {
         return false;
     }
 
+    @Idempotent
     public boolean isGeneric() {
         return false;
     }
 
+    @Idempotent
     public boolean isBool() {
         return false;
     }
 
+    @Idempotent
     public boolean isChar() {
         return false;
     }
 
+    @Idempotent
     public boolean isLong() {
         return false;
     }
 
+    @Idempotent
     public boolean isDouble() {
         return false;
     }
 
+    @Idempotent
     public boolean isExtension() {
         return false;
     }
@@ -158,11 +167,13 @@ public abstract class SlotLocation {
      */
 
     /** The address of the field of an inline location or the offset of an extension location. */
+    @Idempotent
     public long getAddressOrOffset() {
         throw CompilerDirectives.shouldNotReachHere("Location without address or offset");
     }
 
     /** The bit of a primitive location in the primitive used map, otherwise zero. */
+    @Idempotent
     public int getUsedMask() {
         return 0;
     }
@@ -499,14 +510,14 @@ public abstract class SlotLocation {
     private static final class BoolInlineSlotLocation extends BoolLocation {
         private final long address;
 
-        @Override
-        public long getAddressOrOffset() {
-            return address;
-        }
-
         private BoolInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return address;
         }
 
         @Override
@@ -566,14 +577,14 @@ public abstract class SlotLocation {
     private static final class BoolExtensionSlotLocation extends BoolLocation {
         private final long offset;
 
-        @Override
-        public long getAddressOrOffset() {
-            return offset;
-        }
-
         private BoolExtensionSlotLocation(final int index) {
             super(index);
             offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
         }
 
         @Override
@@ -640,14 +651,14 @@ public abstract class SlotLocation {
     private static final class CharInlineSlotLocation extends CharLocation {
         private final long address;
 
-        @Override
-        public long getAddressOrOffset() {
-            return address;
-        }
-
         private CharInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return address;
         }
 
         @Override
@@ -707,14 +718,14 @@ public abstract class SlotLocation {
     private static final class CharExtensionSlotLocation extends CharLocation {
         private final long offset;
 
-        @Override
-        public long getAddressOrOffset() {
-            return offset;
-        }
-
         private CharExtensionSlotLocation(final int index) {
             super(index);
             offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
         }
 
         @Override
@@ -781,14 +792,14 @@ public abstract class SlotLocation {
     private static final class LongInlineSlotLocation extends LongLocation {
         private final long address;
 
-        @Override
-        public long getAddressOrOffset() {
-            return address;
-        }
-
         private LongInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return address;
         }
 
         @Override
@@ -848,14 +859,14 @@ public abstract class SlotLocation {
     private static final class LongExtensionSlotLocation extends LongLocation {
         private final long offset;
 
-        @Override
-        public long getAddressOrOffset() {
-            return offset;
-        }
-
         private LongExtensionSlotLocation(final int index) {
             super(index);
             offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
         }
 
         @Override
@@ -922,14 +933,14 @@ public abstract class SlotLocation {
     private static final class DoubleInlineSlotLocation extends DoubleLocation {
         private final long address;
 
-        @Override
-        public long getAddressOrOffset() {
-            return address;
-        }
-
         private DoubleInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return address;
         }
 
         @Override
@@ -989,14 +1000,14 @@ public abstract class SlotLocation {
     private static final class DoubleExtensionSlotLocation extends DoubleLocation {
         private final long offset;
 
-        @Override
-        public long getAddressOrOffset() {
-            return offset;
-        }
-
         private DoubleExtensionSlotLocation(final int index) {
             super(index);
             offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
+        }
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
         }
 
         @Override
@@ -1063,13 +1074,13 @@ public abstract class SlotLocation {
     private static final class ObjectInlineSlotLocation extends GenericLocation {
         private final long address;
 
+        private ObjectInlineSlotLocation(final int index) {
+            address = OBJECT_ADDRESSES[index];
+        }
+
         @Override
         public long getAddressOrOffset() {
             return address;
-        }
-
-        private ObjectInlineSlotLocation(final int index) {
-            address = OBJECT_ADDRESSES[index];
         }
 
         @Override
@@ -1098,13 +1109,13 @@ public abstract class SlotLocation {
     private static final class ObjectExtensionSlotLocation extends GenericLocation {
         private final long offset;
 
+        private ObjectExtensionSlotLocation(final int index) {
+            offset = UnsafeUtils.toObjectsOffset(index - NUM_OBJECT_INLINE_LOCATIONS);
+        }
+
         @Override
         public long getAddressOrOffset() {
             return offset;
-        }
-
-        private ObjectExtensionSlotLocation(final int index) {
-            offset = UnsafeUtils.toObjectsOffset(index - NUM_OBJECT_INLINE_LOCATIONS);
         }
 
         @Override

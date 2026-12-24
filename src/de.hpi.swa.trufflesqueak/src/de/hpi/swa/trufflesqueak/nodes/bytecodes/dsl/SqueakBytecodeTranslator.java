@@ -141,15 +141,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static final boolean USE_FUSED_SENDS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-fused-sends");
     private static final boolean USE_VIRTUAL_SLOTS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-virtual-slots");
     private static final boolean USE_IF_REGIONS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-if-regions");
-    /* Read at run time (also in native images), for experiments. */
-    private static Boolean useArrayOperations;
-
-    private static boolean useArrayOperations() {
-        if (useArrayOperations == null) {
-            useArrayOperations = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-array-operations");
-        }
-        return useArrayOperations;
-    }
+    private static final boolean USE_ARRAY_OPERATIONS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-array-operations");
 
     /** For debugging: dump the bytecode of methods whose name contains the given string. */
     private static final String DUMP_FILTER = System.getProperty("trufflesqueak.bytecode-dsl.dump");
@@ -612,6 +604,12 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             // Checkstyle: stop
             System.err.println("=== " + code + (translator.isResumption ? " (resume)" : "") + (translator.isGeneric ? " (generic)" : ""));
             System.err.println(root.dump());
+            /* And again at exit, to see the state of quickening. */
+            final String name = code + (translator.isResumption ? " (resume)" : "") + (translator.isGeneric ? " (generic)" : "");
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                System.err.println("=== at exit: " + name);
+                System.err.println(root.dump());
+            }));
             // Checkstyle: resume
         }
         return root;
@@ -1303,8 +1301,9 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             case SqueakBytecodeIR.STORE_REMOTE_TEMP -> {
                 final Runnable value = takeForStore(sp, insn.c != 0);
                 b.beginStoreRemoteTemp(insn.a);
-                emitPushTemp(insn.b);
                 value.run();
+                /* After the value: its expression expects only stack values on the operand stack. */
+                emitPushTemp(insn.b);
                 b.endStoreRemoteTemp();
             }
             case SqueakBytecodeIR.PUSH_NEW_ARRAY -> {
@@ -1511,6 +1510,10 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         if (pop) {
             flush(sp - 1);
             return take(sp - 1);
+        } else if (deferred[sp - 1] != null && deferredRecipe[sp - 1] != null) {
+            /* Values that can be recomputed at any time are simply computed twice (see DUP). */
+            flush(sp - 1);
+            return deferred[sp - 1];
         } else {
             spill(sp);
             return () -> b.emitLoadLocal(stack[sp - 1]);
@@ -1624,28 +1627,24 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
 
     private void emitSendTest(final NativeObject selector, final int numArgs, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource, final int argumentSource,
                     final Runnable[] operands) {
-        {
-            {
-                if (numArgs == 0) {
-                    if (receiverSource != 0) {
-                        b.emitSend0TestFrom(selector, pcAndSp, jumpPcAndSp, expected, receiverSource);
-                    } else {
-                        b.beginSend0Test(selector, pcAndSp, jumpPcAndSp, expected);
-                        emitAll(operands);
-                        b.endSend0Test();
-                    }
-                } else if (argumentSource != 0) {
-                    b.emitSend1TestFrom2(selector, pcAndSp, jumpPcAndSp, expected, receiverSource, argumentSource);
-                } else if (receiverSource != 0) {
-                    b.beginSend1TestFrom(selector, pcAndSp, jumpPcAndSp, expected, receiverSource);
-                    operands[1].run();
-                    b.endSend1TestFrom();
-                } else {
-                    b.beginSend1Test(selector, pcAndSp, jumpPcAndSp, expected);
-                    emitAll(operands);
-                    b.endSend1Test();
-                }
+        if (numArgs == 0) {
+            if (receiverSource != 0) {
+                b.emitSend0TestFrom(selector, pcAndSp, jumpPcAndSp, expected, receiverSource);
+            } else {
+                b.beginSend0Test(selector, pcAndSp, jumpPcAndSp, expected);
+                emitAll(operands);
+                b.endSend0Test();
             }
+        } else if (argumentSource != 0) {
+            b.emitSend1TestFrom2(selector, pcAndSp, jumpPcAndSp, expected, receiverSource, argumentSource);
+        } else if (receiverSource != 0) {
+            b.beginSend1TestFrom(selector, pcAndSp, jumpPcAndSp, expected, receiverSource);
+            operands[1].run();
+            b.endSend1TestFrom();
+        } else {
+            b.beginSend1Test(selector, pcAndSp, jumpPcAndSp, expected);
+            emitAll(operands);
+            b.endSend1Test();
         }
     }
 
@@ -1846,8 +1845,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         return switch (specialIndex) {
             case SPECIAL_ADD, SPECIAL_SUBTRACT, SPECIAL_LESS_THAN, SPECIAL_GREATER_THAN, SPECIAL_LESS_OR_EQUAL, SPECIAL_GREATER_OR_EQUAL, SPECIAL_EQUAL, SPECIAL_NOT_EQUAL, SPECIAL_MULTIPLY, SPECIAL_DIV, //
                 SPECIAL_DIVIDE, SPECIAL_MOD, SPECIAL_BIT_SHIFT, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
-            case SPECIAL_AT -> useArrayOperations() && !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-at") && numArgs == 1;
-            case SPECIAL_AT_PUT -> useArrayOperations() && !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-at-put") && numArgs == 2;
+            case SPECIAL_AT -> USE_ARRAY_OPERATIONS && numArgs == 1;
+            case SPECIAL_AT_PUT -> USE_ARRAY_OPERATIONS && numArgs == 2;
             case SPECIAL_SIZE, SPECIAL_CLASS, SPECIAL_VALUE -> numArgs == 0;
             default -> false;
         };

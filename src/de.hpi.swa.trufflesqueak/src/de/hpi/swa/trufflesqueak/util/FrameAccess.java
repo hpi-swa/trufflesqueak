@@ -208,7 +208,8 @@ public final class FrameAccess {
             } else if (recipe instanceof final LiteralRecipe literal) {
                 return code.getAndResolveLiteral(literal.index);
             } else if (recipe instanceof final TempRecipe temp) {
-                return getStackValue(frame, temp.index);
+                /* A temporary that is read is in its slot or an argument, never virtual itself. */
+                return temp.index < numArgsAndCopied ? frame.getArguments()[ArgumentIndices.ARGUMENTS_START + temp.index] : getDSLSlotValue(frame, temp.index);
             } else if (recipe instanceof final OperandRecipe operand) {
                 /* The operand stack follows the locals of the frame. */
                 return getDSLSlotValue(frame, numStackSlots + operand.depth);
@@ -405,6 +406,13 @@ public final class FrameAccess {
 
     /* Not derived from the arguments length, which includes the parent frame in OSR frames. */
     public static int getNumArguments(final Frame frame) {
+        if (BYTECODE_DSL) {
+            /*
+             * The number of temporaries that the code of the frame reads from the arguments. Frames
+             * of blocks can exist without a closure (contexts created by the image).
+             */
+            return getDSLInfo(frame).numArgsAndCopied;
+        }
         final BlockClosureObject closure = getClosure(frame);
         return closure == null ? getCodeObject(frame).getNumArgs() : closure.getNumArgs() + closure.getNumCopied();
     }
@@ -782,16 +790,32 @@ public final class FrameAccess {
     }
 
     public static void pushToStack(final VirtualFrame frame, final Object value) {
+        if (BYTECODE_DSL) {
+            /*
+             * Used before process switches, for which the frame has to be materialized anyway. The
+             * values of virtual slots are stored with slot indices that are not constant.
+             */
+            pushToMaterializedStack(frame.materialize(), value);
+            return;
+        }
         final int stackPointer = FrameAccess.getStackPointer(frame) + 1;
         assert stackPointer <= FrameAccess.getCodeObject(frame).getMaxStackSize() : "Bad stack pointer";
         FrameAccess.setStackPointer(frame, stackPointer);
         FrameAccess.setStackValue(frame, stackPointer - 1, value);
     }
 
+    @TruffleBoundary
+    private static void pushToMaterializedStack(final MaterializedFrame frame, final Object value) {
+        final int stackPointer = getStackPointer(frame) + 1;
+        assert stackPointer <= getCodeObject(frame).getMaxStackSize() : "Bad stack pointer";
+        setStackPointer(frame, stackPointer);
+        setStackValue(frame, stackPointer - 1, value);
+    }
+
     public static void terminateFrame(final Frame frame) {
         if (BYTECODE_DSL) {
-            /* The stack of a terminated frame is unreachable (see clearStackSlots). */
-            frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.DEAD_FLAG);
+            /* Keeps the sp: the temporaries of a context can still be read after it has returned. */
+            frame.setLong(DSLFrameInfo.PC_AND_SP, getDSLPCAndSP(frame) & DSLFrameInfo.SP_MASK | DSLFrameInfo.DEAD_FLAG);
         } else {
             setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);
         }

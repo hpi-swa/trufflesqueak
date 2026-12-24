@@ -10,6 +10,7 @@ import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NeverDefault;
+import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -47,6 +48,13 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess;
  * ({@code null}) and sends fall back to an indirect dispatch.
  */
 public final class DSLSendNodes {
+    private static final String[] READONLY_BINDING_CLASSES = {"ClassBinding", "ReadOnlyVariableBinding"};
+
+    private static final Assumption[] NEVER_VALID = {Assumption.NEVER_VALID};
+
+    /** Number of layouts per instance variable access before it uses the generic nodes. */
+    public static final int POINTERS_LAYOUT_LIMIT = 3;
+
     private DSLSendNodes() {
     }
 
@@ -118,9 +126,6 @@ public final class DSLSendNodes {
         return DispatchDirectedSuperNaryNodeGen.create(selector);
     }
 
-
-    private static final Assumption[] NEVER_VALID = {Assumption.NEVER_VALID};
-
     /**
      * Returns the assumptions under which a send of the selector to instances of the class runs
      * the given primitive. They are never valid if the class understands the selector differently.
@@ -128,6 +133,15 @@ public final class DSLSendNodes {
     public static Assumption[] primitiveAssumptions(final ClassObject lookupClass, final NativeObject selector, final int numArgs, final int primitiveIndex) {
         final Assumption[] assumptions = DispatchUtils.createAssumptionsForPrimitive(lookupClass, selector, numArgs, primitiveIndex);
         return assumptions != null ? assumptions : NEVER_VALID;
+    }
+
+    /** The class whose instances the array operations have fast paths for. */
+    public static ClassObject arrayClass(final SqueakBytecodeRootNode root) {
+        return root.getImage().arrayClass;
+    }
+
+    public static boolean isArray(final SqueakBytecodeRootNode root, final ArrayObject object) {
+        return object.getSqueakClass() == root.getImage().arrayClass;
     }
 
     /** Whether the one-based index is within the given size. */
@@ -145,9 +159,6 @@ public final class DSLSendNodes {
         return array.getByte(index - 1) != ArrayObject.BOOLEAN_NIL_TAG;
     }
 
-    /** Number of layouts per instance variable access before it uses the generic nodes. */
-    public static final int POINTERS_LAYOUT_LIMIT = 3;
-
     /** Whether the object is a plain pointers object (guard of the instance variable operations). */
     public static boolean isPointersObject(final Object object) {
         return object instanceof PointersObject;
@@ -160,8 +171,6 @@ public final class DSLSendNodes {
     /*
      * Forwarding pointers
      */
-
-    private static final String[] READONLY_BINDING_CLASSES = {"ClassBinding", "ReadOnlyVariableBinding"};
 
     /**
      * Returns the value of the literal variable with the given index if its binding is read-only
@@ -176,6 +185,7 @@ public final class DSLSendNodes {
         return null;
     }
 
+    @NonIdempotent
     public static boolean isForwarded(final Object value) {
         return value instanceof final AbstractSqueakObjectWithClassAndHash object && !object.isNotForwarded();
     }

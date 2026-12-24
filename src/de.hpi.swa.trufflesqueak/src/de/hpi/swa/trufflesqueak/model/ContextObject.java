@@ -921,7 +921,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         // Resolve method and closure
         final BlockClosureObject closure;
         final CompiledCodeObject methodOrBlock;
-        final int numArgs;
+        int numArgs;
 
         if (closureOrNil == NilObject.SINGLETON) {
             closure = null;
@@ -931,6 +931,10 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
             closure = (BlockClosureObject) closureOrNil;
             methodOrBlock = closure.isAFullBlockClosure() ? code : closure.getCompiledBlock();
             numArgs = closure.getNumArgs() + closure.getNumCopied();
+        }
+        if (FrameAccess.BYTECODE_DSL) {
+            /* The code reads these temporaries from the arguments, also in blocks without a closure. */
+            numArgs = methodOrBlock.getNumArgsAndCopied();
         }
 
         // Validate instruction pointer bounds before allocating frame objects

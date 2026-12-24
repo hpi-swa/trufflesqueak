@@ -68,12 +68,6 @@ public final class DispatchUtils {
     }
 
     /**
-     * Creates the assumptions for the result of a lookup in {@code startClass} that resolved to
-     * {@code target}.
-     *
-     * @param selector the selector, or {@code null} if unknown
-     */
-    /**
      * Returns the assumptions under which a send of the selector to instances of the class runs
      * the primitive with the given index, or {@code null} if the send does something else.
      */
@@ -85,6 +79,12 @@ public final class DispatchUtils {
         return null;
     }
 
+    /**
+     * Creates the assumptions for the result of a lookup in {@code startClass} that resolved to
+     * {@code target}.
+     *
+     * @param selector the selector, or {@code null} if unknown
+     */
     static Assumption[] createAssumptions(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
         if (selector != null) {
             return new Assumption[]{createLookupAssumption(startClass, lookupResult, selector, target)};

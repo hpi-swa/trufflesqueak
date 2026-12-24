@@ -20,7 +20,7 @@ import com.oracle.truffle.api.bytecode.Return;
 import com.oracle.truffle.api.bytecode.Variadic;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
-import com.oracle.truffle.api.dsl.Cached.Shared;
+import com.oracle.truffle.api.dsl.Cached.Exclusive;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -58,6 +58,9 @@ import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.DSLReceiverVariableNodes.WriteBooleanNode;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.DSLReceiverVariableNodes.WriteDoubleNode;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.DSLReceiverVariableNodes.WriteLongNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
@@ -141,6 +144,10 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
     public final CompiledCodeObject getCode() {
         return code;
+    }
+
+    final SqueakImageContext getImage() {
+        return image;
     }
 
     /** Whether this root has code for the given pc and sp (resumption roots only). */
@@ -528,7 +535,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushReceiverVariable {
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout",
+                        "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static Object doObject(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
                         @Bind("getReceiver(frame)") final Object receiverObject,
                         @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
@@ -536,11 +544,12 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @Bind final Node node,
-                        @Shared("followProfile") @Cached final InlinedConditionProfile followProfile) {
+                        @Exclusive @Cached final InlinedConditionProfile followProfile) {
             return DSLSendNodes.followForwarded(SlotLocation.readObject(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset), node, followProfile);
         }
 
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isLong()", "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isLong()",
+                        "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static long doLong(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
                         @Bind("getReceiver(frame)") final Object receiverObject,
                         @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
@@ -551,7 +560,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
             return SlotLocation.readLong(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset);
         }
 
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isDouble()", "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isDouble()",
+                        "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static double doDouble(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
                         @Bind("getReceiver(frame)") final Object receiverObject,
                         @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
@@ -562,7 +572,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
             return SlotLocation.readDouble(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset);
         }
 
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isBool()", "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isBool()",
+                        "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static boolean doBoolean(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
                         @Bind("getReceiver(frame)") final Object receiverObject,
                         @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
@@ -577,7 +588,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         static Object doGeneric(final VirtualFrame frame, final int index,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node,
-                        @Shared("followProfile") @Cached final InlinedConditionProfile followProfile) {
+                        @Exclusive @Cached final InlinedConditionProfile followProfile) {
             return DSLSendNodes.followForwarded(at0Node.execute(node, FrameAccess.getReceiver(frame), index), node, followProfile);
         }
     }
@@ -596,10 +607,10 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushLiteralVariable {
         /* The value of a read-only binding (e.g., of a class) is cached. */
-        @Specialization(guards = {"cachedValue != null", "!isForwarded(cachedValue)"}, limit = "1")
+        @Specialization(guards = {"cachedValue != null", "!isForwarded(cachedValue)"}, excludeForUncached = true)
         static Object doReadOnly(@SuppressWarnings("unused") final int index,
                         @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
-                        @Cached("readOnlyBindingValueOrNull(root, index)") final Object cachedValue) {
+                        @Cached(value = "readOnlyBindingValueOrNull(root, index)", neverDefault = false) final Object cachedValue) {
             return cachedValue;
         }
 
@@ -714,11 +725,16 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * ========================================================================================
      */
 
-    /** Stores into an instance variable of the receiver (see PushReceiverVariable). */
+    /**
+     * Stores into an instance variable of the receiver (see PushReceiverVariable). Only the
+     * specialization for objects caches the location itself: specializations with unboxed
+     * operands must not have guards on cached values (see DSLReceiverVariableNodes).
+     */
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class StoreReceiverVariable {
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout",
+                        "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT", excludeForUncached = true)
         static void doObject(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final Object value,
                         @Bind("getReceiver(frame)") final Object receiverObject,
                         @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
@@ -728,41 +744,32 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
             SlotLocation.writeObject(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, value);
         }
 
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isLong()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
-        static void doLong(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final long value,
-                        @Bind("getReceiver(frame)") final Object receiverObject,
-                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
-                        @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
-                        @Cached("location.isExtension()") final boolean isExtension,
-                        @Cached("location.getAddressOrOffset()") final long addressOrOffset,
-                        @Cached("location.getUsedMask()") final int usedMask) {
-            SlotLocation.writeLong(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, usedMask, value);
+        @Specialization
+        static void doLong(final VirtualFrame frame, final int index, final long value,
+                        @Bind final Node node,
+                        @Cached final WriteLongNode writeNode) {
+            writeNode.execute(node, FrameAccess.getReceiver(frame), index, value);
         }
 
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isDouble()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
-        static void doDouble(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final double value,
-                        @Bind("getReceiver(frame)") final Object receiverObject,
-                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
-                        @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
-                        @Cached("location.isExtension()") final boolean isExtension,
-                        @Cached("location.getAddressOrOffset()") final long addressOrOffset,
-                        @Cached("location.getUsedMask()") final int usedMask) {
-            SlotLocation.writeDouble(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, usedMask, value);
+        @Specialization
+        static void doDouble(final VirtualFrame frame, final int index, final double value,
+                        @Bind final Node node,
+                        @Cached final WriteDoubleNode writeNode) {
+            writeNode.execute(node, FrameAccess.getReceiver(frame), index, value);
         }
 
-        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isBool()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
-        static void doBoolean(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final boolean value,
-                        @Bind("getReceiver(frame)") final Object receiverObject,
-                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
-                        @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
-                        @Cached("location.isExtension()") final boolean isExtension,
-                        @Cached("location.getAddressOrOffset()") final long addressOrOffset,
-                        @Cached("location.getUsedMask()") final int usedMask) {
-            SlotLocation.writeBoolean(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, usedMask, value);
+        @Specialization
+        static void doBoolean(final VirtualFrame frame, final int index, final boolean value,
+                        @Bind final Node node,
+                        @Cached final WriteBooleanNode writeNode) {
+            writeNode.execute(node, FrameAccess.getReceiver(frame), index, value);
         }
 
-        /* Also handles values that the current location of the variable cannot store. */
-        @Specialization(replaces = {"doObject", "doLong", "doDouble", "doBoolean"})
+        /*
+         * Also handles objects that the current location of the variable cannot store. Does not
+         * replace doObject: the first store into a variable changes the layout.
+         */
+        @Specialization
         static void doGeneric(final VirtualFrame frame, final int index, final Object value,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAtPut0Node atPut0Node) {
@@ -782,11 +789,15 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
+    /**
+     * The value is the first operand: nothing but the values of the Squeak stack may be on the
+     * operand stack while the value is computed (see DSLFrameInfo.OperandRecipe).
+     */
     @Operation
     @ConstantOperand(type = int.class, name = "indexInVector")
     public static final class StoreRemoteTemp {
         @Specialization
-        static void doStore(final int indexInVector, final Object tempVector, final Object value,
+        static void doStore(final int indexInVector, final Object value, final Object tempVector,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAtPut0Node atPut0Node) {
             atPut0Node.execute(node, tempVector, indexInVector, value);
@@ -1050,7 +1061,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "argumentSource")
     public static final class Send1TestFrom2 {
         @Specialization
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource, final int argumentSource,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource,
+                        final int argumentSource,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile receiverProfile,
@@ -1086,7 +1098,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class SuperSend {
         @Specialization
         static Object doSend(final VirtualFrame frame, @SuppressWarnings("unused") final NativeObject selector, final int pcAndSp, final Object receiver, @Variadic final Object[] arguments,
-                        @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached("createDispatchSuper(root, selector)") final DispatchSuperNaryNode dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
@@ -1350,40 +1362,46 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /**
-     * {@code at:} with fast paths for arrays. They are only used for classes whose {@code at:} is
-     * the basic primitive (the assumptions are the ones of a regular send).
+     * {@code at:} with fast paths for instances of Array, as long as its {@code at:} is the basic
+     * primitive (the assumptions are the ones of a regular send). The guards do not use cached
+     * values on purpose (see DSLReceiverVariableNodes).
      */
     @Operation
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimAt {
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isObjectType()", "isInBounds(index, receiver.getObjectLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isObjectType()",
+                        "isInBounds(index, receiver.getObjectLength())"}, assumptions = "assumptions", excludeForUncached = true)
         static Object doObjects(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions,
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 1, 60)", dimensions = 1, neverDefault = true) final Assumption[] assumptions,
                         @Bind final Node node,
-                        @Cached final InlinedConditionProfile followProfile) {
+                        @Exclusive @Cached final InlinedConditionProfile followProfile) {
             return DSLSendNodes.followForwarded(receiver.getObject(index - 1), node, followProfile);
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isLongType()", "isInBounds(index, receiver.getLongLength())", "hasLongAt(receiver, index)"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isLongType()", "isInBounds(index, receiver.getLongLength())",
+                        "hasLongAt(receiver, index)"}, assumptions = "assumptions", excludeForUncached = true)
         static long doLongs(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions) {
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 1, 60)", dimensions = 1, neverDefault = true) final Assumption[] assumptions) {
             return receiver.getLong(index - 1);
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isBooleanType()", "isInBounds(index, receiver.getBooleanLength())", "hasBooleanAt(receiver, index)"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isBooleanType()", "isInBounds(index, receiver.getBooleanLength())",
+                        "hasBooleanAt(receiver, index)"}, assumptions = "assumptions", excludeForUncached = true)
         static boolean doBooleans(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions) {
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 1, 60)", dimensions = 1, neverDefault = true) final Assumption[] assumptions) {
             return receiver.getByte(index - 1) == ArrayObject.BOOLEAN_TRUE_TAG;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isEmptyType()", "isInBounds(index, receiver.getEmptyLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
-        static Object doEmpty(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final ArrayObject receiver, @SuppressWarnings("unused") final long index,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions) {
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isEmptyType()",
+                        "isInBounds(index, receiver.getEmptyLength())"}, assumptions = "assumptions", excludeForUncached = true)
+        static Object doEmpty(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final ArrayObject receiver,
+                        @SuppressWarnings("unused") final long index,
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 1, 60)", dimensions = 1, neverDefault = true) final Assumption[] assumptions) {
             return NilObject.SINGLETON;
         }
 
@@ -1393,7 +1411,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
-                        @Cached final InlinedConditionProfile followProfile) {
+                        @Exclusive @Cached final InlinedConditionProfile followProfile) {
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile);
         }
@@ -1404,26 +1422,31 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimAtPut {
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isObjectType()", "isInBounds(index, receiver.getObjectLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
-        static Object doObjects(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index, final Object value,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 2, 61)", dimensions = 1) final Assumption[] assumptions) {
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isObjectType()",
+                        "isInBounds(index, receiver.getObjectLength())"}, assumptions = "assumptions", excludeForUncached = true)
+        static Object doObjects(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
+                        final Object value,
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 2, 61)", dimensions = 1, neverDefault = true) final Assumption[] assumptions) {
             receiver.setObject(index - 1, value);
             return value;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isLongType()", "isInBounds(index, receiver.getLongLength())", "!isLongNilTag(value)"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isLongType()", "isInBounds(index, receiver.getLongLength())",
+                        "!isLongNilTag(value)"}, assumptions = "assumptions", excludeForUncached = true)
         static long doLongs(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index, final long value,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 2, 61)", dimensions = 1) final Assumption[] assumptions) {
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 2, 61)", dimensions = 1, neverDefault = true) final Assumption[] assumptions) {
             receiver.setLong(index - 1, value);
             return value;
         }
 
-        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isBooleanType()", "isInBounds(index, receiver.getBooleanLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
-        static boolean doBooleans(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index, final boolean value,
-                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
-                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 2, 61)", dimensions = 1) final Assumption[] assumptions) {
+        @Specialization(guards = {"isArray(root, receiver)", "receiver.isBooleanType()",
+                        "isInBounds(index, receiver.getBooleanLength())"}, assumptions = "assumptions", excludeForUncached = true)
+        static boolean doBooleans(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
+                        final boolean value,
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(arrayClass(root), selector, 2, 61)", dimensions = 1, neverDefault = true) final Assumption[] assumptions) {
             receiver.setByte(index - 1, value ? ArrayObject.BOOLEAN_TRUE_TAG : ArrayObject.BOOLEAN_FALSE_TAG);
             return value;
         }
@@ -1757,12 +1780,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class PrimLessThanTest {
         @Specialization
-        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final long lhs, final long rhs) {
+        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final long lhs, final long rhs) {
             return lhs < rhs == expected;
         }
 
         @Specialization
-        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final double lhs, final double rhs) {
+        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final double lhs, final double rhs) {
             return lhs < rhs == expected;
         }
 
@@ -1785,12 +1810,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class PrimGreaterThanTest {
         @Specialization
-        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final long lhs, final long rhs) {
+        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final long lhs, final long rhs) {
             return lhs > rhs == expected;
         }
 
         @Specialization
-        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final double lhs, final double rhs) {
+        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final double lhs, final double rhs) {
             return lhs > rhs == expected;
         }
 
@@ -1813,12 +1840,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class PrimLessOrEqualTest {
         @Specialization
-        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final long lhs, final long rhs) {
+        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final long lhs, final long rhs) {
             return lhs <= rhs == expected;
         }
 
         @Specialization
-        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final double lhs, final double rhs) {
+        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final double lhs, final double rhs) {
             return lhs <= rhs == expected;
         }
 
@@ -1841,12 +1870,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class PrimGreaterOrEqualTest {
         @Specialization
-        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final long lhs, final long rhs) {
+        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final long lhs, final long rhs) {
             return lhs >= rhs == expected;
         }
 
         @Specialization
-        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final double lhs, final double rhs) {
+        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final double lhs, final double rhs) {
             return lhs >= rhs == expected;
         }
 
@@ -1869,12 +1900,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class PrimEqualTest {
         @Specialization
-        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final long lhs, final long rhs) {
+        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final long lhs, final long rhs) {
             return lhs == rhs == expected;
         }
 
         @Specialization
-        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final double lhs, final double rhs) {
+        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final double lhs, final double rhs) {
             return lhs == rhs == expected;
         }
 
@@ -1897,12 +1930,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class PrimNotEqualTest {
         @Specialization
-        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final long lhs, final long rhs) {
+        static boolean doLong(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final long lhs, final long rhs) {
             return lhs != rhs == expected;
         }
 
         @Specialization
-        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp, final boolean expected, final double lhs, final double rhs) {
+        static boolean doDouble(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final int jumpPcAndSp,
+                        final boolean expected, final double lhs, final double rhs) {
             return lhs != rhs == expected;
         }
 

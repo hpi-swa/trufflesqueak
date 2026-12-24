@@ -53,7 +53,7 @@ public final class ContextStackTest extends AbstractSqueakTestCaseWithImage {
     @Test
     public void testReceiverAndStatementValue() {
         assertEquals(BooleanObject.TRUE, evaluate(PROLOG + """
-                        r := (t printString , 'x') -> (inspect value: thisContext).
+                        r := (t printString, 'x') -> (inspect value: thisContext).
                         r value = {inspect. 42. nil. '42x'}
                         """));
     }
@@ -65,6 +65,42 @@ public final class ContextStackTest extends AbstractSqueakTestCaseWithImage {
                         r := nil.
                         t := t + (t * ((r := inspect value: thisContext) size)).
                         t = (42 + (42 * 5)) and: [r = {inspect. 42. nil. 42. 42}]
+                        """));
+    }
+
+    @Test
+    public void testRemoteTemporaryStore() {
+        /* Only stack values are on the operand stack while the value to store is computed. */
+        assertEquals(BooleanObject.TRUE, evaluate("""
+                        | inspect remote blk r |
+                        inspect := [:ctx | ((1 to: ctx stackPtr) collect: [:i | ctx at: i]) asArray].
+                        remote := 5.
+                        blk := [remote].
+                        remote := remote + (r := inspect value: thisContext) size.
+                        r last = 5 and: [blk value = (5 + r size)]
+                        """));
+    }
+
+    @Test
+    public void testContextForBlockWithoutClosure() {
+        /* The image creates contexts for the methods of blocks without a closure (ClosureExtractor). */
+        assertEquals(BooleanObject.TRUE, evaluate("""
+                        | blocks |
+                        blocks := (Smalltalk at: #CompiledBlock) allInstances select: [:b | b numTemps > b numArgs].
+                        blocks := blocks first: (blocks size min: 100).
+                        blocks allSatisfy: [:b | | ctx |
+                            ctx := Context sender: nil receiver: nil method: b arguments: (Array new: b numArgs).
+                            ctx stackPtr = b numTemps and: [(ctx tempAt: b numTemps) isNil]]
+                        """));
+    }
+
+    @Test
+    public void testTemporariesOfReturnedContext() {
+        /* The image reads the temporaries of contexts that have returned (e.g., Inspector fields). */
+        assertEquals(BooleanObject.TRUE, evaluate("""
+                        | ctx |
+                        ctx := [:a | | t | t := a + 1. thisContext] value: 41.
+                        ctx isDead and: [(ctx tempAt: 1) = 41 and: [(ctx tempAt: 2) = 42]]
                         """));
     }
 
