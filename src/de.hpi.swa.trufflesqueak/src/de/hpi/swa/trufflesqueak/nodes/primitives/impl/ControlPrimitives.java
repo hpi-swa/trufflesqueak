@@ -920,11 +920,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             final ArrayObject processLists = pointersReadNode.executeArray(scheduler, PROCESS_SCHEDULER.PROCESS_LISTS);
             final PointersObject processList = (PointersObject) arrayReadNode.execute(node, processLists, priority - 1);
             if (processList.isEmptyList(pointersReadNode)) {
-                return NilObject.SINGLETON;
+                return scheduler;
             }
             addLastLinkToListNode.execute(activeProcess, processList);
             wakeHighestPriorityNode.executeWake(frame);
-            FrameAccess.pushToStack(frame, NilObject.SINGLETON);
+            FrameAccess.pushToStack(frame, scheduler);
             throw ProcessSwitch.SINGLETON;
         }
     }
