@@ -918,7 +918,12 @@ public final class BitBlt {
         /* Choose and perform the actual copy loop. */
         bitCount = 0;
         performCopyLoop();
-        if (combinationRule >= 30 && combinationRule <= 0x1F) {
+        /*
+         * The OpenSmalltalk VM answers an empty rectangle for the rules 30 and 31 here, which looks
+         * like a mistake: these rules change the destination, while the rules 22 and 32 only count.
+         * Its fast path for ARM does it as follows.
+         */
+        if (combinationRule == 22 || combinationRule == 32) {
             /* zero width and height; just return the count */
             affectedL = affectedR = affectedT = affectedB = 0;
         } else {
