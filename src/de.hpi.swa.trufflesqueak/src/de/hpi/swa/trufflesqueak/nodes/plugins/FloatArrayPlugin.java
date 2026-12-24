@@ -95,12 +95,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
         protected static final FloatObject doFloat(final NativeObject receiver, final long index, final FloatObject value) {
-            return FloatObject.valueOf(doDouble(receiver, index, value.getValue()));
+            doDouble(receiver, index, value.getValue());
+            return value;
         }
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
-        protected static final double doFloat(final NativeObject receiver, final long index, final long value) {
-            return doDouble(receiver, index, value);
+        protected static final long doFloat(final NativeObject receiver, final long index, final long value) {
+            doDouble(receiver, index, value);
+            return value; // answer the argument
         }
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())", "isFraction(value, node)"})
