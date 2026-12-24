@@ -31,6 +31,8 @@ import com.oracle.truffle.api.dsl.Idempotent;
  */
 public final class SqueakImageFlags {
     private static final int DEFAULT_MAX_EXTERNAL_SEMAPHORE_TABLE_SIZE = 256;
+    /** See StackInterpreter>>setImageHeaderFlags:. */
+    public static final long MAX_HEADER_FLAGS_DECODED = 0x7FF;
 
     private static final int PREEMPTION_DOES_NOT_YIELD = 0x010;
     private static final int NUMERIC_PRIMS_MIX_ARITHMETIC = 0x100;
