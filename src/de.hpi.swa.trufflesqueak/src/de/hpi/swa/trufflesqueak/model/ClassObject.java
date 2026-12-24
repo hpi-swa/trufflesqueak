@@ -30,6 +30,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METACLASS;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
@@ -685,16 +686,16 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     public boolean pointsTo(final Object thang) {
-        if (getSuperclassOrNull() == thang) {
+        if (getSuperclass() == thang) {
             return true;
         }
-        if (getMethodDict() == thang) {
+        if (getMethodDictOrNil() == thang) {
             return true;
         }
         if (thang instanceof final Long l && format == l) {
             return true;
         }
-        return ArrayUtils.contains(pointers, thang);
+        return SqueakObjectIdentityNode.containsIdentical(pointers, thang);
     }
 
     public void become(final ClassObject other) {

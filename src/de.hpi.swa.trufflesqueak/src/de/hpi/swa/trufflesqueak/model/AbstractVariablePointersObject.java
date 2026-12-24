@@ -50,7 +50,7 @@ public abstract class AbstractVariablePointersObject extends AbstractPointersObj
     }
 
     public boolean pointsTo(final SqueakObjectIdentityNode identityNode, final Node inlineTarget, final Object thang) {
-        return layoutValuesPointTo(identityNode, inlineTarget, thang) || ArrayUtils.contains(variablePart, thang);
+        return layoutValuesPointTo(identityNode, inlineTarget, thang) || SqueakObjectIdentityNode.containsIdentical(variablePart, thang);
     }
 
     public final Object[] getVariablePart() {

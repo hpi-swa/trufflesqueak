@@ -35,6 +35,7 @@ import de.hpi.swa.trufflesqueak.nodes.ResumeContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.StartContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.ShadowBlockParams;
@@ -684,7 +685,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (thang instanceof Long value && value == getHeader()) {
             return true;
         }
-        return ArrayUtils.contains(getLiterals(), thang);
+        return SqueakObjectIdentityNode.containsIdentical(getLiterals(), thang);
     }
 
     @Override
