@@ -3563,8 +3563,25 @@ public final class BitBlt {
                             (partitionedMulwithnBitswordBits(sourceWord >>> 16, destinationWord >>> 16, 5, 16) << 16);
         } else {
             /* Mul RGBA components of the pixel separately */
-            return partitionedMulwithnBitswordBits(sourceWord, destinationWord, 8, 32);
+            return rgbMul32(sourceWord, destinationWord);
         }
+    }
+
+    /**
+     * partitionedMul: sourceWord with: destinationWord nBits: 8 wordBits: 32 without its loops, for
+     * the pixels of 32-bit forms (text with subpixel rendering is drawn with rgbMul).
+     */
+    private static long rgbMul32(final long sourceWord, final long destinationWord) {
+        long b = (sourceWord & 0xFF) * (destinationWord & 0xFF) + 0x80;
+        long g = (sourceWord >>> 8 & 0xFF) * (destinationWord >>> 8 & 0xFF) + 0x80;
+        long r = (sourceWord >>> 16 & 0xFF) * (destinationWord >>> 16 & 0xFF) + 0x80;
+        long a = (sourceWord >>> 24) * (destinationWord >>> 24) + 0x80;
+        /* Divide each channel by 255, i.e. (x + (x >> 8)) >> 8 */
+        b = (b >>> 8) + b >>> 8;
+        g = (g >>> 8) + g >>> 8;
+        r = (r >>> 8) + r >>> 8;
+        a = (a >>> 8) + a >>> 8;
+        return a << 24 | r << 16 | g << 8 | b;
     }
 
     /* BitBltSimulation>>#rgbSub:with: */
