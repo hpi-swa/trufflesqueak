@@ -26,6 +26,7 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.image.SqueakImageFlags;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
@@ -678,7 +679,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     }
 
     protected abstract static class AbstractPrimVMParametersNode extends AbstractPrimitiveNode {
-        protected static final int PARAMS_ARRAY_SIZE = 76;
+        protected static final int PARAMS_ARRAY_SIZE = 77;
 
         protected static final Object vmParameterAt(final SqueakImageContext image, final int index) {
             return switch (index) {
@@ -833,8 +834,14 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         protected static void vmParameterAtPut(final SqueakImageContext image, final int index, final long parameter) {
             // interruptChecksEveryNms - force an ioProcessEvents every N milliseconds (rw)
             if (index == 26) {
+                if (parameter < 0) {
+                    throw PrimitiveFailed.BAD_ARGUMENT;
+                }
                 image.interrupt.setInterruptCheckMilliseconds(parameter);
             } else if (index == 48) {
+                if (parameter < 0 || parameter > SqueakImageFlags.MAX_HEADER_FLAGS_DECODED) {
+                    throw PrimitiveFailed.BAD_ARGUMENT;
+                }
                 image.flags.setHeaderFlagsEncoded(parameter);
             } else if (index == 49) {
                 image.flags.setMaxExternalSemaphoreTableSize(parameter);
@@ -871,14 +878,14 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 254)
     protected abstract static class PrimVMParameters2Node extends AbstractPrimVMParametersNode implements Primitive1WithFallback {
         @SuppressWarnings("unused")
-        @Specialization(guards = {"index == cachedIndex", "index >= 1", "index < PARAMS_ARRAY_SIZE"}, limit = "1")
+        @Specialization(guards = {"index == cachedIndex", "index >= 1", "index <= PARAMS_ARRAY_SIZE"}, limit = "1")
         protected final Object getVMParametersCached(final Object receiver, final long index,
                         @Cached("toIntExact(index)") final int cachedIndex) {
             return vmParameterAt(getContext(), cachedIndex);
         }
 
         @TruffleBoundary
-        @Specialization(guards = {"index >= 1", "index < PARAMS_ARRAY_SIZE"}, replaces = "getVMParametersCached")
+        @Specialization(guards = {"index >= 1", "index <= PARAMS_ARRAY_SIZE"}, replaces = "getVMParametersCached")
         protected final Object getVMParameters(@SuppressWarnings("unused") final Object receiver, final long index) {
             return vmParameterAt(getContext(), MiscUtils.toIntExact(index));
         }
@@ -887,7 +894,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 254)
     protected abstract static class PrimVMParameters3Node extends AbstractPrimVMParametersNode implements Primitive2WithFallback {
-        @Specialization
+        @Specialization(guards = {"index >= 1", "index <= PARAMS_ARRAY_SIZE"})
         protected final Object setVMParameters(@SuppressWarnings("unused") final Object receiver, final long index, final long value) {
             final SqueakImageContext image = getContext();
             final int theIndex = MiscUtils.toIntExact(index);
@@ -896,7 +903,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return result;
         }
 
-        @Specialization
+        @Specialization(guards = {"index >= 1", "index <= PARAMS_ARRAY_SIZE", "!isLong(value)"})
         protected final Object setVMParameters(@SuppressWarnings("unused") final Object receiver, final long index, @SuppressWarnings("unused") final Object value) {
             return vmParameterAt(getContext(), MiscUtils.toIntExact(index)); // ignore writes
         }
