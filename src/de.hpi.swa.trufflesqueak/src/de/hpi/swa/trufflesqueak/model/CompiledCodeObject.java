@@ -22,6 +22,7 @@ import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.FrameDescriptor;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.utilities.CyclicAssumption;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
@@ -34,6 +35,8 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_BINDING;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.ResumeContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.StartContextRootNode;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeRootNode;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeTranslator;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
@@ -327,9 +330,20 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     @TruffleBoundary
     private RootCallTarget initializeCallTarget() {
         assert !(hasPrimitive() && PrimitiveNodeFactory.isNonFailing(this)) : "Should not create rood node for non failing primitives";
-        final RootCallTarget callTarget = new StartContextRootNode(SqueakImageContext.getSlow(), this).getCallTarget();
+        final SqueakImageContext image = SqueakImageContext.getSlow();
+        final RootCallTarget callTarget;
+        if (FrameAccess.isBytecodeDSLEnabled()) {
+            callTarget = SqueakBytecodeTranslator.createRoot(image.getLanguage(), image, this, false).getCallTarget();
+        } else {
+            callTarget = new StartContextRootNode(image, this).getCallTarget();
+        }
         getExecutionData().callTarget = callTarget;
         return callTarget;
+    }
+
+    /** Whether activations of this code object run in the Bytecode DSL interpreter. */
+    public boolean usesBytecodeDSL() {
+        return FrameAccess.isBytecodeDSLEnabled() && getCallTarget().getRootNode() instanceof SqueakBytecodeRootNode;
     }
 
     private void invalidateCallTarget() {
@@ -422,7 +436,23 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
      * loop back-edges), so call targets are deliberately not created per instruction pointer.
      */
     @TruffleBoundary
-    public RootCallTarget getResumptionCallTarget() {
+    public RootCallTarget getResumptionCallTarget(final ContextObject context) {
+        if (usesBytecodeDSL()) {
+            if (executionData.resumptionCallTarget == null) {
+                final SqueakImageContext image = SqueakImageContext.getSlow();
+                executionData.resumptionCallTarget = SqueakBytecodeTranslator.createRoot(image.getLanguage(), image, this, true).getCallTarget();
+            }
+            final SqueakBytecodeRootNode resumptionRoot = (SqueakBytecodeRootNode) executionData.resumptionCallTarget.getRootNode();
+            final MaterializedFrame frame = context.getTruffleFrame();
+            final int pc = FrameAccess.getInstructionPointer(frame);
+            final int sp = FrameAccess.getStackPointer(frame);
+            if (!resumptionRoot.canResumeAt(pc, sp)) {
+                /* The context was modified so that it is in a state that is not reachable normally. */
+                final SqueakImageContext image = SqueakImageContext.getSlow();
+                return SqueakBytecodeTranslator.createResumptionRoot(image.getLanguage(), image, this, pc, sp).getCallTarget();
+            }
+            return executionData.resumptionCallTarget;
+        }
         if (getExecutionData().resumptionCallTarget == null) {
             executionData.resumptionCallTarget = new ResumeContextRootNode(SqueakImageContext.getSlow(), this).getCallTarget();
         }

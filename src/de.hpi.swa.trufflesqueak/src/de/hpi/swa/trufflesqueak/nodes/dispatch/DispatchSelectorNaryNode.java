@@ -624,6 +624,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
     }
 
     @GenerateInline(false)
+    @GenerateUncached
     public abstract static class DispatchIndirectNaryNode extends AbstractNode {
         public abstract Object execute(VirtualFrame frame, boolean canPrimFail, NativeObject selector, Object receiver, Object[] arguments);
 
@@ -639,6 +640,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         /** Dispatches the result of a method lookup with an indirect call. */
         @GenerateInline(false)
+        @GenerateUncached
         public abstract static class DispatchResolvedNaryNode extends AbstractNode {
             @NeverDefault
             public static DispatchResolvedNaryNode create() {
@@ -725,6 +727,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @GenerateInline
         @GenerateCached(false)
+        @GenerateUncached
         public abstract static class CreateFrameArgumentsForIndirectCallNaryNode extends AbstractNode {
             public abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object[] arguments, ClassObject receiverClass, Object lookupResult, NativeObject selector);
 
