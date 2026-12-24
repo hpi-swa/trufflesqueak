@@ -386,15 +386,14 @@ public final class B2D {
     /* Return the accurate length of the vector described by deltaX and deltaY */
 
     /* BalloonEngineBase>>#accurateLengthOf:with: */
-    private static int accurateLengthOfwith(final int deltaX, final int deltaY) {
+    private static int accurateLengthOfwith(final long deltaX, final long deltaY) {
         if (deltaX == 0) {
-            return Math.abs(deltaY);
+            return (int) Math.abs(deltaY);
         }
         if (deltaY == 0) {
-            return Math.abs(deltaX);
+            return (int) Math.abs(deltaX);
         }
-        final int length = deltaX * deltaX + deltaY * deltaY;
-        return computeSqrt(length);
+        return computeSqrt(deltaX * deltaX + deltaY * deltaY);
     }
 
     /* BalloonEngineBase>>#addEdgeToGET: */
@@ -1306,11 +1305,11 @@ public final class B2D {
     }
 
     /* BalloonEngineBase>>#computeSqrt: */
-    private static int computeSqrt(final int length) {
+    private static int computeSqrt(final long length) {
         if (length < 32) {
-            return SMALL_SQRT_TABLE[length];
+            return SMALL_SQRT_TABLE[(int) length];
         } else {
-            return (int) (Math.sqrt(length) + 0.5);
+            return (int) (long) (Math.sqrt(length) + 0.5);
         }
     }
 
@@ -1855,16 +1854,16 @@ public final class B2D {
     /* This is the AA version of linear gradient filling. */
 
     /* BalloonEnginePlugin>>#fillLinearGradientAA:ramp:ds:dsX:from:to: */
-    private int fillLinearGradientAArampdsdsXfromto(final int fill, final int rampPtr, final int deltaS, final int dsX, final int leftX, final int rightX) {
+    private int fillLinearGradientAArampdsdsXfromto(final int fill, final int rampPtr, final long deltaS, final int dsX, final int leftX, final int rightX) {
         final int aaLevel;
         final int baseShift;
         int colorMask;
         int colorShift;
-        int ds;
+        long ds;
         final int firstPixel;
         int idx;
         final int lastPixel;
-        int rampIndex;
+        long rampIndex;
         final int rampSize;
         int x;
 
@@ -1881,7 +1880,7 @@ public final class B2D {
         colorMask = aaColorMaskGet();
         colorShift = aaColorShiftGet();
         while (x < firstPixel && rampIndex < rampSize && rampIndex >= 0) {
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = unsignedAt(rampPtr + (int) rampIndex);
             /* Copy as many pixels as possible */
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < firstPixel && ds / 65536 == rampIndex) {
@@ -1895,21 +1894,21 @@ public final class B2D {
         colorMask = aaColorMaskGet() >> aaShiftGet() | 0xF0F0F0F0;
         colorShift = aaShiftGet();
         while (x < lastPixel && rampIndex < rampSize && rampIndex >= 0) {
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = unsignedAt(rampPtr + (int) rampIndex);
             /* Copy as many pixels as possible */
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < lastPixel && ds / 65536 == rampIndex) {
                 idx = shr(x, baseShift);
                 spanBuffer[idx] = spanBuffer[idx] + rampValue;
                 x += aaLevel;
-                ds += shl(dsX, colorShift);
+                ds += (long) dsX << colorShift;
             }
             rampIndex = ds / 65536;
         }
         colorMask = aaColorMaskGet();
         colorShift = aaColorShiftGet();
         while (x < rightX && rampIndex < rampSize && rampIndex >= 0) {
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = unsignedAt(rampPtr + (int) rampIndex);
             /* Copy as many pixels as possible */
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < rightX && ds / 65536 == rampIndex) {
@@ -1927,10 +1926,10 @@ public final class B2D {
 
     /* BalloonEnginePlugin>>#fillLinearGradient:from:to:at: */
     private void fillLinearGradientfromtoat(final int fill, final int leftX, final int rightX, final int yValue) {
-        int ds;
+        long ds;
         final int dsX;
         final int rampPtr;
-        int rampIndex;
+        long rampIndex;
         final int rampSize;
         int x;
         final int x0;
@@ -1939,7 +1938,7 @@ public final class B2D {
         rampPtr = gradientRampIndexOf(fill);
         rampSize = gradientRampLengthOf(fill);
         dsX = fillDirectionXOf(fill);
-        ds = (leftX - fillOriginXOf(fill)) * dsX + (yValue - fillOriginYOf(fill)) * fillDirectionYOf(fill);
+        ds = (long) (leftX - fillOriginXOf(fill)) * dsX + (long) (yValue - fillOriginYOf(fill)) * fillDirectionYOf(fill);
         x = x0 = leftX;
         /* Note: The inner loop has been divided into three parts for speed */
         /* Part one: Fill everything outside the left boundary */
@@ -1955,12 +1954,12 @@ public final class B2D {
             if (rampIndex >= rampSize) {
                 rampIndex = rampSize - 1;
             }
-            fillColorSpanfromto(workBuffer[rampPtr + rampIndex], x0, x);
+            fillColorSpanfromto(workBuffer[rampPtr + (int) rampIndex], x0, x);
         }
         if (aaLevelGet() == 1) {
             /* Fast version w/o anti-aliasing */
             while ((rampIndex = ds / 65536) < rampSize && rampIndex >= 0 && x < x1) {
-                spanBuffer[x] = unsignedAt(rampPtr + rampIndex);
+                spanBuffer[x] = unsignedAt(rampPtr + (int) rampIndex);
                 x++;
                 ds += dsX;
             }
@@ -1974,7 +1973,7 @@ public final class B2D {
             if (rampIndex >= rampSize) {
                 rampIndex = rampSize - 1;
             }
-            fillColorSpanfromto(workBuffer[rampPtr + rampIndex], x, x1);
+            fillColorSpanfromto(workBuffer[rampPtr + (int) rampIndex], x, x1);
         }
     }
 
@@ -2090,13 +2089,13 @@ public final class B2D {
         final int baseShift;
         int colorMask;
         int colorShift;
-        int ds;
-        int dt;
+        long ds;
+        long dt;
         final int firstPixel;
         int index;
         final int lastPixel;
-        int length2;
-        int nextLength;
+        long length2;
+        long nextLength;
         int rampIndex;
         int x;
         int x1;
@@ -2119,7 +2118,7 @@ public final class B2D {
         if (x < firstPixel) {
             colorMask = aaColorMaskGet();
             colorShift = aaColorShiftGet();
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = radialRampAt(rampPtr + rampIndex);
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < firstPixel) {
                 /* Try to copy the current value more than just once */
@@ -2133,7 +2132,7 @@ public final class B2D {
                 nextLength = squaredLengthOfwith(ds / 65536, dt / 65536);
                 while (nextLength < length2) {
                     rampIndex--;
-                    rampValue = unsignedAt(rampPtr + rampIndex);
+                    rampValue = radialRampAt(rampPtr + rampIndex);
                     rampValue = shr(rampValue & colorMask, colorShift);
                     length2 = (rampIndex - 1) * (rampIndex - 1);
                 }
@@ -2142,7 +2141,7 @@ public final class B2D {
         if (x < lastPixel) {
             colorMask = shr(aaColorMaskGet(), aaShiftGet()) | 0xF0F0F0F0;
             colorShift = aaShiftGet();
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = radialRampAt(rampPtr + rampIndex);
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < lastPixel) {
                 /* Try to copy the current value more than just once */
@@ -2150,13 +2149,13 @@ public final class B2D {
                     index = shr(x, baseShift);
                     spanBuffer[index] = spanBuffer[index] + rampValue;
                     x += aaLevel;
-                    ds += shl(dsX, colorShift);
-                    dt += shl(dtX, colorShift);
+                    ds += (long) dsX << colorShift;
+                    dt += (long) dtX << colorShift;
                 }
                 nextLength = squaredLengthOfwith(ds / 65536, dt / 65536);
                 while (nextLength < length2) {
                     rampIndex--;
-                    rampValue = unsignedAt(rampPtr + rampIndex);
+                    rampValue = radialRampAt(rampPtr + rampIndex);
                     rampValue = shr(rampValue & colorMask, colorShift);
                     length2 = (rampIndex - 1) * (rampIndex - 1);
                 }
@@ -2165,7 +2164,7 @@ public final class B2D {
         if (x < x1) {
             colorMask = aaColorMaskGet();
             colorShift = aaColorShiftGet();
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = radialRampAt(rampPtr + rampIndex);
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < x1) {
                 /* Try to copy the current value more than just once */
@@ -2179,14 +2178,14 @@ public final class B2D {
                 nextLength = squaredLengthOfwith(ds / 65536, dt / 65536);
                 while (nextLength < length2) {
                     rampIndex--;
-                    rampValue = unsignedAt(rampPtr + rampIndex);
+                    rampValue = radialRampAt(rampPtr + rampIndex);
                     rampValue = shr(rampValue & colorMask, colorShift);
                     length2 = (rampIndex - 1) * (rampIndex - 1);
                 }
             }
         }
-        point1SetX(ds);
-        point1SetY(dt);
+        point1SetX((int) ds);
+        point1SetY((int) dt);
         return x;
     }
 
@@ -2194,10 +2193,10 @@ public final class B2D {
 
     /* BalloonEnginePlugin>>#fillRadialDecreasing:ramp:deltaST:dsX:dtX:from:to: */
     private int fillRadialDecreasingrampdeltaSTdsXdtXfromto(final int fill, final int rampPtr, final int dsX, final int dtX, final int leftX, final int rightX) {
-        int ds;
-        int dt;
-        int length2;
-        int nextLength;
+        long ds;
+        long dt;
+        long length2;
+        long nextLength;
         int rampIndex;
         int rampValue;
         int x;
@@ -2206,7 +2205,7 @@ public final class B2D {
         ds = point1GetX();
         dt = point1GetY();
         rampIndex = accurateLengthOfwith(ds / 65536, dt / 65536);
-        rampValue = unsignedAt(rampPtr + rampIndex);
+        rampValue = radialRampAt(rampPtr + rampIndex);
         length2 = (rampIndex - 1) * (rampIndex - 1);
         x = leftX;
         x1 = rightX;
@@ -2224,12 +2223,12 @@ public final class B2D {
             nextLength = squaredLengthOfwith(ds / 65536, dt / 65536);
             while (nextLength < length2) {
                 rampIndex--;
-                rampValue = unsignedAt(rampPtr + rampIndex);
+                rampValue = radialRampAt(rampPtr + rampIndex);
                 length2 = (rampIndex - 1) * (rampIndex - 1);
             }
         }
-        point1SetX(ds);
-        point1SetY(dt);
+        point1SetX((int) ds);
+        point1SetY((int) dt);
         return x;
     }
 
@@ -2242,11 +2241,11 @@ public final class B2D {
 
     /* BalloonEnginePlugin>>#fillRadialGradient:from:to:at: */
     private void fillRadialGradientfromtoat(final int fill, final int leftX, final int rightX, final int yValue) {
-        final int deltaX;
-        final int deltaY;
-        int ds;
+        final long deltaX;
+        final long deltaY;
+        long ds;
         final int dsX;
-        int dt;
+        long dt;
         final int dtX;
         final int length2;
         final int rampPtr;
@@ -2277,8 +2276,8 @@ public final class B2D {
         if (x > leftX) {
             fillColorSpanfromto(workBuffer[rampPtr + rampSize - 1], leftX, x);
         }
-        point1SetX(ds);
-        point1SetY(dt);
+        point1SetX((int) ds);
+        point1SetY((int) dt);
         if (x < fillOriginXOf(fill)) {
             /* Draw the decreasing part */
             if (aaLevelGet() == 1) {
@@ -2308,14 +2307,14 @@ public final class B2D {
         final int baseShift;
         int colorMask;
         int colorShift;
-        int ds;
-        int dt;
+        long ds;
+        long dt;
         final int firstPixel;
         int index;
-        int lastLength;
+        long lastLength;
         final int lastPixel;
-        final int length2;
-        int nextLength;
+        final long length2;
+        long nextLength;
         int rampIndex;
         final int rampSize;
         int x;
@@ -2337,7 +2336,7 @@ public final class B2D {
         if (x < firstPixel && lastLength < length2) {
             colorMask = aaColorMaskGet();
             colorShift = aaColorShiftGet();
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = radialRampAt(rampPtr + rampIndex);
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < firstPixel && lastLength < length2) {
                 /* Try to copy the current value more than once */
@@ -2351,7 +2350,7 @@ public final class B2D {
                 lastLength = squaredLengthOfwith(ds / 65536, dt / 65536);
                 while (lastLength > nextLength) {
                     rampIndex++;
-                    rampValue = unsignedAt(rampPtr + rampIndex);
+                    rampValue = radialRampAt(rampPtr + rampIndex);
                     rampValue = shr(rampValue & colorMask, colorShift);
                     nextLength = (rampIndex + 1) * (rampIndex + 1);
                 }
@@ -2360,7 +2359,7 @@ public final class B2D {
         if (x < lastPixel && lastLength < length2) {
             colorMask = shr(aaColorMaskGet(), aaShiftGet()) | 0xF0F0F0F0;
             colorShift = aaShiftGet();
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = radialRampAt(rampPtr + rampIndex);
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < lastPixel && lastLength < length2) {
                 /* Try to copy the current value more than once */
@@ -2374,7 +2373,7 @@ public final class B2D {
                 lastLength = squaredLengthOfwith(ds / 65536, dt / 65536);
                 while (lastLength > nextLength) {
                     rampIndex++;
-                    rampValue = unsignedAt(rampPtr + rampIndex);
+                    rampValue = radialRampAt(rampPtr + rampIndex);
                     rampValue = shr(rampValue & colorMask, colorShift);
                     nextLength = (rampIndex + 1) * (rampIndex + 1);
                 }
@@ -2383,7 +2382,7 @@ public final class B2D {
         if (x < rightX && lastLength < length2) {
             colorMask = aaColorMaskGet();
             colorShift = aaColorShiftGet();
-            int rampValue = unsignedAt(rampPtr + rampIndex);
+            int rampValue = radialRampAt(rampPtr + rampIndex);
             rampValue = shr(rampValue & colorMask, colorShift);
             while (x < rightX && lastLength < length2) {
                 /* Try to copy the current value more than once */
@@ -2397,14 +2396,14 @@ public final class B2D {
                 lastLength = squaredLengthOfwith(ds / 65536, dt / 65536);
                 while (lastLength > nextLength) {
                     rampIndex++;
-                    rampValue = unsignedAt(rampPtr + rampIndex);
+                    rampValue = radialRampAt(rampPtr + rampIndex);
                     rampValue = shr(rampValue & colorMask, colorShift);
                     nextLength = (rampIndex + 1) * (rampIndex + 1);
                 }
             }
         }
-        point1SetX(ds);
-        point1SetY(dt);
+        point1SetX((int) ds);
+        point1SetY((int) dt);
         return x;
     }
 
@@ -2412,11 +2411,11 @@ public final class B2D {
 
     /* BalloonEnginePlugin>>#fillRadialIncreasing:ramp:deltaST:dsX:dtX:from:to: */
     private int fillRadialIncreasingrampdeltaSTdsXdtXfromto(final int fill, final int rampPtr, final int dsX, final int dtX, final int leftX, final int rightX) {
-        int ds;
-        int dt;
-        int lastLength;
-        final int length2;
-        int nextLength;
+        long ds;
+        long dt;
+        long lastLength;
+        final long length2;
+        long nextLength;
         int rampIndex;
         final int rampSize;
         int x;
@@ -2425,7 +2424,7 @@ public final class B2D {
         ds = point1GetX();
         dt = point1GetY();
         rampIndex = accurateLengthOfwith(ds / 65536, dt / 65536);
-        int rampValue = unsignedAt(rampPtr + rampIndex);
+        int rampValue = radialRampAt(rampPtr + rampIndex);
         rampSize = gradientRampLengthOf(fill);
 
         /* This is the upper bound */
@@ -2445,12 +2444,12 @@ public final class B2D {
             lastLength = squaredLengthOfwith(ds / 65536, dt / 65536);
             while (lastLength > nextLength) {
                 rampIndex++;
-                rampValue = unsignedAt(rampPtr + rampIndex);
+                rampValue = radialRampAt(rampPtr + rampIndex);
                 nextLength = (rampIndex + 1) * (rampIndex + 1);
             }
         }
-        point1SetX(ds);
-        point1SetY(dt);
+        point1SetX((int) ds);
+        point1SetY((int) dt);
         return x;
     }
 
@@ -5940,7 +5939,7 @@ public final class B2D {
     }
 
     /* BalloonEngineBase>>#squaredLengthOf:with: */
-    private static int squaredLengthOfwith(final int deltaX, final int deltaY) {
+    private static long squaredLengthOfwith(final long deltaX, final long deltaY) {
         return deltaX * deltaX + deltaY * deltaY;
     }
 
@@ -7186,6 +7185,14 @@ public final class B2D {
 
     private int unsignedAt(final int index) {
         return workBuffer[index];
+    }
+
+    /*
+     * The radial gradient loops of the OpenSmalltalk VM read the ramp before checking the bounds
+     * and may read past its end; they do not use the value in that case.
+     */
+    private int radialRampAt(final int index) {
+        return index >= 0 && index < workBuffer.length ? workBuffer[index] : 0;
     }
 
     private static int div(final int a, final int b) {
