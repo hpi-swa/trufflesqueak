@@ -148,6 +148,42 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "12240 "));
     }
 
+    /** The alpha blending rules round to nearest, like current OpenSmalltalk VMs. */
+    @Test
+    public void testAlphaBlendRounding() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 4@1 depth: 32. d := Form extent: 4@1 depth: 32. s bits at: 1 put: 16r01010101; at: 2 put: " +
+                        "16r80FF8001; at: 3 put: 16rFE0000FF; at: 4 put: 16r7F7F7F7F. d bits at: 1 put: 16rFF000000; at: 2 put: 16rFF0080FF; at: " +
+                        "3 put: 16r00FF0000; at: 4 put: 16r80808080. bb := BitBlt toForm: d. bb sourceForm: s; combinationRule: 24; destX: 0 " +
+                        "destY: 0 width: 4 height: 1; sourceX: 0; sourceY: 0. bb tsCopyBits. d bits asArray] value = #(4278190080 4286611584 " +
+                        "4261478654 3212869760) "));
+    }
+
+    @Test
+    public void testAlphaBlendScaledRounding() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 4@1 depth: 32. d := Form extent: 4@1 depth: 32. s bits at: 1 put: 16r01010101; at: 2 put: " +
+                        "16r80804001; at: 3 put: 16rFE0000FE; at: 4 put: 16r7F7F7F7F. d bits at: 1 put: 16rFF000000; at: 2 put: 16rFF0080FF; at: " +
+                        "3 put: 16r00FF0000; at: 4 put: 16r80808080. bb := BitBlt toForm: d. bb sourceForm: d; combinationRule: 34; destX: 0 " +
+                        "destY: 0 width: 4 height: 1; sourceX: 0; sourceY: 0. bb instVarNamed: 'sourceForm' put: s. bb tsCopyBits. d bits " +
+                        "asArray] value = #(4278255873 4286611584 4261478654 3217014719) "));
+    }
+
+    @Test
+    public void testAlphaBlendConstRounding() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 4@1 depth: 32. d := Form extent: 4@1 depth: 32. s bits at: 1 put: 16r01010101; at: 2 put: " +
+                        "16r80FF8001; at: 3 put: 16rFE0000FF; at: 4 put: 16r7F7F7F7F. d bits at: 1 put: 16rFF000000; at: 2 put: 16rFF0080FF; at: " +
+                        "3 put: 16r00FF0000; at: 4 put: 16r80808080. bb := BitBlt toForm: d. bb sourceForm: s; combinationRule: 30; destX: 0 " +
+                        "destY: 0 width: 4 height: 1; sourceX: 0; sourceY: 0. bb tsCopyBits: 100. d bits asArray] value = #(2600468480 3445915803 " +
+                        "1687879780 2155905152) "));
+    }
+
+    @Test
+    public void testAlphaBlendConst16Rounding() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 4@1 depth: 16. d := Form extent: 4@1 depth: 16. s bits at: 1 put: 16r7FFF0421; at: 2 put: " +
+                        "16r7C1F03E0. d bits at: 1 put: 16r00017C00; at: 2 put: 16r03FF4210. bb := BitBlt toForm: d. bb sourceForm: s; " +
+                        "combinationRule: 30; destX: 0 destY: 0 width: 4 height: 1; sourceX: 0; sourceY: 0. bb tsCopyBits: 77. d bits asArray] " +
+                        "value = #(623532032 652160683) "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
