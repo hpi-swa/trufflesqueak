@@ -1185,12 +1185,12 @@ public final class B2D {
     }
 
     /* BalloonEngineBase>>#colorTransform */
-    private int colorTransformGet(final int index) {
-        return workBuffer[GW_COLOR_TRANSFORM + index];
+    private float colorTransformGet(final int index) {
+        return Float.intBitsToFloat(workBuffer[GW_COLOR_TRANSFORM + index]);
     }
 
     private void colorTransformSet(final int index, final float value) {
-        workBuffer[GW_COLOR_TRANSFORM + index] = (int) value;
+        workBuffer[GW_COLOR_TRANSFORM + index] = Float.floatToRawIntBits(value);
     }
 
     /* Split the bezier curve at 0.5. */
@@ -3262,7 +3262,7 @@ public final class B2D {
     private void loadArrayTransformFromintolength(final ArrayObject transformOop, final int destPtr, final int n) {
         for (int i = 0; i < n; i++) {
             final Object value = transformOop.getObjectStorage()[i];
-            workbufferAtput(destPtr + i, toInt(value));
+            workbufferAtput(destPtr + i, Float.floatToRawIntBits(toFloat(value)));
         }
     }
 
@@ -6759,11 +6759,12 @@ public final class B2D {
         int r = fillIndex >>> 16 & 0xFF;
         int a = fillIndex >>> 24 & 0xFF;
         if (hasColorTransform()) {
-            final int alphaScale = (a * colorTransformGet(6) + colorTransformGet(7)) / a;
-            r = (r * colorTransformGet(0) + colorTransformGet(1)) * alphaScale;
-            g = (g * colorTransformGet(2) + colorTransformGet(3)) * alphaScale;
-            b = (b * colorTransformGet(4) + colorTransformGet(5)) * alphaScale;
-            a = a * alphaScale; // TODO: check this cast is ok
+            /* Single precision, widened to double for the multiplication with alphaScale. */
+            final double alphaScale = (a * colorTransformGet(6) + colorTransformGet(7)) / a;
+            r = clampToInt((long) ((r * colorTransformGet(0) + colorTransformGet(1)) * alphaScale));
+            g = clampToInt((long) ((g * colorTransformGet(2) + colorTransformGet(3)) * alphaScale));
+            b = clampToInt((long) ((b * colorTransformGet(4) + colorTransformGet(5)) * alphaScale));
+            a = clampToInt((long) (a * alphaScale));
             r = Math.max(r, 0);
             r = Math.min(r, 0xFF);
             g = Math.max(g, 0);
@@ -6890,10 +6891,10 @@ public final class B2D {
         int g = fillIndex >>> 8 & 0xFF;
         int r = fillIndex >>> 16 & 0xFF;
         int a = fillIndex >>> 24 & 0xFF;
-        r = r * colorTransformGet(0) + colorTransformGet(1);
-        g = g * colorTransformGet(2) + colorTransformGet(3);
-        b = b * colorTransformGet(4) + colorTransformGet(5);
-        a = a * colorTransformGet(6) + colorTransformGet(7);
+        r = clampToInt((long) (r * colorTransformGet(0) + colorTransformGet(1)));
+        g = clampToInt((long) (g * colorTransformGet(2) + colorTransformGet(3)));
+        b = clampToInt((long) (b * colorTransformGet(4) + colorTransformGet(5)));
+        a = clampToInt((long) (a * colorTransformGet(6) + colorTransformGet(7)));
         r = Math.max(r, 0);
         r = Math.min(r, 0xFF);
         g = Math.max(g, 0);
@@ -7209,6 +7210,20 @@ public final class B2D {
 
     private static int shr(final int a, final int b) {
         return b > 31 ? 0 : a >>> b;
+    }
+
+    /* The OpenSmalltalk VM converts to a 64-bit sqInt, the caller then limits the value to 0..255. */
+    private static int clampToInt(final long value) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
+    }
+
+    private static float toFloat(final Object value) {
+        return switch (value) {
+            case final Long longValue -> (float) (double) longValue;
+            case final Double doubleValue -> (float) (double) doubleValue;
+            case final FloatObject floatValue -> (float) floatValue.getValue();
+            case null, default -> throw PrimitiveFailed.andTransferToInterpreter();
+        };
     }
 
     private static int toInt(final Object value) {
