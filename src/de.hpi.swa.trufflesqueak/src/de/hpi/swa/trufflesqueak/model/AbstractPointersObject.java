@@ -90,7 +90,11 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
     }
 
     public final void copyLayoutValuesFrom(final AbstractPointersObject anotherObject) {
-        assert layout == anotherObject.layout;
+        if (layout != anotherObject.layout) {
+            /* Instances of the same class may still have different (outdated) layouts. */
+            copyLayoutValuesFromSlow(anotherObject);
+            return;
+        }
         primitiveUsedMap = anotherObject.primitiveUsedMap;
         primitive0 = anotherObject.primitive0;
         primitive1 = anotherObject.primitive1;
@@ -102,6 +106,15 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
         }
         if (anotherObject.objectExtension != null) {
             ArrayUtils.arraycopy(anotherObject.objectExtension, 0, objectExtension, 0, anotherObject.objectExtension.length);
+        }
+    }
+
+    @TruffleBoundary
+    private void copyLayoutValuesFromSlow(final AbstractPointersObject anotherObject) {
+        assert getSqueakClass() == anotherObject.getSqueakClass() && layout.getInstSize() == anotherObject.layout.getInstSize();
+        final int instSize = anotherObject.layout.getInstSize();
+        for (int i = 0; i < instSize; i++) {
+            instVarAtPut0Slow(i, anotherObject.instVarAt0Slow(i));
         }
     }
 

@@ -7,6 +7,8 @@
 package de.hpi.swa.trufflesqueak.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
 import java.util.Arrays;
@@ -14,17 +16,24 @@ import java.util.Arrays;
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePlugin;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
+import de.hpi.swa.trufflesqueak.util.ArrayUtils;
+import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 @SuppressWarnings("static-method")
 public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWithDummyImage {
     private static final int OBJECT_AT = 68;
     private static final int OBJECT_AT_PUT = 69;
+    private static final int COPY_OBJECT = 168;
 
     @Test
     public void testObjectAtPutOfHeaderRequiresSameNumberOfLiterals() {
@@ -50,6 +59,41 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
     }
 
     @Test
+    public void testCopyObjectBetweenObjectsWithDifferentLayouts() {
+        final ClassObject testClass = createFreshTestClass();
+        final NativeObject symbol = newSymbol();
+
+        /* The layout of source keeps a primitive location for the first slot. */
+        final PointersObject source = new PointersObject(testClass);
+        AbstractPointersObjectWriteNode.executeUncached(source, 0, 42L);
+        AbstractPointersObjectWriteNode.executeUncached(source, 1, symbol);
+        final PointersObject target = new PointersObject(testClass);
+        AbstractPointersObjectWriteNode.executeUncached(target, 0, symbol);
+        AbstractPointersObjectWriteNode.executeUncached(target, 2, 1.5);
+        assertNotSame(source.getLayout(), target.getLayout());
+
+        assertSame(target, runPrimitive(COPY_OBJECT, target, source));
+        assertEquals(42L, AbstractPointersObjectReadNode.executeUncached(target, 0));
+        assertSame(symbol, AbstractPointersObjectReadNode.executeUncached(target, 1));
+        assertSame(NilObject.SINGLETON, AbstractPointersObjectReadNode.executeUncached(target, 2));
+        assertEquals(42L, AbstractPointersObjectReadNode.executeUncached(source, 0));
+
+        /* Copy from an object with the newer layout into an object with the older layout. */
+        final PointersObject newer = new PointersObject(testClass);
+        AbstractPointersObjectWriteNode.executeUncached(newer, 0, symbol);
+        AbstractPointersObjectWriteNode.executeUncached(newer, 1, 7L);
+        AbstractPointersObjectWriteNode.executeUncached(newer, 2, 'x');
+        assertNotSame(source.getLayout(), newer.getLayout());
+        assertSame(source, runPrimitive(COPY_OBJECT, source, newer));
+        assertSame(symbol, AbstractPointersObjectReadNode.executeUncached(source, 0));
+        assertEquals(7L, AbstractPointersObjectReadNode.executeUncached(source, 1));
+        assertEquals('x', AbstractPointersObjectReadNode.executeUncached(source, 2));
+        for (int i = 3; i < source.getNumSlots(); i++) {
+            assertSame(NilObject.SINGLETON, AbstractPointersObjectReadNode.executeUncached(source, i));
+        }
+    }
+
+    @Test
     public void testIndexOfAsciiInStringDoesNotTruncateValue() {
         final Primitive3 indexOfAscii = (Primitive3) new MiscPrimitivePlugin().getFactories().stream().filter(factory -> Arrays.asList(
                         factory.getNodeClass().getAnnotation(SqueakPrimitive.class).names()).contains("primitiveIndexOfAsciiInString")).findFirst().orElseThrow().createNode();
@@ -63,5 +107,16 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
         assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L - 256, string, 1L));
         assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 0xE9L - 256, string, 1L));
         assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L + (1L << 32), string, 1L));
+    }
+
+    private static NativeObject newSymbol() {
+        return NativeObject.newNativeBytes(image.getByteSymbolClass(), MiscUtils.stringToBytes("symbol"));
+    }
+
+    private static ClassObject createFreshTestClass() {
+        final ClassObject dummyClass = new ClassObject(image);
+        dummyClass.setFormat(65542L /* `Morph format` */ | 24 /* + 24 slot = 30 slots in total. */);
+        dummyClass.setOtherPointers(ArrayUtils.EMPTY_ARRAY);
+        return dummyClass;
     }
 }
