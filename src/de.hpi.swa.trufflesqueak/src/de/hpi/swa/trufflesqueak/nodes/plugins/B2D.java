@@ -3594,16 +3594,16 @@ public final class B2D {
         /* Compute the scale from direction/normal into ramp size */
         dsLength2 = dirX * dirX + dirY * dirY;
         if (dsLength2 > 0) {
-            dsX = (int) ((float) dirX * (float) fillWidth * 65536.0 / dsLength2);
-            dsY = (int) ((float) dirY * (float) fillWidth * 65536.0 / dsLength2);
+            dsX = (int) (long) ((double) dirX * (double) fillWidth * 65536.0 / dsLength2);
+            dsY = (int) (long) ((double) dirY * (double) fillWidth * 65536.0 / dsLength2);
         } else {
             dsX = 0;
             dsY = 0;
         }
         dtLength2 = nrmX * nrmX + nrmY * nrmY;
         if (dtLength2 > 0) {
-            dtX = (int) ((float) nrmX * (float) fillHeight * 65536.0 / dtLength2);
-            dtY = (int) ((float) nrmY * (float) fillHeight * 65536.0 / dtLength2);
+            dtX = (int) (long) ((double) nrmX * (double) fillHeight * 65536.0 / dtLength2);
+            dtY = (int) (long) ((double) nrmY * (double) fillHeight * 65536.0 / dtLength2);
         } else {
             dtX = 0;
             dtY = 0;
