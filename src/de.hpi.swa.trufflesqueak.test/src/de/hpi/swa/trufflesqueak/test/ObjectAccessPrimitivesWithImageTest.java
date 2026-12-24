@@ -93,6 +93,15 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testStoresOfUnsupportedValuesIntoClassesFail() {
+        assertFails("Object newSubclass instVarAt: 1 put: 3");
+        assertFails("Object newSubclass instVarAt: 2 put: 3");
+        assertFails("Object newSubclass instVarAt: 3 put: 'bad'");
+        assertFails("thisContext object: Object newSubclass instVarAt: 3 put: 'bad'");
+        assertTrue("| c | c := Object newSubclass. [c instVarAt: 3 put: 'bad'] on: Error do: [:e | ]. c format = Object format and: [c new class == c]");
+    }
+
+    @Test
     public void testAtPutRejectsCharactersInBitsObjects() {
         assertFails("(ByteArray new: 2) at: 1 put: $a");
         assertFails("(ByteArray new: 2) basicAt: 1 put: $a");
