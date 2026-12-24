@@ -1037,7 +1037,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @ImportStatic(MUTEX.class)
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 187)
-    protected abstract static class PrimTestAndSetOwnershipOfCriticalSectionNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
+    protected abstract static class PrimTestAndSetOwnershipOfCriticalSection1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
         protected static final Object doTestAndSet(final PointersObject rcvrMutex,
                         @Bind final Node node,
@@ -1046,29 +1046,42 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final TestAndSetOwnershipOfCriticalSectionNode testAndSetOwnershipOfCriticalSectionNode) {
             return testAndSetOwnershipOfCriticalSectionNode.execute(node, rcvrMutex, readNode.execute(rcvrMutex, MUTEX.OWNER), getActiveProcessNode.execute(node));
         }
+    }
 
-        @GenerateInline
-        @GenerateCached(false)
-        protected abstract static class TestAndSetOwnershipOfCriticalSectionNode extends AbstractNode {
-            protected abstract Object execute(Node node, PointersObject mutex, Object mutexOwner, PointersObject activeProcess);
+    @GenerateInline
+    @GenerateCached(false)
+    protected abstract static class TestAndSetOwnershipOfCriticalSectionNode extends AbstractNode {
+        protected abstract Object execute(Node node, PointersObject mutex, Object mutexOwner, PointersObject activeProcess);
 
-            @Specialization
-            protected static final boolean doNilOwner(final PointersObject mutex, final NilObject owner, final PointersObject activeProcess,
-                            @Cached final AbstractPointersObjectWriteNode writeNode) {
-                return EnterCriticalSectionNode.doEnterNilOwner(mutex, owner, activeProcess, writeNode);
-            }
+        @Specialization
+        protected static final boolean doNilOwner(final PointersObject mutex, final NilObject owner, final PointersObject activeProcess,
+                        @Cached final AbstractPointersObjectWriteNode writeNode) {
+            return EnterCriticalSectionNode.doEnterNilOwner(mutex, owner, activeProcess, writeNode);
+        }
 
-            @SuppressWarnings("unused")
-            @Specialization(guards = {"owner == activeProcess"})
-            protected static final boolean doOwnerIsActiveProcess(final PointersObject mutex, final PointersObject owner, final PointersObject activeProcess) {
-                return BooleanObject.TRUE;
-            }
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"owner == activeProcess"})
+        protected static final boolean doOwnerIsActiveProcess(final PointersObject mutex, final PointersObject owner, final PointersObject activeProcess) {
+            return BooleanObject.TRUE;
+        }
 
-            @SuppressWarnings("unused")
-            @Fallback
-            protected static final Object doFallback(final PointersObject rcvrMutex, final Object owner, final PointersObject activeProcess) {
-                return NilObject.SINGLETON;
-            }
+        @SuppressWarnings("unused")
+        @Fallback
+        protected static final Object doFallback(final PointersObject rcvrMutex, final Object owner, final PointersObject activeProcess) {
+            return NilObject.SINGLETON;
+        }
+    }
+
+    @ImportStatic(MUTEX.class)
+    @GenerateNodeFactory
+    @SqueakPrimitive(indices = 187)
+    protected abstract static class PrimTestAndSetOwnershipOfCriticalSection2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        protected static final Object doTestAndSet(final PointersObject rcvrMutex, final PointersObject effectiveProcess,
+                        @Bind final Node node,
+                        @Cached final AbstractPointersObjectReadNode readNode,
+                        @Cached final TestAndSetOwnershipOfCriticalSectionNode testAndSetOwnershipOfCriticalSectionNode) {
+            return testAndSetOwnershipOfCriticalSectionNode.execute(node, rcvrMutex, readNode.execute(rcvrMutex, MUTEX.OWNER), effectiveProcess);
         }
     }
 
