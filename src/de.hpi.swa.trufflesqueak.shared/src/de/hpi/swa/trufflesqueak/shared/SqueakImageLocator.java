@@ -150,7 +150,8 @@ public final class SqueakImageLocator {
         return languageHome.resolve("resources").toFile();
     }
 
-    private static Path downloadAndUnzip(final String url, final String subdirectory, final File destDirectory, final boolean isQuiet, final String downloadText, final PrintStream out) throws IOException {
+    private static Path downloadAndUnzip(final String url, final String subdirectory, final File destDirectory, final boolean isQuiet, final String downloadText, final PrintStream out)
+                    throws IOException {
         final ImageDownloadSupport.DownloadStream download = ImageDownloadSupport.openStream(URI.create(url));
 
         // Suppress the progress if the user requested quiet mode, or if there is no console or running on CI.
