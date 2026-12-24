@@ -42,7 +42,8 @@ public abstract class AbstractCreateFrameArgumentsForIndirectCallNode extends Ab
         final NativeObject ciSelector = image.cannotInterpretSelector;
         PointersObject wrapped = message;
         for (int i = 1; i < lookupClasses.length; i++) {
-            wrapped = image.newMessage(writeNode, ciSelector, lookupClasses[i], new Object[]{wrapped});
+            // Each nested Message needs its own arguments array.
+            wrapped = image.newMessage(writeNode, ciSelector, lookupClasses[i], new Object[]{wrapped}); // NOPMD
         }
         return wrapped;
     }

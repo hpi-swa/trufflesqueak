@@ -34,7 +34,8 @@ abstract class CreateMessageNode extends AbstractNode {
         if (lookupClasses.length > 1) {
             final NativeObject ciSelector = getContext().cannotInterpretSelector;
             for (int i = 1; i < lookupClasses.length; i++) {
-                message = execute(ciSelector, lookupClasses[i], new Object[]{message});
+                // Each nested Message needs its own arguments array.
+                message = execute(ciSelector, lookupClasses[i], new Object[]{message}); // NOPMD
             }
         }
         return message;
