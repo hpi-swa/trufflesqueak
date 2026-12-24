@@ -189,6 +189,12 @@ public final class SqueakImageContext {
     /* Primitives that the interpreters execute without a send (see PrimitiveLookup). */
     public final PrimitiveLookup arrayAt = new PrimitiveLookup(arrayClass, SPECIAL_SELECTOR.AT, 60);
     public final PrimitiveLookup arrayAtPut = new PrimitiveLookup(arrayClass, SPECIAL_SELECTOR.AT_PUT, 61);
+    public final PrimitiveLookup byteArrayAt = new PrimitiveLookup(byteArrayClass, SPECIAL_SELECTOR.AT, 60);
+    public final PrimitiveLookup byteArrayAtPut = new PrimitiveLookup(byteArrayClass, SPECIAL_SELECTOR.AT_PUT, 61);
+    public final PrimitiveLookup bitmapAt = new PrimitiveLookup(bitmapClass, SPECIAL_SELECTOR.AT, 60);
+    public final PrimitiveLookup bitmapAtPut = new PrimitiveLookup(bitmapClass, SPECIAL_SELECTOR.AT_PUT, 61);
+    public final PrimitiveLookup byteStringAt = new PrimitiveLookup(byteStringClass, SPECIAL_SELECTOR.AT, 63);
+    public final PrimitiveLookup byteStringAtPut = new PrimitiveLookup(byteStringClass, SPECIAL_SELECTOR.AT_PUT, 64);
 
     /* Interpreter state */
     private int primFailCode = 0;

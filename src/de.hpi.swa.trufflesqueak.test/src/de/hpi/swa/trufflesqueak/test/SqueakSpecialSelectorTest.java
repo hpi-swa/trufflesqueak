@@ -102,6 +102,22 @@ public final class SqueakSpecialSelectorTest extends AbstractSqueakTestCaseWithI
     }
 
     @Test
+    public void testByteAndWordAccess() {
+        assertEvaluatesToTrue("| s | s := 'abc' copy. (s at: 1) == $a and: [(s at: 3 put: $d) == $d and: [s = 'abd']]");
+        assertEvaluatesToTrue("| s | s := 'abc' copy. #(0 4 -1) allSatisfy: [:i | [s at: i. false] on: Error do: [:e | true]]");
+        assertEvaluatesToTrue("| s | s := 'abc' copy. #(0 4 -1) allSatisfy: [:i | [s at: i put: $x. false] on: Error do: [:e | s = 'abc']]");
+        assertEvaluatesToTrue("| s | s := 'abc' copy. [s at: 1 put: 65. false] on: Error do: [:e | s = 'abc']");
+        assertEvaluatesToTrue("| s | s := 'abc' copy. s at: 1 put: (Character value: 955). s isWideString and: [(s at: 1) = (Character value: 955) and: [(s at: 2) == $b]]");
+        assertEvaluatesToTrue("(#abc at: 2) == $b and: [[#abc at: 2 put: $x. false] on: Error do: [:e | #abc size = 3 and: [(#abc at: 2) == $b]]]");
+        assertEvaluatesToTrue("| b | b := #[1 2 255] copy. (b at: 3) = 255 and: [(b at: 1 put: 200) = 200 and: [b = #[200 2 255]]]");
+        assertEvaluatesToTrue("| b | b := #[1 2 3] copy. #(256 -1 nil 1.0) allSatisfy: [:v | [b at: 1 put: v. false] on: Error do: [:e | b = #[1 2 3]]]");
+        assertEvaluatesToTrue("| b | b := #[1 2 3] copy. #(0 4) allSatisfy: [:i | [b at: i. false] on: Error do: [:e | true]]");
+        assertEvaluatesToTrue("| w | w := WordArray new: 2. (w at: 1) = 0 and: [(w at: 2 put: 4294967295) = 4294967295 and: [(w at: 2) = 4294967295]]");
+        assertEvaluatesToTrue("| w | w := WordArray new: 2. #(4294967296 -1 nil) allSatisfy: [:v | [w at: 1 put: v. false] on: Error do: [:e | (w at: 1) = 0]]");
+        assertEvaluatesToTrue("| w | w := Bitmap new: 2. w at: 1 put: 16rFF00FF00. (w at: 1) = 16rFF00FF00 and: [(w at: 2) = 0]");
+    }
+
+    @Test
     public void testArraySize() {
         assertEquals(3L, evaluate("(Array new: 3) size"));
         assertEquals(0L, evaluate("(Array new: 0) size"));
