@@ -1271,6 +1271,14 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 if (isSameTemp && !pop) {
                     break; // the temporary already holds the value
                 }
+                if (insn.a == sp - 1 && !pop) {
+                    /*
+                     * The value on top of the stack is stored into its own slot (e.g., the store
+                     * of the error code after a primitive call): it only has to be in its slot.
+                     */
+                    spill(sp);
+                    break;
+                }
                 /* The value is taken in both cases: afterwards, it can be read from the temporary. */
                 final Runnable value = takeForStore(sp, true);
                 if (insn.a < numArgsAndCopied) {

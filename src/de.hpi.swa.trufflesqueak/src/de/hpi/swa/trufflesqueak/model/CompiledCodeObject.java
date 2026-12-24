@@ -23,6 +23,8 @@ import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.MaterializedFrame;
+import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.utilities.CyclicAssumption;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
@@ -515,10 +517,11 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
      */
     @TruffleBoundary
     public int getNumCopiedOrUnknown() {
-        if (isCompiledMethod()) {
-            return 0;
-        } else if (isShadowBlock()) {
+        if (isShadowBlock()) {
+            /* A shadow block shares the header of its method. */
             return getShadowBlockMetadata().params.numCopied();
+        } else if (isCompiledMethod()) {
+            return 0;
         }
         final ExecutionData data = getExecutionData();
         if (data.numCopied == ExecutionData.NUM_COPIED_UNINITIALIZED) {
@@ -679,10 +682,35 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (hasPrimitive()) {
             final AbstractPrimitiveNode nodeOrNull = PrimitiveNodeFactory.getOrCreateIndexedOrNamed(this);
             if (nodeOrNull != null) {
-                return DispatchPrimitiveNode.create(nodeOrNull, getNumArgs());
+                final DispatchPrimitiveNode primitiveNode = DispatchPrimitiveNode.create(nodeOrNull, getNumArgs());
+                /*
+                 * This node is executed without being part of the AST of a caller (uncached
+                 * dispatch). Nodes, such as cached libraries, must still be adopted by a root.
+                 */
+                PrimitiveHolderRootNode.adopt(primitiveNode);
+                return primitiveNode;
             }
         }
         return null;
+    }
+
+    /** Root node that only exists to adopt the shared primitive node of a method. */
+    private static final class PrimitiveHolderRootNode extends RootNode {
+        @Child private DispatchPrimitiveNode primitiveNode;
+
+        private PrimitiveHolderRootNode(final DispatchPrimitiveNode primitiveNode) {
+            super(SqueakImageContext.getSlow().getLanguage());
+            this.primitiveNode = primitiveNode;
+        }
+
+        private static void adopt(final DispatchPrimitiveNode primitiveNode) {
+            new PrimitiveHolderRootNode(primitiveNode).adoptChildren();
+        }
+
+        @Override
+        public Object execute(final VirtualFrame frame) {
+            throw CompilerDirectives.shouldNotReachHere("Not meant to be executed");
+        }
     }
 
     /** Forces a new lookup of the primitive of this method (see primitive 89). */
