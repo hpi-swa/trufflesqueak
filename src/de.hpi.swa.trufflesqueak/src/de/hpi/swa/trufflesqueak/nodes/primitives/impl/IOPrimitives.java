@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -411,6 +412,129 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
                     throw PrimitiveFailed.BAD_INDEX;
                 }
                 // Nothing to do.
+            }
+
+            /*
+             * Fresh Arrays use the empty strategy. Instead of storing element-wise, which transitions
+             * the receiver on the first store and then checks each element, allocate a storage of the
+             * right type and copy the elements at once.
+             */
+            @Specialization(guards = {"rcvr.isEmptyType()", "repl.isBooleanType()"})
+            protected static final void doEmptyArrayAndBooleans(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
+                            @Exclusive @Cached final InlinedConditionProfile isFullCopyProfile,
+                            @Exclusive @Cached final InlinedBranchProfile errorProfile) {
+                final int length = rcvr.getEmptyLength();
+                final byte[] source = repl.getBooleanStorage();
+                if (!inBounds(length, start, stop, source.length, replStart)) {
+                    errorProfile.enter(node);
+                    throw PrimitiveFailed.BAD_INDEX;
+                }
+                final int count = (int) (1 + stop - start);
+                if (isFullCopyProfile.profile(node, count == length)) {
+                    if (length > 0) {
+                        rcvr.setStorage(Arrays.copyOfRange(source, (int) replStart - 1, (int) replStart - 1 + length));
+                    }
+                } else if (count > 0) {
+                    final byte[] storage = new byte[length];
+                    System.arraycopy(source, (int) replStart - 1, storage, (int) start - 1, count);
+                    rcvr.setStorage(storage);
+                }
+            }
+
+            @Specialization(guards = {"rcvr.isEmptyType()", "repl.isCharType()"})
+            protected static final void doEmptyArrayAndChars(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
+                            @Exclusive @Cached final InlinedConditionProfile isFullCopyProfile,
+                            @Exclusive @Cached final InlinedBranchProfile errorProfile) {
+                final int length = rcvr.getEmptyLength();
+                final char[] source = repl.getCharStorage();
+                if (!inBounds(length, start, stop, source.length, replStart)) {
+                    errorProfile.enter(node);
+                    throw PrimitiveFailed.BAD_INDEX;
+                }
+                final int count = (int) (1 + stop - start);
+                if (isFullCopyProfile.profile(node, count == length)) {
+                    if (length > 0) {
+                        rcvr.setStorage(Arrays.copyOfRange(source, (int) replStart - 1, (int) replStart - 1 + length));
+                    }
+                } else if (count > 0) {
+                    final char[] storage = new char[length];
+                    Arrays.fill(storage, 0, (int) start - 1, ArrayObject.CHAR_NIL_TAG);
+                    Arrays.fill(storage, (int) stop, length, ArrayObject.CHAR_NIL_TAG);
+                    System.arraycopy(source, (int) replStart - 1, storage, (int) start - 1, count);
+                    rcvr.setStorage(storage);
+                }
+            }
+
+            @Specialization(guards = {"rcvr.isEmptyType()", "repl.isLongType()"})
+            protected static final void doEmptyArrayAndLongs(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
+                            @Exclusive @Cached final InlinedConditionProfile isFullCopyProfile,
+                            @Exclusive @Cached final InlinedBranchProfile errorProfile) {
+                final int length = rcvr.getEmptyLength();
+                final long[] source = repl.getLongStorage();
+                if (!inBounds(length, start, stop, source.length, replStart)) {
+                    errorProfile.enter(node);
+                    throw PrimitiveFailed.BAD_INDEX;
+                }
+                final int count = (int) (1 + stop - start);
+                if (isFullCopyProfile.profile(node, count == length)) {
+                    if (length > 0) {
+                        rcvr.setStorage(Arrays.copyOfRange(source, (int) replStart - 1, (int) replStart - 1 + length));
+                    }
+                } else if (count > 0) {
+                    final long[] storage = new long[length];
+                    Arrays.fill(storage, 0, (int) start - 1, ArrayObject.LONG_NIL_TAG);
+                    Arrays.fill(storage, (int) stop, length, ArrayObject.LONG_NIL_TAG);
+                    System.arraycopy(source, (int) replStart - 1, storage, (int) start - 1, count);
+                    rcvr.setStorage(storage);
+                }
+            }
+
+            @Specialization(guards = {"rcvr.isEmptyType()", "repl.isDoubleType()"})
+            protected static final void doEmptyArrayAndDoubles(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
+                            @Exclusive @Cached final InlinedConditionProfile isFullCopyProfile,
+                            @Exclusive @Cached final InlinedBranchProfile errorProfile) {
+                final int length = rcvr.getEmptyLength();
+                final double[] source = repl.getDoubleStorage();
+                if (!inBounds(length, start, stop, source.length, replStart)) {
+                    errorProfile.enter(node);
+                    throw PrimitiveFailed.BAD_INDEX;
+                }
+                final int count = (int) (1 + stop - start);
+                if (isFullCopyProfile.profile(node, count == length)) {
+                    if (length > 0) {
+                        rcvr.setStorage(Arrays.copyOfRange(source, (int) replStart - 1, (int) replStart - 1 + length));
+                    }
+                } else if (count > 0) {
+                    final double[] storage = new double[length];
+                    Arrays.fill(storage, 0, (int) start - 1, ArrayObject.DOUBLE_NIL_TAG);
+                    Arrays.fill(storage, (int) stop, length, ArrayObject.DOUBLE_NIL_TAG);
+                    System.arraycopy(source, (int) replStart - 1, storage, (int) start - 1, count);
+                    rcvr.setStorage(storage);
+                }
+            }
+
+            @Specialization(guards = {"rcvr.isEmptyType()", "repl.isObjectType()"})
+            protected static final void doEmptyArrayAndObjects(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
+                            @Exclusive @Cached final InlinedConditionProfile isFullCopyProfile,
+                            @Exclusive @Cached final InlinedBranchProfile errorProfile) {
+                final int length = rcvr.getEmptyLength();
+                final Object[] source = repl.getObjectStorage();
+                if (!inBounds(length, start, stop, source.length, replStart)) {
+                    errorProfile.enter(node);
+                    throw PrimitiveFailed.BAD_INDEX;
+                }
+                final int count = (int) (1 + stop - start);
+                if (isFullCopyProfile.profile(node, count == length)) {
+                    if (length > 0) {
+                        rcvr.setStorage(Arrays.copyOfRange(source, (int) replStart - 1, (int) replStart - 1 + length));
+                    }
+                } else if (count > 0) {
+                    final Object[] storage = new Object[length];
+                    Arrays.fill(storage, 0, (int) start - 1, NilObject.SINGLETON);
+                    Arrays.fill(storage, (int) stop, length, NilObject.SINGLETON);
+                    System.arraycopy(source, (int) replStart - 1, storage, (int) start - 1, count);
+                    rcvr.setStorage(storage);
+                }
             }
 
             @Specialization(guards = {"rcvr.isBooleanType()", "repl.isBooleanType()"})
