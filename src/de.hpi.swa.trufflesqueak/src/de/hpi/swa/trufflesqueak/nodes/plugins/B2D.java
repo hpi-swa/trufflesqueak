@@ -1086,7 +1086,7 @@ public final class B2D {
     }
 
     /* BalloonEnginePlugin>>#clampValue:max: */
-    private static int clampValuemax(final int value, final int maxValue) {
+    private static long clampValuemax(final long value, final int maxValue) {
         if (value < 0) {
             return 0;
         } else {
@@ -1586,12 +1586,12 @@ public final class B2D {
         final int bmWidth = bitmapWidthOf(bmFill);
         final int bmHeight = bitmapHeightOf(bmFill);
         final boolean tileFlag = bitmapTileFlagOf(bmFill) == 1;
-        final int deltaX = leftX - fillOriginXOf(bmFill);
-        final int deltaY = yValue - fillOriginYOf(bmFill);
+        final long deltaX = leftX - fillOriginXOf(bmFill);
+        final long deltaY = yValue - fillOriginYOf(bmFill);
         final int dsX = fillDirectionXOf(bmFill);
         final int dtX = fillNormalXOf(bmFill);
-        int ds = deltaX * dsX + deltaY * fillDirectionYOf(bmFill);
-        int dt = deltaX * dtX + deltaY * fillNormalYOf(bmFill);
+        long ds = deltaX * dsX + deltaY * fillDirectionYOf(bmFill);
+        long dt = deltaX * dtX + deltaY * fillNormalYOf(bmFill);
         final int aaLevel = aaLevelGet();
         final int firstPixel = aaFirstPixelFromto(leftX, rightX);
         final int lastPixel = aaLastPixelFromto(leftX, rightX);
@@ -1601,17 +1601,17 @@ public final class B2D {
         int x = leftX;
         while (x < firstPixel) {
             if (tileFlag) {
-                ds = repeatValuemax(ds, bmWidth << 16);
-                dt = repeatValuemax(dt, bmHeight << 16);
+                ds = repeatValuemax(ds, (long) bmWidth << 16);
+                dt = repeatValuemax(dt, (long) bmHeight << 16);
             }
-            int xp = ds / 65536;
-            int yp = dt / 65536;
+            long xp = ds / 65536;
+            long yp = dt / 65536;
             if (!tileFlag) {
                 xp = clampValuemax(xp, bmWidth);
                 yp = clampValuemax(yp, bmHeight);
             }
             if (xp >= 0 && yp >= 0 && xp < bmWidth && yp < bmHeight) {
-                int fillValue = bitmapValuebitsatXy(bmFill, bits, xp, yp);
+                int fillValue = bitmapValuebitsatXy(bmFill, bits, (int) xp, (int) yp);
                 fillValue = shr(fillValue & cMask, cShift);
                 final int idx = shr(x, baseShift);
                 spanBuffer[idx] = spanBuffer[idx] + fillValue;
@@ -1624,40 +1624,40 @@ public final class B2D {
         cShift = aaShiftGet();
         while (x < lastPixel) {
             if (tileFlag) {
-                ds = repeatValuemax(ds, bmWidth << 16);
-                dt = repeatValuemax(dt, bmHeight << 16);
+                ds = repeatValuemax(ds, (long) bmWidth << 16);
+                dt = repeatValuemax(dt, (long) bmHeight << 16);
             }
-            int xp = ds / 65536;
-            int yp = dt / 65536;
+            long xp = ds / 65536;
+            long yp = dt / 65536;
             if (!tileFlag) {
                 xp = clampValuemax(xp, bmWidth);
                 yp = clampValuemax(yp, bmHeight);
             }
             if (xp >= 0 && yp >= 0 && xp < bmWidth && yp < bmHeight) {
-                int fillValue = bitmapValuebitsatXy(bmFill, bits, xp, yp);
+                int fillValue = bitmapValuebitsatXy(bmFill, bits, (int) xp, (int) yp);
                 fillValue = shr(fillValue & cMask, cShift);
                 final int idx = shr(x, baseShift);
                 spanBuffer[idx] = spanBuffer[idx] + fillValue;
             }
-            ds += shl(dsX, cShift);
-            dt += shl(dtX, cShift);
+            ds += (long) dsX << cShift;
+            dt += (long) dtX << cShift;
             x += aaLevel;
         }
         cMask = aaColorMaskGet();
         cShift = aaColorShiftGet();
         while (x < rightX) {
             if (tileFlag) {
-                ds = repeatValuemax(ds, bmWidth << 16);
-                dt = repeatValuemax(dt, bmHeight << 16);
+                ds = repeatValuemax(ds, (long) bmWidth << 16);
+                dt = repeatValuemax(dt, (long) bmHeight << 16);
             }
-            int xp = ds / 65536;
-            int yp = dt / 65536;
+            long xp = ds / 65536;
+            long yp = dt / 65536;
             if (!tileFlag) {
                 xp = clampValuemax(xp, bmWidth);
                 yp = clampValuemax(yp, bmHeight);
             }
             if (xp >= 0 && yp >= 0 && xp < bmWidth && yp < bmHeight) {
-                int fillValue = bitmapValuebitsatXy(bmFill, bits, xp, yp);
+                int fillValue = bitmapValuebitsatXy(bmFill, bits, (int) xp, (int) yp);
                 fillValue = shr(fillValue & cMask, cShift);
                 final int idx = shr(x, baseShift);
                 spanBuffer[idx] = spanBuffer[idx] + fillValue;
@@ -1730,27 +1730,27 @@ public final class B2D {
         final int bmWidth = bitmapWidthOf(bmFill);
         final int bmHeight = bitmapHeightOf(bmFill);
         final boolean tileFlag = bitmapTileFlagOf(bmFill) == 1;
-        final int deltaX = leftX - fillOriginXOf(bmFill);
-        final int deltaY = yValue - fillOriginYOf(bmFill);
+        final long deltaX = leftX - fillOriginXOf(bmFill);
+        final long deltaY = yValue - fillOriginYOf(bmFill);
         final int dsX = fillDirectionXOf(bmFill);
         final int dtX = fillNormalXOf(bmFill);
-        int ds = deltaX * dsX + deltaY * fillDirectionYOf(bmFill);
-        int dt = deltaX * dtX + deltaY * fillNormalYOf(bmFill);
+        long ds = deltaX * dsX + deltaY * fillDirectionYOf(bmFill);
+        long dt = deltaX * dtX + deltaY * fillNormalYOf(bmFill);
         int x = leftX;
         final int x1 = rightX;
         while (x < x1) {
             if (tileFlag) {
-                ds = repeatValuemax(ds, bmWidth << 16);
-                dt = repeatValuemax(dt, bmHeight << 16);
+                ds = repeatValuemax(ds, (long) bmWidth << 16);
+                dt = repeatValuemax(dt, (long) bmHeight << 16);
             }
-            int xp = ds / 65536;
-            int yp = dt / 65536;
+            long xp = ds / 65536;
+            long yp = dt / 65536;
             if (!tileFlag) {
                 xp = clampValuemax(xp, bmWidth);
                 yp = clampValuemax(yp, bmHeight);
             }
             if (xp >= 0 && yp >= 0 && xp < bmWidth && yp < bmHeight) {
-                spanBuffer[x] = bitmapValuebitsatXy(bmFill, bits, xp, yp);
+                spanBuffer[x] = bitmapValuebitsatXy(bmFill, bits, (int) xp, (int) yp);
             }
             ds += dsX;
             dt += dtX;
@@ -5740,8 +5740,8 @@ public final class B2D {
     }
 
     /* BalloonEnginePlugin>>#repeatValue:max: */
-    private static int repeatValuemax(final int delta, final int maxValue) {
-        int newDelta = delta;
+    private static long repeatValuemax(final long delta, final long maxValue) {
+        long newDelta = delta;
         while (newDelta < 0) {
             newDelta += maxValue;
         }
