@@ -362,7 +362,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         }
         senderOrFrameOrState = frame;
         setMarkedCodeFlags();
-        getCodeObject().getDoesNotNeedThisContextAssumption().invalidate();
+        getMethodOrBlock().getDoesNotNeedThisContextAssumption().invalidate();
     }
 
     /* Context has modified sender flag */
