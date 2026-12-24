@@ -661,56 +661,67 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     @TruffleBoundary
     public DispatchFailureResult resolveDispatchFailure(final NativeObject originalSelector, final int arity) {
         CompilerAsserts.neverPartOfCompilation();
+        final ClassObject nilDictClass = findFirstNilMethodDictClass();
+        return nilDictClass == null ? resolveDNU(originalSelector, arity) : resolveCannotInterpret(nilDictClass, arity);
+    }
 
-        // Walk superclass chain to determine if this is a #cannotInterpret: case.
+    private ClassObject findFirstNilMethodDictClass() {
         ClassObject current = this;
         while (current != null) {
             if (current.getMethodDict() == null) {
-                break;
+                return current;
             }
             current = current.getSuperclassOrNull();
         }
+        return null;
+    }
 
-        // --- DNU Path (No nil method dictionaries) ---
-        if (current == null) {
-            if (originalSelector == image.doesNotUnderstand) {
-                throw SqueakException.create("Fatal dispatch error: Recursive #doesNotUnderstand: in", this);
-            }
-
-            if (image.hasDNUShortcut(arity)) {
-                final NativeObject shortcutSelector = image.getDNUShortcutSelector(arity);
-                if (shortcutSelector != null) {
-                    final CompiledCodeObject shortcutMethod = lookupMethodInMethodDictSlow(shortcutSelector);
-                    if (shortcutMethod != null) {
-                        if (shortcutMethod.getNumArgs() == arity + 1) {
-                            return new DispatchFailureResult(shortcutMethod, null, arity);
-                        } else {
-                            LogUtils.DEBUG.warning("Ignoring misconfigured DNU shortcut " + shortcutSelector.asStringUnsafe() +
-                                            ": expected " + (arity + 1) + " arguments, but got " + shortcutMethod.getNumArgs());
-                        }
-                    }
-                }
-            }
-
-            // Fall back to standard #doesNotUnderstand:
-            final CompiledCodeObject dnuMethod = lookupMethodInMethodDictSlow(image.doesNotUnderstand);
-            if (dnuMethod != null) {
-                return new DispatchFailureResult(dnuMethod, new ClassObject[]{this}, arity);
-            } else {
-                throw SqueakException.create("Fatal dispatch error: #doesNotUnderstand: not found in", this);
-            }
+    private DispatchFailureResult resolveDNU(final NativeObject originalSelector, final int arity) {
+        if (originalSelector == image.doesNotUnderstand) {
+            throw SqueakException.create("Fatal dispatch error: Recursive #doesNotUnderstand: in", this);
         }
+        final CompiledCodeObject shortcutMethod = lookupDNUShortcut(arity);
+        if (shortcutMethod != null) {
+            return new DispatchFailureResult(shortcutMethod, null, arity);
+        }
+        final CompiledCodeObject dnuMethod = lookupMethodInMethodDictSlow(image.doesNotUnderstand);
+        if (dnuMethod != null) {
+            return new DispatchFailureResult(dnuMethod, new ClassObject[]{this}, arity);
+        }
+        throw SqueakException.create("Fatal dispatch error: #doesNotUnderstand: not found in", this);
+    }
 
-        // --- CannotInterpret Path (Hit a nil dictionary) ---
+    private CompiledCodeObject lookupDNUShortcut(final int arity) {
+        if (!image.hasDNUShortcut(arity)) {
+            return null;
+        }
+        final NativeObject shortcutSelector = image.getDNUShortcutSelector(arity);
+        if (shortcutSelector == null) {
+            return null;
+        }
+        final CompiledCodeObject shortcutMethod = lookupMethodInMethodDictSlow(shortcutSelector);
+        if (shortcutMethod == null) {
+            return null;
+        }
+        if (shortcutMethod.getNumArgs() == arity + 1) {
+            return shortcutMethod;
+        }
+        LogUtils.DEBUG.warning("Ignoring misconfigured DNU shortcut " + shortcutSelector.asStringUnsafe() +
+                ": expected " + (arity + 1) + " arguments, but got " + shortcutMethod.getNumArgs());
+        return null;
+    }
+
+    private DispatchFailureResult resolveCannotInterpret(final ClassObject firstNilDictClass, final int arity) {
         final ArrayList<ClassObject> lookupClasses = new ArrayList<>();
         lookupClasses.add(this);
 
         // Each pass looks up #cannotInterpret: starting in the superclass of the class with the
         // nil method dictionary that ended the previous pass.
-        ClassObject passStartClass = current.getSuperclassOrNull();
+        ClassObject passStartClass = firstNilDictClass.getSuperclassOrNull();
         ClassObject searchClass = passStartClass;
         final NativeObject ciSelector = image.cannotInterpretSelector;
         final int ciSelectorHash = ciSelector.getSqueakHashInt();
+        CompiledCodeObject fallbackMethod = null;
 
         while (searchClass != null) {
             final VariablePointersObject searchMethodDict = searchClass.getMethodDict();
@@ -721,7 +732,8 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             } else {
                 final Object result = lookupMethodInDictionary(searchMethodDict, ciSelector, ciSelectorHash);
                 if (result instanceof final CompiledCodeObject ciMethod) {
-                    return new DispatchFailureResult(ciMethod, lookupClasses.toArray(new ClassObject[0]), arity);
+                    fallbackMethod = ciMethod;
+                    break;
                 }
                 searchClass = searchClass.getSuperclassOrNull();
             }
@@ -729,14 +741,14 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
 
         // #cannotInterpret: not found: the last pass ends with #doesNotUnderstand:, which is looked
         // up in the class the pass started in.
-        if (passStartClass != null) {
+        if (fallbackMethod == null && passStartClass != null) {
             lookupClasses.add(passStartClass);
-            final CompiledCodeObject dnuMethod = passStartClass.lookupMethodInMethodDictSlow(image.doesNotUnderstand);
-            if (dnuMethod != null) {
-                return new DispatchFailureResult(dnuMethod, lookupClasses.toArray(new ClassObject[0]), arity);
-            }
+            fallbackMethod = passStartClass.lookupMethodInMethodDictSlow(image.doesNotUnderstand);
         }
 
+        if (fallbackMethod != null) {
+            return new DispatchFailureResult(fallbackMethod, lookupClasses.toArray(new ClassObject[0]), arity);
+        }
         throw SqueakException.create("Fatal dispatch error: neither #cannotInterpret: nor #doesNotUnderstand: found in superclass chain of", this);
     }
 
