@@ -285,6 +285,13 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testNextObject() {
+        assertTrue("| o | o := Smalltalk someObject. 3 timesRepeat: [o := o nextObject]. o ~~ 0");
+        assertTrue("nil nextObject == false and: [false nextObject == true and: [true nextObject ~~ 0]]");
+        assertTrue("| o | o := Smalltalk someObject. o == nil ifTrue: [o nextObject == false] ifFalse: [true]");
+    }
+
+    @Test
     public void testSlotAccessOfImmediates() {
         assertFails("thisContext object: 3 instVarAt: 1");
         assertFails("thisContext object: $a instVarAt: 1");
