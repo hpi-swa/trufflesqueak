@@ -89,6 +89,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimCompiledMethodObjectAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = "index == 1")
         protected static final long setHeader(final CompiledCodeObject receiver, @SuppressWarnings("unused") final long index, final long value) {
+            if (!receiver.hasSameNumLiteralsAs(value)) {
+                /* The literals and bytecodes of a method are laid out according to its literal count. */
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
+            }
             receiver.setHeader(value);
             return value;
         }

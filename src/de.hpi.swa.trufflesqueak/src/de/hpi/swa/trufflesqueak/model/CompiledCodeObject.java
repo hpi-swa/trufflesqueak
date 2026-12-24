@@ -836,12 +836,18 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         literals = ArrayUtils.withAll(getNumLiterals(), NilObject.SINGLETON);
     }
 
+    /** The number of literals determines the layout of a method and cannot be changed via its header. */
+    public boolean hasSameNumLiteralsAs(final long headerWord) {
+        return CompiledCodeHeaderUtils.getNumLiterals(CompiledCodeHeaderUtils.fromSmallIntegerValue(headerWord)) == getNumLiterals();
+    }
+
     public void setHeader(final long value) {
-        final int oldNumLiterals = getNumLiterals();
+        assert hasSameNumLiteralsAs(value);
         final boolean oldHasPrimitive = hasPrimitive();
+        final int oldNumArgs = getNumArgs();
         internalHeader = CompiledCodeHeaderUtils.fromSmallIntegerValue(value);
-        assert getNumLiterals() == oldNumLiterals;
-        if (oldHasPrimitive != hasPrimitive()) {
+        if (oldHasPrimitive != hasPrimitive() || oldNumArgs != getNumArgs()) {
+            /* The primitive node depends on the primitive flag and on the number of arguments. */
             invalidatePrimitiveNode();
         }
         invalidateFrameDescriptor();
