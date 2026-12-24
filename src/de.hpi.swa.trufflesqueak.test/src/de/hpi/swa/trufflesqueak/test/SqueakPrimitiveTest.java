@@ -265,4 +265,59 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         assertFalse((boolean) runPrimitive(7, (1L << 53) + 1, 0x1p53));
         assertTrue((boolean) runPrimitive(543, 0x1p53, (1L << 53) + 1));
     }
+
+    @Test
+    public void testPrimArithmeticWithLargeIntegersThatAreNotNormalized() {
+        final NativeObject five = NativeObject.newNativeBytes(image.largePositiveIntegerClass, new byte[]{5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+        final NativeObject minusFive = NativeObject.newNativeBytes(image.largeNegativeIntegerClass, new byte[]{5, 0, 0, 0, 0, 0, 0, 0});
+        final NativeObject zero = NativeObject.newNativeBytes(image.largePositiveIntegerClass, new byte[16]);
+        final NativeObject large = LargeIntegers.toNativeObject(image, BigInteger.ONE.shiftLeft(80));
+        /* SmallInteger receivers. */
+        assertTrue((boolean) runPrimitive(7, 5L, five));
+        assertTrue((boolean) runPrimitive(7, -5L, minusFive));
+        assertFalse((boolean) runPrimitive(7, 5L, minusFive));
+        assertTrue((boolean) runPrimitive(3, 4L, five));
+        assertFalse((boolean) runPrimitive(3, 7L, five));
+        assertTrue((boolean) runPrimitive(4, -4L, minusFive));
+        assertEquals(2L, runPrimitive(11, 7L, five));
+        assertEquals(-3L, runPrimitive(11, 7L, minusFive));
+        assertEquals(1L, runPrimitive(12, 7L, five));
+        assertEquals(-2L, runPrimitive(12, 7L, minusFive));
+        assertEquals(-1L, runPrimitive(13, 7L, minusFive));
+        assertEquals(5L, runPrimitive(14, 7L, five));
+        assertEquals(3L, runPrimitive(14, 7L, minusFive));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(11, 7L, zero));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(12, 7L, zero));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(13, 7L, zero));
+        /* LargeInteger receivers. */
+        assertEquals(10L, runPrimitive(21, five, five));
+        assertEquals(0L, runPrimitive(22, five, 5L));
+        assertTrue((boolean) runPrimitive(23, five, 7L));
+        assertFalse((boolean) runPrimitive(23, five, 4L));
+        assertTrue((boolean) runPrimitive(23, minusFive, -4L));
+        assertTrue((boolean) runPrimitive(27, five, 5L));
+        assertFalse((boolean) runPrimitive(27, minusFive, 5L));
+        assertFalse((boolean) runPrimitive(28, minusFive, -5L));
+        assertTrue((boolean) runPrimitive(28, five, 6L));
+        assertEquals(-25L, runPrimitive(29, five, minusFive));
+        assertEquals(BigInteger.ONE.shiftLeft(80).divide(BigInteger.valueOf(5)), LargeIntegers.toBigInteger(image, (NativeObject) runPrimitive(32, large, five)));
+        assertEquals(1L, runPrimitive(31, large, five));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(20, large, zero));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(31, large, zero));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(32, large, zero));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(33, large, zero));
+    }
+
+    @Test
+    public void testPrimDivideMinValByLargeIntegers() {
+        final NativeObject twoRaisedTo63 = LargeIntegers.toNativeObject(image, BigInteger.ONE.shiftLeft(63));
+        final NativeObject twoRaisedTo64 = LargeIntegers.toNativeObject(image, BigInteger.ONE.shiftLeft(64));
+        assertEquals(-1L, runPrimitive(13, Long.MIN_VALUE, twoRaisedTo63));
+        assertEquals(-1L, runPrimitive(12, Long.MIN_VALUE, twoRaisedTo63));
+        assertEquals(0L, runPrimitive(11, Long.MIN_VALUE, twoRaisedTo63));
+        assertEquals(0L, runPrimitive(13, Long.MIN_VALUE, twoRaisedTo64));
+        assertEquals(-1L, runPrimitive(12, Long.MIN_VALUE, twoRaisedTo64));
+        assertEquals(0L, runPrimitive(13, Long.MIN_VALUE + 1, twoRaisedTo63));
+        assertEquals(0L, runPrimitive(13, Long.MAX_VALUE, twoRaisedTo63));
+    }
 }

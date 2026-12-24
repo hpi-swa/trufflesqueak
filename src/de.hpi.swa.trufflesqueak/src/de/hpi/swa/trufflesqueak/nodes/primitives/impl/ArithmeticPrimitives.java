@@ -430,7 +430,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"image.isLargeInteger(rhs)"})
-        public static final long doLongLargeInteger(final long lhs, final NativeObject rhs,
+        public static final Object doLongLargeInteger(final long lhs, final NativeObject rhs,
                         @Bind final SqueakImageContext image,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) {
@@ -460,14 +460,14 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"image.isLargeInteger(rhs)"})
-        protected static final long doLongLargeInteger(final long lhs, final NativeObject rhs,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image,
+        protected static final Object doLongLargeInteger(final long lhs, final NativeObject rhs,
+                        @Bind final SqueakImageContext image,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) {
             if (isZeroProfile.profile(node, isZero(rhs))) {
                 throw PrimitiveFailed.BAD_ARGUMENT;
             } else {
-                return LargeIntegers.divide(lhs, rhs);
+                return LargeIntegers.divide(image, lhs, rhs);
             }
         }
     }
@@ -480,7 +480,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return receiver & arg;
         }
 
-        @Specialization(guards = {"image.isLargeInteger(arg)"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"image.isLargePositiveInteger(arg)"}, rewriteOn = ArithmeticException.class)
         public static final long doLongLargeQuick(final long receiver, final NativeObject arg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(receiver, LargeIntegers.longValueExact(arg));
@@ -501,7 +501,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return receiver | arg;
         }
 
-        @Specialization(guards = {"image.isLargeInteger(arg)"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"image.isLargePositiveInteger(arg)"}, rewriteOn = ArithmeticException.class)
         public static final long doLongLargeQuick(final long receiver, final NativeObject arg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(receiver, LargeIntegers.longValueExact(arg));
@@ -522,7 +522,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return receiver ^ arg;
         }
 
-        @Specialization(guards = {"image.isLargeInteger(arg)"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"image.isLargePositiveInteger(arg)"}, rewriteOn = ArithmeticException.class)
         protected static final long doLongLargeQuick(final long receiver, final NativeObject arg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(receiver, LargeIntegers.longValueExact(arg));
@@ -732,10 +732,10 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 27)
     public abstract static class PrimEqualLargeIntegersNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "image.isLargeInteger(lhs)")
-        public static final boolean doLargeIntegerLong(final NativeObject lhs, @SuppressWarnings("unused") final long rhs,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
-            assert !LargeIntegers.fitsIntoLong(lhs) : "non-reduced large integer!";
-            return BooleanObject.FALSE;
+        public static final boolean doLargeIntegerLong(final NativeObject lhs, final long rhs,
+                        @Bind final SqueakImageContext image) {
+            /* The large integer may not be normalized. */
+            return BooleanObject.wrap(LargeIntegers.compareTo(image, lhs, rhs) == 0);
         }
 
         @Specialization(guards = {"image.isLargeInteger(lhs)", "image.isLargeInteger(rhs)"})
@@ -762,10 +762,10 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 28)
     public abstract static class PrimNotEqualLargeIntegersNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "image.isLargeInteger(lhs)")
-        public static final boolean doLargeIntegerLong(final NativeObject lhs, @SuppressWarnings("unused") final long rhs,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
-            assert !LargeIntegers.fitsIntoLong(lhs) : "non-reduced large integer!";
-            return BooleanObject.TRUE;
+        public static final boolean doLargeIntegerLong(final NativeObject lhs, final long rhs,
+                        @Bind final SqueakImageContext image) {
+            /* The large integer may not be normalized. */
+            return BooleanObject.wrap(LargeIntegers.compareTo(image, lhs, rhs) != 0);
         }
 
         @Specialization(guards = {"image.isLargeInteger(lhs)", "image.isLargeInteger(rhs)"})
