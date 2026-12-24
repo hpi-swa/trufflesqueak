@@ -66,7 +66,7 @@ public final class BitBlt {
     private static final int COLOR_MAP_PRESENT = 1;
     private static final int FIXED_PT1 = 0x4000;
     private static final int GREEN_INDEX = 1;
-    private static final int OP_TABLE_SIZE = 43;
+    private static final int OP_TABLE_SIZE = 46;
     private static final int RED_INDEX = 0;
 
     /* Return the default translation table from 1..8 bit indexed colors to 32bit */
@@ -194,7 +194,7 @@ public final class BitBlt {
     private boolean noHalftone;
     private boolean noSource;
     private int nWords;
-    @CompilationFinal(dimensions = 1) private final LongBinaryOperator[] opTable = new LongBinaryOperator[43];
+    @CompilationFinal(dimensions = 1) private final LongBinaryOperator[] opTable = new LongBinaryOperator[OP_TABLE_SIZE];
     private boolean preload;
     private int skew;
     private long sourceAlpha;
@@ -334,6 +334,43 @@ public final class BitBlt {
     }
 
     /*
+     * Blend sourceWord with destinationWord using the alpha value from both sourceWord and
+     * destinationWord. Alpha is encoded as 0 meaning 0.0, and 255 meaning 1.0. The alpha channel
+     * and color produced are
+     *
+     * srcAlpha + (destAlpha*(1-srcAlpha))
+     *
+     * (srcAlpha*srcColor + (destAlpha*(1-srcAlpha)*dstColor)) / (srcAlpha + (destAlpha*(1-srcAlpha)))
+     *
+     * In contrast to alphaBlend:with: the method does not assume that destination form is opaque.
+     * In contrast to alphaBlendScaled:with: the method does not assume that colors have been
+     * pre-scaled (muliplied) by alpha channel.
+     */
+
+    /* BitBltSimulation>>#alphaBlendUnscaled:with: */
+    private static long alphaBlendUnscaledwith(final long sourceWord, final long destinationWord) {
+        /* High 8 bits of source pixel, assuming ARGB encoding */
+        final long alpha = sourceWord >>> 24;
+        if (alpha == 0) {
+            return destinationWord;
+        }
+        if (alpha == 0xFF) {
+            return sourceWord;
+        }
+        /* blend alpha channels */
+        long blendA = 0xFF * alpha + (0xFF - alpha) * (destinationWord >>> 24) + 128;
+        /* divide by 255 */
+        blendA = (blendA >>> 8) + blendA >>> 8 & 0xFF;
+        /* blend red */
+        final long blendR = ((sourceWord & 0xFF0000) * alpha + (destinationWord & 0xFF0000) * (blendA - alpha) + (blendA << 15)) / blendA & 0xFF0000;
+        /* blend green */
+        final long blendG = ((sourceWord & 0xFF00) * alpha + (destinationWord & 0xFF00) * (blendA - alpha) + (blendA << 7)) / blendA & 0xFF00;
+        /* blend blue */
+        final long blendB = ((sourceWord & 0xFF) * alpha + (destinationWord & 0xFF) * (blendA - alpha) + (blendA >>> 1)) / blendA & 0xFF;
+        return blendR | blendB | blendG | blendA << 24;
+    }
+
+    /*
      * Blend sourceWord with destinationWord, assuming both are 32-bit pixels. The source is assumed
      * to have 255*alpha in the high 8 bits of each pixel, while the high 8 bits of the
      * destinationWord will be ignored. The blend produced is alpha*source + (1-alpha)*dest, with
@@ -368,6 +405,24 @@ public final class BitBlt {
             return destinationWord;
         }
         return alphaBlendConstwithpaintMode(sourceWord, destinationWord, true);
+    }
+
+    /*
+     * Scale (premultiply) the destination with its alpha channel. Note that sourceWord is ignored.
+     */
+
+    /* BitBltSimulation>>#alphaScale:with: */
+    private static long alphaScalewith(@SuppressWarnings("unused") final long sourceWord, final long destinationWord) {
+        /* High 8 bits is opacity (ARGB format) */
+        final long alpha = destinationWord >>> 24;
+        /* scale red and blue components */
+        long rb = (destinationWord & 0xFF00FF) * alpha + 0x800080;
+        /* scale green component */
+        long g = (destinationWord & 0xFF00) * alpha + 0x8000;
+        /* divide by 255 */
+        rb = (rb >>> 8 & 0xFF00FF) + rb >>> 8 & 0xFF00FF;
+        g = (g >>> 8 & 0xFF00) + g >>> 8 & 0xFF00;
+        return g | rb | destinationWord & 0xFF000000L;
     }
 
     /*
@@ -604,6 +659,37 @@ public final class BitBlt {
             srcY++;
             dstY++;
         }
+    }
+
+    /*
+     * Unscale (divide) the destination with its alpha channel. Note that sourceWord is ignored.
+     */
+
+    /* BitBltSimulation>>#alphaUnscale:with: */
+    private static long alphaUnscalewith(@SuppressWarnings("unused") final long sourceWord, final long destinationWord) {
+        /* High 8 bits is opacity (ARGB format) */
+        final long alpha = destinationWord >>> 24;
+        if (alpha == 0) {
+            return 0;
+        }
+        if (alpha == 0xFF) {
+            return destinationWord;
+        }
+        /* 16 bits fixed point ceiling of 255/alpha */
+        final long invAlpha = (0xFEFFFF + alpha) / alpha;
+        /* unscale red components */
+        final long r = (destinationWord >>> 16 & 0xFF) * invAlpha + 0x8000 >>> 16;
+        /* unscale green component */
+        final long g = (destinationWord >>> 8 & 0xFF) * invAlpha + 0x8000 >>> 16;
+        /* unscale blue components */
+        final long b = (destinationWord & 0xFF) * invAlpha + 0x8000 >>> 16;
+        long carry = (r & 0xFF00) << 8 | g & 0xFF00 | (b & 0xFF00) >>> 8;
+        carry = carry | (carry & 0xAAAAAA) >>> 1 | (carry & 0x555555) << 1;
+        carry = carry | (carry & 0xCCCCCC) >>> 2 | (carry & 0x333333) << 2;
+        carry = carry | (carry & 0xF0F0F0) >>> 4 | (carry & 0xF0F0F) << 4;
+        /* saturate RGB components if division overflows */
+        final long rgb = (r & 0xFF) << 16 | (g & 0xFF) << 8 | b & 0xFF | carry;
+        return rgb | destinationWord & 0xFF000000L;
     }
 
     /* BitBltSimulation>>#bitAndInvert:with: */
@@ -1637,6 +1723,9 @@ public final class BitBlt {
         opTable[39 + 1] = this::pixClearwith;
         opTable[40 + 1] = this::fixAlphawith;
         opTable[41 + 1] = this::rgbComponentAlphawith;
+        opTable[42 + 1] = BitBlt::alphaScalewith;
+        opTable[43 + 1] = BitBlt::alphaUnscalewith;
+        opTable[44 + 1] = BitBlt::alphaBlendUnscaledwith;
     }
 
     /* BitBltSimulation>>#initDither8Lookup */

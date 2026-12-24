@@ -184,6 +184,24 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "value = #(623532032 652160683) "));
     }
 
+    /** The rules alphaScale (42), alphaUnscale (43) and alphaBlendUnscaled (44). */
+    @Test
+    public void testAlphaScaleUnscale() {
+        assertTrue((boolean) evaluate("[| d bb r | d := Form extent: 4@1 depth: 32. d bits at: 1 put: 16r80FF8001; at: 2 put: 16r01FFFFFF; at: 3 put: " +
+                        "16rFF123456; at: 4 put: 16r00FFFFFF. bb := BitBlt toForm: d. bb combinationRule: 42; destX: 0 destY: 0 width: 4 height: " +
+                        "1. bb tsCopyBits. r := d bits asArray. bb combinationRule: 43. bb tsCopyBits. r, d bits asArray] value = #(2155888641 " +
+                        "16843009 4279383126 0 2164228098 33554431 4279383126 0) "));
+    }
+
+    @Test
+    public void testAlphaBlendUnscaled() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 4@1 depth: 32. d := Form extent: 4@1 depth: 32. s bits at: 1 put: 16r01010101; at: 2 put: " +
+                        "16r80FF8001; at: 3 put: 16rFE0000FF; at: 4 put: 16r7F7F7F7F. d bits at: 1 put: 16rFF000000; at: 2 put: 16r400080FF; at: " +
+                        "3 put: 16r00FF0000; at: 4 put: 16r80808080. bb := BitBlt toForm: d. bb sourceForm: s; combinationRule: 44; destX: 0 " +
+                        "destY: 0 width: 4 height: 1; sourceX: 0; sourceY: 0. bb tsCopyBits. d bits asArray] value = #(4278190080 2697756724 " +
+                        "4261413119 3212803967) "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
