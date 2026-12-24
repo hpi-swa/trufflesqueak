@@ -39,6 +39,7 @@ import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
@@ -48,9 +49,10 @@ import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodesFactory.AbstractPointersObjectReadNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
-import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractDispatchNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
@@ -165,9 +167,59 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         return false;
     }
 
+    /**
+     * Speculates that the value of a binding that is usually not written to (e.g. a ClassBinding)
+     * is constant. The value is nonetheless compared with the actual value of the binding on each
+     * read, because the image can change it: `Environment>>unbind:` and `Environment>>bind:to:`,
+     * for example, update bindings in place when a class is removed and defined again.
+     */
+    static final class ReadConstantLiteralVariableNode extends AbstractNode {
+        private static final int MAX_VALUE_CHANGES = 4;
+
+        @Child private AbstractPointersObjectReadNode readNode = AbstractPointersObjectReadNodeGen.create();
+        @CompilationFinal private Object cachedValue;
+        private int numValueChanges;
+
+        ReadConstantLiteralVariableNode(final Object value) {
+            assert canCache(value);
+            cachedValue = value;
+        }
+
+        /** Only values that can be compared by identity. */
+        static boolean canCache(final Object value) {
+            return value instanceof AbstractSqueakObject || value instanceof Boolean;
+        }
+
+        boolean isValid(final AbstractPointersObject binding) {
+            final Object value = cachedValue;
+            return readNode.execute(binding, ASSOCIATION.VALUE) == value && !(value instanceof final AbstractSqueakObjectWithClassAndHash o && !o.isNotForwarded());
+        }
+
+        boolean updateCachedValue(final Object value) {
+            CompilerAsserts.neverPartOfCompilation();
+            if (canCache(value) && numValueChanges++ < MAX_VALUE_CHANGES) {
+                cachedValue = value;
+                return true;
+            } else {
+                return false;
+            }
+        }
+    }
+
     @GenerateInline(false)
     abstract static class ReadLiteralVariableNode extends AbstractNode {
         abstract Object execute(Object literal);
+
+        /** Reads the value of a binding and replaces it if it has been forwarded. */
+        static Object executeUncached(final AbstractPointersObject binding) {
+            final Object value = AbstractPointersObjectReadNode.executeUncached(binding, ASSOCIATION.VALUE);
+            if (value instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
+                final Object resolved = obj.resolveForwardingPointer();
+                AbstractPointersObjectWriteNode.executeUncached(binding, ASSOCIATION.VALUE, resolved);
+                return resolved;
+            }
+            return value;
+        }
 
         @Specialization
         protected static Object doSpecialized(final Object literal,
@@ -284,32 +336,42 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
      * Literals
      */
 
-    protected final Object getLiteralVariableOrCreateLiteralNode(final Object literal) {
+    protected final Node getLiteralVariableOrCreateLiteralNode(final Object literal) {
         if (literal instanceof final AbstractSqueakObjectWithClassAndHash l) {
-            final String squeakClassName = l.getSqueakClassName();
-            if (ArrayUtils.containsEqual(READONLY_CLASSES, squeakClassName)) {
-                return SqueakObjectAt0NodeGen.executeUncached(literal, ASSOCIATION.VALUE);
-            } else {
-                return insert(ReadLiteralVariableNodeGen.create());
+            if (literal instanceof final AbstractPointersObject binding && ArrayUtils.containsEqual(READONLY_CLASSES, l.getSqueakClassName())) {
+                final Object value = ReadLiteralVariableNode.executeUncached(binding);
+                if (ReadConstantLiteralVariableNode.canCache(value)) {
+                    return insert(new ReadConstantLiteralVariableNode(value));
+                }
             }
+            return insert(ReadLiteralVariableNodeGen.create());
         } else {
             throw SqueakException.create("Unexpected literal", literal);
         }
     }
 
     protected final Object readLiteralVariable(final int currentPC, final int index) {
-        final Object literalVariableOrNode = getData(currentPC);
-        if (literalVariableOrNode instanceof final ReadLiteralVariableNodeGen node) {
-            return node.execute(code.getAndResolveLiteral(index));
-        } else {
-            if (literalVariableOrNode instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded()) {
+        final Object node = getData(currentPC);
+        final Object literal = code.getAndResolveLiteral(index);
+        if (node instanceof final ReadConstantLiteralVariableNode constantNode && literal instanceof final AbstractPointersObject binding) {
+            if (constantNode.isValid(binding)) {
+                return constantNode.cachedValue;
+            } else {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                final Object resolved = obj.resolveForwardingPointer();
-                setData(currentPC, resolved);
-                return resolved;
+                return readChangedLiteralVariable(currentPC, constantNode, binding);
             }
-            return literalVariableOrNode;
+        } else {
+            return ACCESS.uncheckedCast(node, ReadLiteralVariableNodeGen.class).execute(literal);
         }
+    }
+
+    private Object readChangedLiteralVariable(final int currentPC, final ReadConstantLiteralVariableNode constantNode, final AbstractPointersObject binding) {
+        final Object value = ReadLiteralVariableNode.executeUncached(binding);
+        if (!constantNode.updateCachedValue(value)) {
+            /* The value has changed too often, stop speculating on it. */
+            setData(currentPC, constantNode.replace(ReadLiteralVariableNodeGen.create()));
+        }
+        return value;
     }
 
     /**

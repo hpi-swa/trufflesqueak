@@ -108,6 +108,23 @@ public final class SqueakBytecodeTest extends AbstractSqueakTestCaseWithDummyIma
     }
 
     @Test
+    public void testPushLiteralVariableOfChangedClassBinding() {
+        final PointersObject binding = new PointersObject(nilClassBinding.getSqueakClass());
+        binding.instVarAtPut0Slow(ASSOCIATION.KEY, nilClassBinding.instVarAt0Slow(ASSOCIATION.KEY));
+        binding.instVarAtPut0Slow(ASSOCIATION.VALUE, image.nilClass);
+        final CompiledCodeObject method = makeMethod(makeHeaderWord(0, 0, 3, false, false), new Object[]{binding}, 64, 124);
+        final AbstractSqueakObject rcvr = image.specialObjectsArray;
+        assertSame(image.nilClass, runMethod(method, rcvr));
+        /* The image updates class bindings in place, e.g., when a class is removed and defined again. */
+        final Object[] values = {NilObject.SINGLETON, image.arrayClass, image.nilClass, BooleanObject.TRUE, 42L, image.arrayClass, image.metaClass, NilObject.SINGLETON, image.nilClass};
+        for (final Object value : values) {
+            binding.instVarAtPut0Slow(ASSOCIATION.VALUE, value);
+            assertEquals(value, runMethod(method, rcvr));
+            assertEquals(value, runMethod(method, rcvr));
+        }
+    }
+
+    @Test
     public void testPopIntoReceiverVariables() {
         final int numberOfBytecodes = 8;
         final ArrayObject rcvr = image.asArrayOfObjects(createDummyLiterals(numberOfBytecodes));
