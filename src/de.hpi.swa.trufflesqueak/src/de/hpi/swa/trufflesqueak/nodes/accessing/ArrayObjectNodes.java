@@ -32,6 +32,16 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodesFactory.ArrayObj
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
+/**
+ * Nodes that access the elements of an {@link ArrayObject} for each of its storage strategies.
+ * <p>
+ * The interpreters repeat what {@link ArrayObjectReadNode}, {@link ArrayObjectWriteNode}, and
+ * {@link ArrayObjectSizeNode} do in their fast paths for {@code #at:}, {@code #at:put:}, and
+ * {@code #size} (see {@code pushArrayElement()} and {@code arrayAtPut()} in
+ * {@code AbstractInterpreterNode} and {@code arraySize()} in {@code InterpreterSistaV1Node}). When
+ * a storage strategy or a nil tag changes here, update them as well. A strategy they do not know is
+ * still handled correctly, but with a send.
+ */
 public final class ArrayObjectNodes {
 
     @GenerateInline

@@ -67,6 +67,41 @@ public final class SqueakSpecialSelectorTest extends AbstractSqueakTestCaseWithI
     }
 
     @Test
+    public void testArrayAt() {
+        assertEvaluatesToTrue("| a | a := Array new: 3. (a at: 1) isNil and: [(a at: 3) isNil]");
+        assertEvaluatesToTrue("| a | a := Array with: 1 with: 2 with: 3. (a at: 1) = 1 and: [(a at: 3) = 3]");
+        assertEvaluatesToTrue("| a | a := Array new: 3. a at: 2 put: 7. (a at: 1) isNil and: [(a at: 2) = 7]");
+        assertEvaluatesToTrue("| a | a := Array with: 1.5 with: 2.5. (a at: 1) = 1.5 and: [(a at: 2) = 2.5]");
+        assertEvaluatesToTrue("| a | a := Array new: 3. a at: 2 put: 7.5. (a at: 1) isNil and: [(a at: 2) = 7.5]");
+        assertEvaluatesToTrue("| a | a := Array with: true with: false. (a at: 1) & (a at: 2) not");
+        assertEvaluatesToTrue("| a | a := Array new: 3. a at: 2 put: false. (a at: 1) isNil and: [(a at: 2) == false]");
+        assertEvaluatesToTrue("| a | a := Array with: $a with: $b. (a at: 1) == $a and: [(a at: 2) == $b]");
+        assertEvaluatesToTrue("| a | a := Array new: 3. a at: 2 put: $c. (a at: 1) isNil and: [(a at: 2) == $c]");
+        assertEvaluatesToTrue("| a | a := Array with: #a with: 'b' with: nil. (a at: 1) == #a and: [(a at: 2) = 'b' and: [(a at: 3) isNil]]");
+        assertEvaluatesToTrue("#(0 4 -1) allSatisfy: [:i | [(Array new: 3) at: i. false] on: Error do: [:e | true]]");
+        assertEvaluatesToTrue("#(0 4 -1) allSatisfy: [:i | [(Array with: 1 with: 2 with: 3) at: i. false] on: Error do: [:e | true]]");
+        assertEvaluatesToTrue("[(Array new: 3) at: nil. false] on: Error do: [:e | true]");
+        assertEquals(7L, evaluate("(Array with: 7) at: 1.0"));
+    }
+
+    @Test
+    public void testArrayAtPut() {
+        assertEvaluatesToTrue("| a | a := Array with: 1 with: 2. (a at: 1 put: 5) = 5 and: [a = #(5 2)]");
+        assertEvaluatesToTrue("| a | a := Array with: 1 with: 2. (a at: 1 put: 'x') = 'x' and: [a = #('x' 2)]");
+        assertEvaluatesToTrue("| a | a := Array with: 1 with: 2. a at: 2 put: nil. a = #(1 nil)");
+        assertEvaluatesToTrue("| a | a := Array with: 1 with: 2. a at: 2 put: -9223372036854775766. a = #(1 -9223372036854775766)");
+        assertEvaluatesToTrue("| a | a := Array with: 1.5 with: 2.5. a at: 1 put: 3.5. a = #(3.5 2.5)");
+        assertEvaluatesToTrue("| a | a := Array with: 1.5 with: 2.5. a at: 1 put: 3. a = #(3 2.5)");
+        assertEvaluatesToTrue("| a | a := Array with: 1.5 with: 2.5. a at: 1 put: Float nan. (a at: 1) isNaN and: [(a at: 2) = 2.5]");
+        assertEvaluatesToTrue("| a | a := Array with: true with: false. a at: 1 put: false. a = #(false false)");
+        assertEvaluatesToTrue("| a | a := Array with: true with: false. a at: 1 put: 1. a = #(1 false)");
+        assertEvaluatesToTrue("| a | a := Array with: $a with: $b. a at: 2 put: $c. a = #($a $c)");
+        assertEvaluatesToTrue("| a | a := Array with: $a with: $b. a at: 2 put: (Character value: 65534). (a at: 2) = (Character value: 65534) and: [(a at: 1) == $a]");
+        assertEvaluatesToTrue("| a | a := Array with: #a with: #b. a at: 2 put: 3. a = #(#a 3)");
+        assertEvaluatesToTrue("| a | a := Array with: 1 with: 2. #(0 3 -1) allSatisfy: [:i | [a at: i put: 9. false] on: Error do: [:e | a = #(1 2)]]");
+    }
+
+    @Test
     public void testArraySize() {
         assertEquals(3L, evaluate("(Array new: 3) size"));
         assertEquals(0L, evaluate("(Array new: 0) size"));
@@ -75,6 +110,32 @@ public final class SqueakSpecialSelectorTest extends AbstractSqueakTestCaseWithI
         assertEquals(2L, evaluate("(Array with: true with: false) size"));
         assertEquals(2L, evaluate("(Array with: $a with: $b) size"));
         assertEquals(2L, evaluate("(Array with: #a with: 'b') size"));
+    }
+
+    /** Subclasses of Array and Array itself can override the accessors. */
+    @Test
+    public void testArrayAccessorOverrides() {
+        evaluate("Array variableSubclass: #TSSpecialSelectorTestArray instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' category: 'TruffleSqueak-Tests'");
+        patchMethod("TSSpecialSelectorTestArray", "at:", "at: index ^ #at");
+        patchMethod("TSSpecialSelectorTestArray", "at:put:", "at: index put: value ^ #atPut");
+        patchMethod("TSSpecialSelectorTestArray", "size", "size ^ 42");
+        assertEvaluatesToTrue("| a | a := TSSpecialSelectorTestArray new: 3. (a at: 1) == #at and: [(a at: 1 put: 2) == #atPut and: [a size = 42 and: [(a basicAt: 1) isNil]]]");
+
+        final String probe = "| a sum r | a := Array with: 1 with: 2. sum := 0. 1 to: 10 do: [:i | sum := sum + (a at: 2). a at: 1 put: i]. r := {sum. a at: 1. Smalltalk at: #TSSpecialSelectorTestCount}. ";
+        evaluate("Smalltalk at: #TSSpecialSelectorTestCount put: 0");
+        assertEvaluatesToTrue(probe + "r = #(20 10 0)");
+        try {
+            /* The overrides must not send at: or at:put: to Arrays themselves. */
+            patchMethod("Array", "at:", "at: index TSSpecialSelectorTestCount := TSSpecialSelectorTestCount + 1. ^ self basicAt: index");
+            patchMethod("Array", "at:put:", "at: index put: value TSSpecialSelectorTestCount := TSSpecialSelectorTestCount + 100. ^ self basicAt: index put: value");
+            evaluate("Smalltalk at: #TSSpecialSelectorTestCount put: 0");
+            /* The probe itself sends at: eleven times and at:put: ten times; other code may add to that. */
+            assertEvaluatesToTrue(probe + "(r first: 2) = #(20 10) and: [r last >= 1011]");
+        } finally {
+            evaluate("Array removeSelectorSilently: #at:; removeSelectorSilently: #at:put:");
+        }
+        evaluate("Smalltalk at: #TSSpecialSelectorTestCount put: 0");
+        assertEvaluatesToTrue(probe + "r = #(20 10 0)");
     }
 
     /** Comparisons that are followed by a conditional jump and comparisons whose result is used. */
