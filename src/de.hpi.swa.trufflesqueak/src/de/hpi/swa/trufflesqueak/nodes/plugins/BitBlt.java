@@ -1566,6 +1566,12 @@ public final class BitBlt {
                         sourceWord = sourceWords[++index];
                     }
                 }
+            } else if (sourceDepth == 32 && destDepth == 32 && sourceBits instanceof final int[] sourceWords) {
+                /* Words are pixels in the source and in the destination, as for most text. */
+                final int sourceStart = (int) sourceRowIndex;
+                for (int word = 0; word < count; word++) {
+                    row[word] = (int) (mapPixelflags(Integer.toUnsignedLong(sourceWords[sourceStart + word]), mapperFlags) & halftoneWord);
+                }
             } else {
                 sourceIndex = sourceRowIndex << 2;
                 srcBitShift = srcShift;
