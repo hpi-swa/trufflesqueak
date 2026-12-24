@@ -23,6 +23,7 @@ import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
 @GenerateInline(false)
+@ReportPolymorphism
 public abstract class DispatchValueNode extends AbstractNode {
 
     protected DispatchValueNode() {
@@ -45,7 +46,6 @@ public abstract class DispatchValueNode extends AbstractNode {
         return directCallNode.call(args);
     }
 
-    @ReportPolymorphism.Megamorphic
     @Specialization(guards = {"closure.getNumArgs() == 0"}, replaces = "doBlock")
     protected static final Object doBlockMegamorphic(final VirtualFrame frame, final BlockClosureObject closure,
                     @Cached final IndirectCallNode indirectCallNode) {
