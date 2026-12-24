@@ -209,6 +209,35 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "4261413119 3212803967) "));
     }
 
+    /** primitiveCopyBits accepts any number of arguments, the rules check the ones they need. */
+    @Test
+    public void testRule41ColorAndAlpha() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 8@8 depth: 32. d := Form extent: 8@8 depth: 32. s fillWhite. bb := BitBlt toForm: d. bb " +
+                        "sourceForm: s; combinationRule: 41; destX: 0 destY: 0 width: 4 height: 4; sourceX: 0; sourceY: 0. bb tsCopyBits: " +
+                        "16r808080 with: 128. d bits inject: 0 into: [:a :b | a + b]] value = 34157622256 "));
+    }
+
+    @Test
+    public void testRule41WithoutArguments() {
+        assertTrue((boolean) evaluate("| s d bb | s := Form extent: 8@8 depth: 32. d := Form extent: 8@8 depth: 32. s fillWhite. bb := BitBlt toForm: d. bb " +
+                        "sourceForm: s; combinationRule: 41; destX: 0 destY: 0 width: 4 height: 4; sourceX: 0; sourceY: 0. bb tsCopyBits == " +
+                        "#failed "));
+    }
+
+    @Test
+    public void testArgumentIgnoredByOtherRules() {
+        assertTrue((boolean) evaluate("| s d bb | s := Form extent: 8@8 depth: 32. d := Form extent: 8@8 depth: 32. s fillWhite. bb := BitBlt toForm: d. bb " +
+                        "sourceForm: s; combinationRule: 3; destX: 0 destY: 0 width: 4 height: 4; sourceX: 0; sourceY: 0. (bb tsCopyBits: 'x') == " +
+                        "bb and: [(d bits inject: 0 into: [:a :b | a + b]) = 68719476720] "));
+    }
+
+    @Test
+    public void testAlphaArgumentRequired() {
+        assertTrue((boolean) evaluate("| s d bb | s := Form extent: 8@8 depth: 32. d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb sourceForm: s; " +
+                        "combinationRule: 30; destX: 0 destY: 0 width: 4 height: 4; sourceX: 0; sourceY: 0. {bb tsCopyBits. bb tsCopyBits: 300. " +
+                        "bb tsCopyBits: 1 with: 2} = #(#failed #failed #failed) "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +

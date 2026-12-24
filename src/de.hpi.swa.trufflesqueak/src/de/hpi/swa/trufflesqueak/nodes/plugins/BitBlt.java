@@ -138,12 +138,12 @@ public final class BitBlt {
     private int[] cmMaskTable;
     private int[] cmShiftTable;
     private int combinationRule;
-    /* Arguments of primitiveCopyBits for rule 41 (see BitBltSimulation>>#copyBitsRule41Test). */
-    private int rule41NumArguments;
-    private long rule41Color;
-    private long rule41Alpha;
-    private byte[] rule41GammaTable;
-    private byte[] rule41UngammaTable;
+    /*
+     * Arguments of primitiveCopyBits, which the OpenSmalltalk VM reads from the stack when a rule
+     * needs them. Other primitives of the plugin do not provide arguments for rules.
+     */
+    private int copyBitsNumArguments;
+    private final Object[] copyBitsArguments = new Object[4];
     private long componentAlphaModeAlpha;
     private long componentAlphaModeColor;
     private Object destBits;
@@ -867,10 +867,6 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyBits */
     private void copyBits() {
-        copyBits(-1);
-    }
-
-    private void copyBits(final long factor) {
         clipRange();
         if (bbW <= 0 || bbH <= 0) {
             /* zero width or height; noop */
@@ -880,7 +876,7 @@ public final class BitBlt {
         if (!lockSurfaces()) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        copyBitsLockedAndClipped(factor);
+        copyBitsLockedAndClipped();
         unlockSurfaces();
     }
 
@@ -903,10 +899,6 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyBitsLockedAndClipped */
     private void copyBitsLockedAndClipped() {
-        copyBitsLockedAndClipped(-1);
-    }
-
-    private void copyBitsLockedAndClipped(final long factorOrMinusOne) {
         copyBitsRule41Test();
         if (failed()) {
             throw PrimitiveFailed.andTransferToInterpreter();
@@ -916,13 +908,10 @@ public final class BitBlt {
         }
         if (combinationRule >= 30 && combinationRule <= 0x1F) {
             /* Check and fetch source alpha parameter for alpha blend */
-            if (factorOrMinusOne == -1) {
+            if (!(copyBitsNumArguments == 1 && copyBitsArguments[0] instanceof final Long alpha && 0 <= alpha && alpha <= 0xFF)) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            sourceAlpha = factorOrMinusOne;
-            if (failed() || sourceAlpha < 0 || sourceAlpha > 0xFF) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
+            sourceAlpha = alpha;
         }
         /* Choose and perform the actual copy loop. */
         bitCount = 0;
@@ -961,19 +950,27 @@ public final class BitBlt {
             componentAlphaModeColor = 0xFFFFFF;
             gammaLookupTable = null;
             ungammaLookupTable = null;
-            if (rule41NumArguments >= 2) {
-                componentAlphaModeAlpha = rule41Alpha;
-                componentAlphaModeColor = rule41Color;
-                if (rule41NumArguments == 4) {
-                    gammaLookupTable = rule41GammaTable;
-                    ungammaLookupTable = rule41UngammaTable;
+            if (copyBitsNumArguments >= 2) {
+                if (!(copyBitsArguments[1] instanceof final Long alpha && copyBitsArguments[0] instanceof final Long color)) {
+                    throw PrimitiveFailed.andTransferToInterpreter();
                 }
-            } else if (rule41NumArguments == 1) {
-                componentAlphaModeColor = rule41Color;
+                componentAlphaModeAlpha = alpha;
+                componentAlphaModeColor = color;
+                if (copyBitsNumArguments == 4) {
+                    gammaLookupTable = lookupTableOrNull(copyBitsArguments[2]);
+                    ungammaLookupTable = lookupTableOrNull(copyBitsArguments[3]);
+                }
+            } else if (copyBitsNumArguments == 1 && copyBitsArguments[0] instanceof final Long color) {
+                componentAlphaModeColor = color;
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
         }
+    }
+
+    /** The OpenSmalltalk VM does not check the size of the tables, tables that are too small are ignored here. */
+    private static byte[] lookupTableOrNull(final Object table) {
+        return table instanceof final NativeObject bytes && isBytes(bytes) && bytes.getByteLength() >= 256 ? bytes.getByteStorage() : null;
     }
 
     /* This version of the inner loop assumes noSource = false. */
@@ -1823,6 +1820,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#loadBitBltFrom: */
     protected boolean loadBitBltFrom(final PointersObject bbObj) {
+        assert copyBitsNumArguments == 0;
         return loadBitBltFromwarping(bbObj, false);
     }
 
@@ -2564,45 +2562,42 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#primitiveCopyBits */
+    /**
+     * The primitive accepts any number of arguments. Rules 30 and 31 need one (the alpha value),
+     * rule 41 one, two or four (color, alpha, and tables for gamma correction), all other rules
+     * ignore them.
+     */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public long primitiveCopyBits(final PointersObject bbObj, final long factor) {
-        rule41NumArguments = factor == -1 ? 0 : 1;
-        rule41Color = factor;
-        return primitiveCopyBitsInternal(bbObj, factor);
-    }
-
-    /** primitiveCopyBits with a color and an alpha value, and optionally gamma tables, for rule 41 (rgbComponentAlpha). */
-    @TruffleBoundary(transferToInterpreterOnException = false)
-    public long primitiveCopyBits(final PointersObject bbObj, final long color, final long alpha, final byte[] gammaTableOrNull, final byte[] ungammaTableOrNull, final int numArguments) {
-        rule41NumArguments = numArguments;
-        rule41Color = color;
-        rule41Alpha = alpha;
-        rule41GammaTable = gammaTableOrNull;
-        rule41UngammaTable = ungammaTableOrNull;
-        try {
-            return primitiveCopyBitsInternal(bbObj, -1);
-        } finally {
-            rule41GammaTable = null;
-            rule41UngammaTable = null;
-        }
-    }
-
-    private long primitiveCopyBitsInternal(final PointersObject bbObj, final long factor) {
-        if (!loadBitBltFromwarping(bbObj, false)) {
-            throw PrimitiveFailed.andTransferToInterpreter();
+    public long primitiveCopyBits(final PointersObject bbObj, final int numArguments, final Object argument0, final Object argument1, final Object argument2, final Object argument3) {
+        copyBitsNumArguments = numArguments;
+        if (numArguments > 0) {
+            copyBitsArguments[0] = argument0;
+            copyBitsArguments[1] = argument1;
+            copyBitsArguments[2] = argument2;
+            copyBitsArguments[3] = argument3;
         }
         try {
-            copyBits(factor);
-            assert !failed();
+            if (!loadBitBltFromwarping(bbObj, false)) {
+                throw PrimitiveFailed.andTransferToInterpreter();
+            }
+            copyBits();
             showDisplayBits();
-            assert !failed();
         } catch (final AssertionError e) {
             throw PrimitiveFailed.andTransferToInterpreterWithError(e);
+        } finally {
+            clearCopyBitsArguments();
         }
         if (combinationRule == 22 || combinationRule == 32) {
             return bitCount;
         } else {
             return -1; // return receiver
+        }
+    }
+
+    private void clearCopyBitsArguments() {
+        if (copyBitsNumArguments > 0) {
+            copyBitsNumArguments = 0;
+            Arrays.fill(copyBitsArguments, null);
         }
     }
 
