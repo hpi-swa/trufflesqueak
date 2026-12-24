@@ -151,6 +151,84 @@ public abstract class SlotLocation {
         return -1;
     }
 
+    /*
+     * Typed accesses for callers that have checked the kind of a location (and, for primitive
+     * locations, whether it is set), such as the operations of the Bytecode DSL interpreter. They
+     * do not need a virtual call.
+     */
+
+    /** The address of the field of an inline location or the offset of an extension location. */
+    public long getAddressOrOffset() {
+        throw CompilerDirectives.shouldNotReachHere("Location without address or offset");
+    }
+
+    /** The bit of a primitive location in the primitive used map, otherwise zero. */
+    public int getUsedMask() {
+        return 0;
+    }
+
+    public static boolean isSet(final AbstractPointersObject object, final int usedMask) {
+        return (getPrimitiveUsedMap(object) & usedMask) != 0;
+    }
+
+    private static void setMask(final AbstractPointersObject object, final int usedMask) {
+        final int usedMap = getPrimitiveUsedMap(object);
+        if ((usedMap & usedMask) == 0) {
+            putPrimitiveUsedMap(object, usedMap | usedMask);
+        }
+    }
+
+    public static Object readObject(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset) {
+        return isExtension ? UnsafeUtils.getObjectOffset(object.objectExtension, addressOrOffset) : UnsafeUtils.getObjectAt(object, addressOrOffset);
+    }
+
+    public static void writeObject(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset, final Object value) {
+        if (isExtension) {
+            UnsafeUtils.putObjectOffset(object.objectExtension, addressOrOffset, value);
+        } else {
+            UnsafeUtils.putObjectAt(object, addressOrOffset, value);
+        }
+    }
+
+    public static long readLong(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset) {
+        return isExtension ? UnsafeUtils.getLongOffset(object.primitiveExtension, addressOrOffset) : UnsafeUtils.getLongAt(object, addressOrOffset);
+    }
+
+    public static void writeLong(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset, final int usedMask, final long value) {
+        setMask(object, usedMask);
+        if (isExtension) {
+            UnsafeUtils.putLongOffset(object.primitiveExtension, addressOrOffset, value);
+        } else {
+            UnsafeUtils.putLongAt(object, addressOrOffset, value);
+        }
+    }
+
+    public static double readDouble(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset) {
+        return isExtension ? UnsafeUtils.getDoubleFromLongsOffset(object.primitiveExtension, addressOrOffset) : UnsafeUtils.getDoubleAt(object, addressOrOffset);
+    }
+
+    public static void writeDouble(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset, final int usedMask, final double value) {
+        setMask(object, usedMask);
+        if (isExtension) {
+            UnsafeUtils.putDoubleIntoLongsOffset(object.primitiveExtension, addressOrOffset, value);
+        } else {
+            UnsafeUtils.putDoubleAt(object, addressOrOffset, value);
+        }
+    }
+
+    public static boolean readBoolean(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset) {
+        return isExtension ? UnsafeUtils.getBoolFromLongsOffset(object.primitiveExtension, addressOrOffset) : UnsafeUtils.getBoolAt(object, addressOrOffset);
+    }
+
+    public static void writeBoolean(final AbstractPointersObject object, final boolean isExtension, final long addressOrOffset, final int usedMask, final boolean value) {
+        setMask(object, usedMask);
+        if (isExtension) {
+            UnsafeUtils.putBoolIntoLongsOffset(object.primitiveExtension, addressOrOffset, value);
+        } else {
+            UnsafeUtils.putBoolAt(object, addressOrOffset, value);
+        }
+    }
+
     public abstract static class AbstractSlotLocationAccessorNode extends Node {
         public static final AbstractSlotLocationAccessorNode create(final SlotLocation location, final boolean isReading) {
             if (location.isPrimitive()) {
@@ -281,6 +359,11 @@ public abstract class SlotLocation {
 
         public PrimitiveLocation(final int index) {
             usedMask = getPrimitiveUsedMask(index);
+        }
+
+        @Override
+        public final int getUsedMask() {
+            return usedMask;
         }
 
         public abstract Object readProfiled(AbstractPointersObject object, IntValueProfile primitiveUsedMapProfile, BranchProfile nilProfile);
@@ -416,6 +499,11 @@ public abstract class SlotLocation {
     private static final class BoolInlineSlotLocation extends BoolLocation {
         private final long address;
 
+        @Override
+        public long getAddressOrOffset() {
+            return address;
+        }
+
         private BoolInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
@@ -477,6 +565,11 @@ public abstract class SlotLocation {
 
     private static final class BoolExtensionSlotLocation extends BoolLocation {
         private final long offset;
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
+        }
 
         private BoolExtensionSlotLocation(final int index) {
             super(index);
@@ -547,6 +640,11 @@ public abstract class SlotLocation {
     private static final class CharInlineSlotLocation extends CharLocation {
         private final long address;
 
+        @Override
+        public long getAddressOrOffset() {
+            return address;
+        }
+
         private CharInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
@@ -608,6 +706,11 @@ public abstract class SlotLocation {
 
     private static final class CharExtensionSlotLocation extends CharLocation {
         private final long offset;
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
+        }
 
         private CharExtensionSlotLocation(final int index) {
             super(index);
@@ -678,6 +781,11 @@ public abstract class SlotLocation {
     private static final class LongInlineSlotLocation extends LongLocation {
         private final long address;
 
+        @Override
+        public long getAddressOrOffset() {
+            return address;
+        }
+
         private LongInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
@@ -739,6 +847,11 @@ public abstract class SlotLocation {
 
     private static final class LongExtensionSlotLocation extends LongLocation {
         private final long offset;
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
+        }
 
         private LongExtensionSlotLocation(final int index) {
             super(index);
@@ -809,6 +922,11 @@ public abstract class SlotLocation {
     private static final class DoubleInlineSlotLocation extends DoubleLocation {
         private final long address;
 
+        @Override
+        public long getAddressOrOffset() {
+            return address;
+        }
+
         private DoubleInlineSlotLocation(final int index) {
             super(index);
             address = PRIMITIVE_ADDRESSES[index];
@@ -870,6 +988,11 @@ public abstract class SlotLocation {
 
     private static final class DoubleExtensionSlotLocation extends DoubleLocation {
         private final long offset;
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
+        }
 
         private DoubleExtensionSlotLocation(final int index) {
             super(index);
@@ -940,6 +1063,11 @@ public abstract class SlotLocation {
     private static final class ObjectInlineSlotLocation extends GenericLocation {
         private final long address;
 
+        @Override
+        public long getAddressOrOffset() {
+            return address;
+        }
+
         private ObjectInlineSlotLocation(final int index) {
             address = OBJECT_ADDRESSES[index];
         }
@@ -969,6 +1097,11 @@ public abstract class SlotLocation {
 
     private static final class ObjectExtensionSlotLocation extends GenericLocation {
         private final long offset;
+
+        @Override
+        public long getAddressOrOffset() {
+            return offset;
+        }
 
         private ObjectExtensionSlotLocation(final int index) {
             offset = UnsafeUtils.toObjectsOffset(index - NUM_OBJECT_INLINE_LOCATIONS);

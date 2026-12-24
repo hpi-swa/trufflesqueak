@@ -116,6 +116,9 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static final int SPECIAL_EQUAL = 6;
     private static final int SPECIAL_NOT_EQUAL = 7;
     private static final int SPECIAL_MULTIPLY = 8;
+    private static final int SPECIAL_DIVIDE = 9;
+    private static final int SPECIAL_MOD = 10;
+    private static final int SPECIAL_BIT_SHIFT = 12;
     private static final int SPECIAL_DIV = 13;
     private static final int SPECIAL_BIT_AND = 14;
     private static final int SPECIAL_BIT_OR = 15;
@@ -1177,7 +1180,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             }
         }
         switch (insn.kind) {
-            case SqueakBytecodeIR.PUSH_RECEIVER_VARIABLE -> pushSource(sp, SqueakBytecodeRootNode.SOURCE_RECEIVER_VARIABLE | insn.a, () -> b.emitPushReceiverVariable(insn.a));
+            case SqueakBytecodeIR.PUSH_RECEIVER_VARIABLE -> push(sp, () -> b.emitPushReceiverVariable(insn.a));
             case SqueakBytecodeIR.PUSH_LITERAL_VARIABLE -> pushSource(sp, SqueakBytecodeRootNode.SOURCE_LITERAL_VARIABLE | insn.a, () -> b.emitPushLiteralVariable(insn.a));
             case SqueakBytecodeIR.PUSH_LITERAL_CONSTANT -> {
                 final Object literal = code.getLiteral(insn.a);
@@ -1224,15 +1227,10 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 // nothing to do
             }
             case SqueakBytecodeIR.STORE_RECEIVER_VARIABLE -> {
-                final int valueSource = insn.b != 0 ? deferredSource[sp - 1] : 0;
                 final Runnable value = takeForStore(sp, insn.b != 0);
-                if (valueSource != 0) {
-                    b.emitStoreReceiverVariableFrom(insn.a, valueSource);
-                } else {
-                    b.beginStoreReceiverVariable(insn.a);
-                    value.run();
-                    b.endStoreReceiverVariable();
-                }
+                b.beginStoreReceiverVariable(insn.a);
+                value.run();
+                b.endStoreReceiverVariable();
             }
             case SqueakBytecodeIR.STORE_LITERAL_VARIABLE -> {
                 final Runnable value = takeForStore(sp, insn.b != 0);
@@ -1686,6 +1684,21 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     emitAll(operands);
                     b.endPrimDiv();
                 }
+                case SPECIAL_DIVIDE -> {
+                    b.beginPrimDivide(selector, pcAndSp);
+                    emitAll(operands);
+                    b.endPrimDivide();
+                }
+                case SPECIAL_MOD -> {
+                    b.beginPrimMod(selector, pcAndSp);
+                    emitAll(operands);
+                    b.endPrimMod();
+                }
+                case SPECIAL_BIT_SHIFT -> {
+                    b.beginPrimBitShift(selector, pcAndSp);
+                    emitAll(operands);
+                    b.endPrimBitShift();
+                }
                 case SPECIAL_BIT_AND -> {
                     b.beginPrimBitAnd(selector, pcAndSp);
                     emitAll(operands);
@@ -1786,7 +1799,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static boolean isSpecialOperation(final int specialIndex, final int numArgs) {
         return switch (specialIndex) {
             case SPECIAL_ADD, SPECIAL_SUBTRACT, SPECIAL_LESS_THAN, SPECIAL_GREATER_THAN, SPECIAL_LESS_OR_EQUAL, SPECIAL_GREATER_OR_EQUAL, SPECIAL_EQUAL, SPECIAL_NOT_EQUAL, SPECIAL_MULTIPLY, SPECIAL_DIV, //
-                SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
+                SPECIAL_DIVIDE, SPECIAL_MOD, SPECIAL_BIT_SHIFT, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
             case SPECIAL_SIZE, SPECIAL_CLASS, SPECIAL_VALUE -> numArgs == 0;
             default -> false;
         };

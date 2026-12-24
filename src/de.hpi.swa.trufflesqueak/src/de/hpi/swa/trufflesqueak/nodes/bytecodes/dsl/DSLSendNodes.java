@@ -18,6 +18,7 @@ import de.hpi.swa.trufflesqueak.exceptions.Returns.NonLocalReturn;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2Node.Dispatch2Node;
@@ -109,6 +110,14 @@ public final class DSLSendNodes {
     @NeverDefault
     public static DispatchDirectedSuperNaryNode createDispatchDirectedSuper(final NativeObject selector) {
         return DispatchDirectedSuperNaryNodeGen.create(selector);
+    }
+
+    /** Number of layouts per instance variable access before it uses the generic nodes. */
+    public static final int POINTERS_LAYOUT_LIMIT = 3;
+
+    /** Returns the receiver of the frame if it is a plain pointers object, otherwise null. */
+    public static PointersObject getPointersReceiver(final VirtualFrame frame) {
+        return FrameAccess.getReceiver(frame) instanceof final PointersObject pointers ? pointers : null;
     }
 
     /*
