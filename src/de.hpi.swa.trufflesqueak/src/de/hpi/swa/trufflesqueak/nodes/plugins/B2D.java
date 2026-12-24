@@ -6822,8 +6822,8 @@ public final class B2D {
         /* Like the OpenSmalltalk VM, compute in double precision. */
         final double xDouble = xValue;
         final double yDouble = yValue;
-        x = (int) ((edgeTransformGet(0) * xDouble + edgeTransformGet(1) * yDouble + edgeTransformGet(2)) * aaLevelGet());
-        y = (int) ((edgeTransformGet(3) * xDouble + edgeTransformGet(4) * yDouble + edgeTransformGet(5)) * aaLevelGet());
+        x = (int) (long) ((edgeTransformGet(0) * xDouble + edgeTransformGet(1) * yDouble + edgeTransformGet(2)) * aaLevelGet());
+        y = (int) (long) ((edgeTransformGet(3) * xDouble + edgeTransformGet(4) * yDouble + edgeTransformGet(5)) * aaLevelGet());
         pointSetX(dstPointIndex, x);
         pointSetY(dstPointIndex, y);
     }
