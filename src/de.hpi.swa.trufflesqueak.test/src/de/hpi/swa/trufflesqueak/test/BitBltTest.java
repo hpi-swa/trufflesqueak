@@ -117,6 +117,29 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "0 destY: 0 width: 4 height: 4. bb instVarNamed: 'colorMap' put: cm. bb tsCopyBits == #failed "));
     }
 
+    /** primitivePixelValueAt and primitivePixelValueAtPut check the form. */
+    @Test
+    public void testPixelValueAtSmallBits() {
+        assertTrue((boolean) evaluate("| f | f := Form extent: 64@64 depth: 32. f instVarNamed: 'bits' put: (Bitmap new: 600). (f tsPixelValueAtX: 60 y: 60) == " +
+                        "#failed "));
+    }
+
+    @Test
+    public void testPixelValueAtNilBits() {
+        assertTrue((boolean) evaluate("| f | f := Form extent: 8@8 depth: 32. f instVarNamed: 'bits' put: nil. (f tsPixelValueAtX: 1 y: 1) == #failed "));
+    }
+
+    @Test
+    public void testPixelValueAtDepthZero() {
+        assertTrue((boolean) evaluate("| f | f := Form extent: 8@8 depth: 32. f instVarNamed: 'depth' put: 0. (f tsPixelValueAtX: 1 y: 1) == #failed "));
+    }
+
+    @Test
+    public void testPixelValueAtOutside() {
+        assertTrue((boolean) evaluate("| f | f := Form extent: 8@8 depth: 32. f fillWhite. {f tsPixelValueAtX: -1 y: 1. f tsPixelValueAtX: 8 y: 1. f " +
+                        "tsPixelValueAtX: 1 y: 8. f tsPixelValueAtX: 7 y: 7} = {0. 0. 0. 16rFFFFFFFF} "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +

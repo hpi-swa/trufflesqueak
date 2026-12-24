@@ -13,7 +13,6 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
-import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
@@ -25,7 +24,6 @@ import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
-import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -136,20 +134,12 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    @ImportStatic(FORM.class)
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitivePixelValueAt")
     protected abstract static class PrimPixelValueAtNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-
-        @SuppressWarnings("unused")
-        @Specialization(guards = {"xValue < 0 || yValue < 0"})
-        protected static final long doQuickReturn(final PointersObject receiver, final long xValue, final long yValue) {
-            return 0L;
-        }
-
-        @Specialization(guards = {"xValue >= 0", "yValue >= 0", "receiver.size() > OFFSET"})
-        protected final long doValueAt(final PointersObject receiver, final long xValue, final long yValue) {
-            return getContext().bitblt.primitivePixelValueAt(receiver, xValue, yValue);
+        @Specialization
+        protected static final long doValueAt(final PointersObject receiver, final long xValue, final long yValue) {
+            return BitBlt.primitivePixelValueAt(receiver, xValue, yValue);
         }
     }
 

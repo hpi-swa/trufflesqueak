@@ -2601,47 +2601,49 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#primitivePixelValueAtX:y: */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public long primitivePixelValueAt(final PointersObject bbObj, final long xVal, final long yVal) {
-        assert !(xVal < 0 || yVal < 0) : "Precondition not checked in guard";
-        assert isPointers(bbObj) && slotSizeOf(bbObj) >= FORM.OFFSET : "Precondition not checked in guard";
-
-        final NativeObject bitmap = fetchNativeofObjectOrNull(FORM.BITS, bbObj);
-        final boolean isWords = isWords(bitmap);
-        if (!(isWords || isBytes(bitmap))) {
-            throw PrimitiveFailed.andTransferToInterpreter();
-        }
-        width = fetchIntegerofObject(FORM.WIDTH, bbObj);
-        height = fetchIntegerofObject(FORM.HEIGHT, bbObj);
-        /* if width/height/depth are not integer, fail */
-        assert !failed();
-        if (xVal >= width || yVal >= height) {
+    public static long primitivePixelValueAt(final PointersObject rcvr, final long xVal, final long yVal) {
+        /* possible quick exit if x or y is -ve */
+        if (xVal < 0 || yVal < 0) {
             return 0L;
         }
-        final int depth = fetchIntegerofObject(FORM.DEPTH, bbObj);
-        if (depth < 0) {
+        /* check that rcvr is plausibly a Form or subclass */
+        if (slotSizeOf(rcvr) < 4) {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+        /* get the bits oop and width/height/depth */
+        if (!(fetchPointerofObject(FORM.BITS, rcvr) instanceof final NativeObject bitmap && (isWords(bitmap) || isBytes(bitmap)))) {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+        /* if width/height/depth are not integer, fail */
+        final int formWidth = fetchIntegerofObject(FORM.WIDTH, rcvr);
+        final int formHeight = fetchIntegerofObject(FORM.HEIGHT, rcvr);
+        final int depth = fetchIntegerofObject(FORM.DEPTH, rcvr);
+        /*
+         * possible quick exit if x or y is >= extent of form. This also catches cases where the
+         * width/height are < 0
+         */
+        if (xVal >= formWidth || yVal >= formHeight) {
+            return 0L;
+        }
+        /* we don't handle LSB Forms yet */
+        if (!isValidDepth(depth)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
         /* pixels in each word */
-        final int ppW = div(32, depth);
+        final int ppW = 32 / depth;
         /* how many words per row of pixels */
-        final int stride = div(width + ppW - 1, ppW);
-        final int bitsSize;
-        if (isWords) {
-            bitsSize = bitmap.getIntLength() * Integer.SIZE;
-        } else {
-            bitsSize = bitmap.getByteLength();
-        }
-        if (bitsSize < stride * height * 4) {
-            /* bytes per word */
+        final long stride = ((long) formWidth + ppW - 1) / ppW;
+        final long bitsSize = isWords(bitmap) ? (long) bitmap.getIntLength() * Integer.BYTES : bitmap.getByteLength();
+        if (bitsSize < stride * formHeight * Integer.BYTES) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
         /* load the word that contains our target */
-        final long index = yVal * stride + div(xVal, ppW);
+        final int index = (int) (yVal * stride + xVal / ppW);
         final long word;
-        if (isWords) {
-            word = Integer.toUnsignedLong(bitmap.getIntStorage()[(int) index]);
+        if (isWords(bitmap)) {
+            word = Integer.toUnsignedLong(bitmap.getIntStorage()[index]);
         } else {
-            word = Integer.toUnsignedLong(VarHandleUtils.getInt(bitmap.getByteStorage(), (int) index));
+            word = Integer.toUnsignedLong(VarHandleUtils.getInt(bitmap.getByteStorage(), index));
         }
         /* make a mask to isolate the pixel within that word */
         final long mask = shr(0xFFFFFFFFL, 32 - depth);
@@ -3903,15 +3905,6 @@ public final class BitBlt {
 
     private static int clampToInt(final long value) {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
-    }
-
-    private static NativeObject fetchNativeofObjectOrNull(final int index, final AbstractPointersObject object) {
-        final Object value = fetchPointerofObject(index, object);
-        if (value == NilObject.SINGLETON) {
-            return null;
-        } else {
-            return (NativeObject) value;
-        }
     }
 
     private static Object fetchPointerofObject(final int index, final AbstractPointersObject object) {
