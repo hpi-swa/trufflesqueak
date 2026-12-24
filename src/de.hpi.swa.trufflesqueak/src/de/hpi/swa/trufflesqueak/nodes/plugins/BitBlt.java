@@ -14,7 +14,6 @@ import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
-import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
@@ -1670,11 +1669,11 @@ public final class BitBlt {
         }
         final Object destBitsValue = fetchPointerofObject(FORM.BITS, destForm);
         if (!(destBitsValue instanceof final NativeObject destBitsNative)) {
-            if (destBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
-            } else {
-                return false;
-            }
+            /*
+             * An integer is the handle of a surface (see BitBltSimulation>>#queryDestSurface).
+             * Surfaces are not supported, so fail like a VM without the SurfacePlugin.
+             */
+            return false;
         }
         destPPW = div(32, destDepth);
         destPitch = div(destWidth + destPPW - 1, destPPW) << 2;
@@ -1802,11 +1801,8 @@ public final class BitBlt {
         }
         final Object sourceBitsValue = fetchPointerofObject(FORM.BITS, sourceForm);
         if (!(sourceBitsValue instanceof final NativeObject sourceBitsNative)) {
-            if (sourceBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
-            } else {
-                return false;
-            }
+            /* Surfaces are not supported (see loadBitBltDestForm). */
+            return false;
         }
         sourcePPW = div(32, sourceDepth);
         sourcePitch = div(sourceWidth + sourcePPW - 1, sourcePPW) << 2;
