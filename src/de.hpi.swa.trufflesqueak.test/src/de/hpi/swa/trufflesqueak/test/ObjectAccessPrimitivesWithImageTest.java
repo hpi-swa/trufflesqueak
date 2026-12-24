@@ -39,6 +39,18 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
                         m header = h and: [m numLiterals = (Object >> #->) numLiterals and: [(m valueWithReceiver: 3 arguments: #(4)) = (3 -> 4)]]""");
     }
 
+    @Test
+    public void testCopyFromBetweenObjectsWithDifferentLayouts() {
+        assertTrue("""
+                        | a b |
+                        a := Association new.
+                        a instVarAt: 1 put: 42; instVarAt: 2 put: 'value'.
+                        b := Association new.
+                        b instVarAt: 1 put: 'key'; instVarAt: 2 put: 43.
+                        b copyFrom: a.
+                        (b instVarAt: 1) = 42 and: [(b instVarAt: 2) = 'value' and: [(a instVarAt: 1) = 42]]""");
+    }
+
     private static void assertTrue(final String expression) {
         assertEquals(expression, BooleanObject.TRUE, evaluate("[" + expression + "] on: Error do: [:e | e description]"));
     }
