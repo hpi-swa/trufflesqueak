@@ -6036,20 +6036,20 @@ public final class B2D {
         final int scaledStepSize = div(0x1000000, maxSteps);
         final int squaredStepSize = absoluteSquared8Dot24(scaledStepSize);
         int fwDx = fwX1 * scaledStepSize;
-        final int fwDDx = fwX2 * squaredStepSize * 2;
-        fwDx += fwDDx / 2;
+        final long fwDDx = (long) fwX2 * squaredStepSize * 2;
+        fwDx = (int) (fwDx + fwDDx / 2);
         int fwDy = fwY1 * scaledStepSize;
-        final int fwDDy = fwY2 * squaredStepSize * 2;
+        final long fwDDy = (long) fwY2 * squaredStepSize * 2;
 
         /* Store the values */
-        fwDy += fwDDy / 2;
+        fwDy = (int) (fwDy + fwDDy / 2);
         edgeNumLinesOfput(bezier, deltaY);
         bezierUpdateDataOf(bezier, GB_UPDATE_X, startX << 8);
         bezierUpdateDataOf(bezier, GB_UPDATE_Y, startY << 8);
         bezierUpdateDataOf(bezier, GB_UPDATE_DX, fwDx);
         bezierUpdateDataOf(bezier, GB_UPDATE_DY, fwDy);
-        bezierUpdateDataOf(bezier, GB_UPDATE_DDX, fwDDx);
-        bezierUpdateDataOf(bezier, GB_UPDATE_DDY, fwDDy);
+        bezierUpdateDataOf(bezier, GB_UPDATE_DDX, (int) fwDDx);
+        bezierUpdateDataOf(bezier, GB_UPDATE_DDY, (int) fwDDy);
         if ((startY = edgeYValueOf(bezier)) != yValue) {
             stepToNextBezierInat(bezier, yValue);
             edgeNumLinesOfput(bezier, deltaY - (yValue - startY));
