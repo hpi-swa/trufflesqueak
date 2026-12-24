@@ -65,9 +65,21 @@ public abstract class DoItRootNode extends RootNode {
             ContextObject activeContext = getNextActiveContextNode.execute();
             LogUtils.SCHEDULING.log(Level.FINE, "Process Switch in DoIt: {0}", activeContext);
             while (true) {
+                final Object sender = activeContext.getSender();
                 try {
-                    return IndirectCallNode.getUncached().call(activeContext.getResumptionCallTarget(), FrameAccess.newResumeArguments(activeContext));
-                } catch (final NonLocalReturn | NonVirtualReturn | CannotReturnToTarget ret) {
+                    final Object result = IndirectCallNode.getUncached().call(activeContext.getResumptionCallTarget(), FrameAccess.newResumeArguments(activeContext));
+                    if (sender instanceof final ContextObject senderContext && !senderContext.isDead()) {
+                        /* Continue in the sender like ExecuteTopLevelContextNode. */
+                        senderContext.push(result);
+                        activeContext = senderContext;
+                    } else {
+                        return result; // The bottom context of the DoIt has returned.
+                    }
+                } catch (final NonLocalReturn nlr) {
+                    activeContext = ExecuteTopLevelContextNode.commonNLReturn(sender, nlr);
+                } catch (final NonVirtualReturn nvr) {
+                    activeContext = ExecuteTopLevelContextNode.commonNVReturn(nvr);
+                } catch (final CannotReturnToTarget ret) {
                     throw SqueakException.create("Return exception in DoIt", ret);
                 } catch (final ProcessSwitch anotherPs) {
                     activeContext = getNextActiveContextNode.execute();
