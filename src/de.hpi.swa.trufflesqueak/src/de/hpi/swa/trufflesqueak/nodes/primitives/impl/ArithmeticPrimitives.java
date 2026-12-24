@@ -1331,7 +1331,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         public static final int HASH_MULTIPLY_CONSTANT = 1664525;
         public static final int HASH_MULTIPLY_MASK = 0xFFFFFFF;
 
-        @Specialization(guards = "image.isLargeInteger(receiver)")
+        @Specialization(guards = "image.isLargePositiveInteger(receiver)")
         protected static final long doLargeInteger(final NativeObject receiver,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(LargeIntegers.longValue(receiver));
