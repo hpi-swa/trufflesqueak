@@ -72,7 +72,7 @@ public final class CheckForInterruptsState {
 
     @TruffleBoundary
     public void start() {
-        if (image.options.disableInterruptHandler()) {
+        if (image.options.disableInterruptHandler() || thread != null) {
             return;
         }
         thread = new CheckForInterruptsThread();
