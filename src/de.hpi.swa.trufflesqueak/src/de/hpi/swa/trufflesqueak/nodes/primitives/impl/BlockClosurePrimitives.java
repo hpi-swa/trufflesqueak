@@ -38,6 +38,7 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
 public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder {
 
+    @ReportPolymorphism
     public abstract static class AbstractClosurePrimitiveNode extends AbstractPrimitiveWithFrameNode {
     }
 
@@ -54,7 +55,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == 0"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure,
                         @Cached final IndirectCallNode indirectCallNode) {
@@ -77,7 +77,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == 1"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1,
                         @Cached final IndirectCallNode indirectCallNode) {
@@ -101,7 +100,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == 2"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2,
                         @Cached final IndirectCallNode indirectCallNode) {
@@ -127,7 +125,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == 3"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3,
                         @Cached final IndirectCallNode indirectCallNode) {
@@ -151,7 +148,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == 4"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
                         @Cached final IndirectCallNode indirectCallNode) {
@@ -176,7 +172,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == 5"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
                         final Object arg5,
@@ -207,7 +202,6 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             return directCallNode.call(closureArgs);
         }
 
-        @ReportPolymorphism.Megamorphic
         @Specialization(guards = {"closure.getNumArgs() == sizeNode.execute(node, argArray)"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final ArrayObject argArray,
                         @SuppressWarnings("unused") @Bind final Node node,
