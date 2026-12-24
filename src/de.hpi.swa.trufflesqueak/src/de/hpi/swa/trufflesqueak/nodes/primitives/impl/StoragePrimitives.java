@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -34,6 +35,7 @@ import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ERROR_TABLE;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
@@ -62,11 +64,35 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
             // Need to operate on copy of `fromPointers` because itself might also be changed.
             final Object[] fromPointers = fromArray.getObjectStorage().clone();
             final Object[] toPointers = toArray.getObjectStorage();
+            if (!containsOnlyValidBecomeObjects(fromPointers, toPointers, copyHash)) {
+                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.INAPPROPRIATE_OPERATION.ordinal());
+            }
             final SqueakImageContext image = getContext();
             final Object result = image.objectGraphUtils.pointersBecomeOneWay(fromArray, fromPointers, toPointers, copyHash);
             image.flushMethodCacheAfterBecome();
             return result;
         }
+    }
+
+    /**
+     * Immediates, nil, true, and false cannot become other objects. They are valid targets, unless
+     * the hash of the source is to be copied.
+     */
+    @TruffleBoundary
+    private static boolean containsOnlyValidBecomeObjects(final Object[] fromPointers, final Object[] toPointers, final boolean copyHash) {
+        for (int i = 0; i < fromPointers.length; i++) {
+            final Object from = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(fromPointers[i]);
+            if (!(from instanceof AbstractSqueakObjectWithHash)) {
+                return false;
+            }
+            if (copyHash) {
+                final Object to = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(toPointers[i]);
+                if (from != to && !(to instanceof AbstractSqueakObjectWithHash)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     @GenerateNodeFactory
