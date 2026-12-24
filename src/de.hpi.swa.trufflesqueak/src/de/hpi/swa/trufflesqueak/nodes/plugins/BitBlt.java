@@ -264,14 +264,13 @@ public final class BitBlt {
         if (destPPW == 1) {
             /* 32bpp blends include alpha */
             if (!(paintMode && sourceWord == 0)) {
-                /* painting a transparent pixel */
-                /* blendRB red and blue */
-                long blendRB = (sourceWord & 16711935) * sourceAlpha + (destinationWord & 16711935) * unAlpha + 16711935;
-                /* blendRB alpha and green */
-                long blendAG = (sourceWord >>> 8 & 16711935) * sourceAlpha + (destinationWord >>> 8 & 16711935) * unAlpha + 16711935;
+                /* blend red and blue */
+                long blendRB = (sourceWord & 0xFF00FF) * sourceAlpha + (destinationWord & 0xFF00FF) * unAlpha + 0x800080;
+                /* blend alpha and green */
+                long blendAG = (sourceWord >>> 8 & 0xFF00FF) * sourceAlpha + (destinationWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
                 /* divide by 255 */
-                blendRB = blendRB + (blendRB - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
-                blendAG = blendAG + (blendAG - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
+                blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
+                blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
                 result = blendRB | blendAG << 8;
             }
         } else {
@@ -288,7 +287,10 @@ public final class BitBlt {
                     long pixBlend = 0;
                     for (int i = 1; i <= 3; i++) {
                         final long shift = (i - 1) * bitsPerColor;
-                        final long blend = div((shr(sourcePixVal, shift) & rgbMask) * sourceAlpha + (shr(destPixVal, shift) & rgbMask) * unAlpha + 0xFE, 0xFF) & rgbMask;
+                        /* +128 for rounding */
+                        long blend = (shr(sourcePixVal, shift) & rgbMask) * sourceAlpha + (shr(destPixVal, shift) & rgbMask) * unAlpha + 128;
+                        /* divide by 255 */
+                        blend = (blend >>> 8) + blend >>> 8 & rgbMask;
                         pixBlend = pixBlend | shl(blend, shift);
                     }
                     result = result & ~shl(pixMask, (j - 1) << 4) | shl(pixBlend, (j - 1) << 4);
@@ -314,15 +316,21 @@ public final class BitBlt {
     private static long alphaBlendScaledwith(final long sourceWord, final long destinationWord) {
         /* High 8 bits of source pixel is source opacity (ARGB format) */
         final long unAlpha = 0xFF - (sourceWord >>> 24);
+        /* add 16r80 for rounding division to nearest byte */
+        long rb = (destinationWord & 0xFF00FF) * unAlpha + 0x800080;
+        long ag = (destinationWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
+        /* divide by 255 */
+        rb = (rb >>> 8 & 0xFF00FF) + rb >>> 8;
+        ag = (ag >>> 8 & 0xFF00FF) + ag >>> 8;
         /* blend red and blue components */
-        long rb = ((destinationWord & 16711935) * unAlpha >>> 8 & 16711935) + (sourceWord & 16711935);
+        rb = (rb & 0xFF00FF) + (sourceWord & 0xFF00FF);
         /* blend alpha and green components */
-        long ag = ((destinationWord >>> 8 & 16711935) * unAlpha >>> 8 & 16711935) + (sourceWord >>> 8 & 16711935);
+        ag = (ag & 0xFF00FF) + (sourceWord >>> 8 & 0xFF00FF);
         /* saturate red and blue components if there is a carry */
-        rb = rb & 16711935 | (rb & 16777472) * 0xFF >>> 8;
+        rb = rb & 0xFF00FF | (rb & 0x1000100) * 0xFF >>> 8;
         /* saturate alpha and green components if there is a carry */
-        ag = (int) ((ag & 16711935) << 8) | (ag & 16777472) * 0xFF;
-        return ag | rb;
+        ag = (ag & 0xFF00FF) << 8 | (ag & 0x1000100) * 0xFF;
+        return (ag | rb) & ALL_ONES;
     }
 
     /*
@@ -345,12 +353,12 @@ public final class BitBlt {
         }
         final long unAlpha = 0xFF - alpha;
         /* blend red and blue */
-        long blendRB = (sourceWord & 16711935) * alpha + (destinationWord & 16711935) * unAlpha + 16711935;
+        long blendRB = (sourceWord & 0xFF00FF) * alpha + (destinationWord & 0xFF00FF) * unAlpha + 0x800080;
         /* blend alpha and green */
-        long blendAG = ((sourceWord >>> 8 | 0xFF0000) & 16711935) * alpha + (destinationWord >>> 8 & 16711935) * unAlpha + 16711935;
+        long blendAG = ((sourceWord >>> 8 | 0xFF0000) & 0xFF00FF) * alpha + (destinationWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
         /* divide by 255 */
-        blendRB = blendRB + (blendRB - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
-        blendAG = blendAG + (blendAG - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
+        blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
+        blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
         return blendRB | blendAG << 8;
     }
 
