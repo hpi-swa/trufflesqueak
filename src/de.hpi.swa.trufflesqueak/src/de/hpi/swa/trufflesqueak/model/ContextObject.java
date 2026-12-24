@@ -936,7 +936,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         }
 
         // Evaluate stack pointer bounds before allocating or installing the frame
-        final int numStackSlots = methodOrBlock.getFrameDescriptor().getNumberOfSlots() - FrameAccess.getStackStart();
+        final int numStackSlots = methodOrBlock.getMaxNumStackSlots();
         final int sp = determineStackPointer(resolveRawValue(state.stackPointer), forced, numStackSlots);
         if (sp < 0) {
             return false;

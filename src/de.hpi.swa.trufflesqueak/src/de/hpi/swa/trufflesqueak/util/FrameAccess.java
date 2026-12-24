@@ -88,19 +88,40 @@ public final class FrameAccess {
         private static final int STACK_START = 3;
     }
 
-    @CompilationFinal private static boolean bytecodeDSLEnabled;
-
-    private FrameAccess() {
-    }
+    /**
+     * Whether methods and blocks are executed by the Bytecode DSL interpreter
+     * ({@code SqueakBytecodeRootNode}) or by the legacy interpreters. This is a constant (fixed at
+     * image build time for native images), so that frame accesses do not have to distinguish
+     * between the two frame layouts at run time.
+     */
+    public static final boolean BYTECODE_DSL = !"false".equalsIgnoreCase(System.getProperty("trufflesqueak.bytecode-dsl"));
 
     /**
-     * Frame descriptor info and slot layout for frames of the Bytecode DSL interpreter
-     * ({@code SqueakBytecodeRootNode}). The Bytecode DSL reserves slot 0 for its bytecode index;
-     * the first DSL locals hold the context and the externalized pc and sp, which are packed into
-     * a single long slot (sp in the upper half, pc in the lower half) because the generated
-     * interpreter only supports the frame slot kinds used for boxing elimination. Unlike legacy
-     * frames, slots are not static: stack values may be stored unboxed, so they must be read with
-     * {@link Frame#getValue(int)}.
+     * Slot layout and frame descriptor info of frames in Bytecode DSL mode. All frames use this
+     * layout, including frames that are created for contexts without being executed.
+     *
+     * <pre>
+     *                       +-------------------------------------+
+     * 0                  -> | reserved by the Bytecode DSL (bci)  |
+     *                       +-------------------------------------+
+     * thisContext        -> | ContextObject (or unset)            |
+     *                       +-------------------------------------+
+     * pc and sp          -> | long (see below), unset until set   |
+     *                       +-------------------------------------+
+     * stackSlots         -> | temporaries and stack values        |
+     *                       +-------------------------------------+
+     *                       | operand stack of the Bytecode DSL   |
+     *                       +-------------------------------------+
+     * </pre>
+     *
+     * The first stack slots, which correspond to the arguments and copied values of the
+     * activation, are not used: these temporaries only live in the arguments of the frame.
+     * Stack slots are not static, values may be stored unboxed. An unset stack slot holds nil.
+     * <p>
+     * The pc and the sp are packed into one int: the pc in the lower {@link #PC_BITS} bits,
+     * followed by the sp. The sign bit marks terminated frames. As long as the slot is unset,
+     * the frame is in its initial state. The int is stored as a long because the generated
+     * interpreter only supports the slot kinds that it uses for boxing elimination.
      */
     public static final class DSLFrameInfo {
         public static final int THIS_CONTEXT = 1;
@@ -109,16 +130,27 @@ public final class FrameAccess {
         /** Number of DSL locals preceding the Squeak stack (context, pc and sp). */
         public static final int NUM_RESERVED_LOCALS = 2;
 
-        /** Set in the pc and sp slot if the virtual slots of the frame have been materialized. */
-        public static final long MATERIALIZED_FLAG = Long.MIN_VALUE;
+        public static final int PC_BITS = 22;
+        public static final int MAX_PC = (1 << PC_BITS) - 1;
+        public static final int SP_BITS = 8;
+        public static final int MAX_SP = (1 << SP_BITS) - 1;
+        private static final int SP_MASK = MAX_SP << PC_BITS;
+        /** Set if the virtual slots of the frame have been materialized. */
+        private static final int MATERIALIZED_FLAG = 1 << PC_BITS + SP_BITS;
+        /** Set if the frame is terminated. */
+        private static final int DEAD_FLAG = Integer.MIN_VALUE;
+        /** Set in terminated frames if their stack has been nilled. */
+        private static final int STACK_NILLED_FLAG = 1;
+
         /** Recipe for stack slots that hold the receiver of the frame. */
         public static final Object RECEIVER_RECIPE = new Object();
 
         @CompilationFinal private CompiledCodeObject code;
         @CompilationFinal private int numStackSlots;
+        @CompilationFinal private int numArgsAndCopied;
         /**
          * The Bytecode DSL interpreter does not store values into their stack slots if they can be
-         * recomputed at any time (the receiver and constants). This table maps the pc of a
+         * recomputed at any time (e.g., the receiver and constants). This table maps the pc of a
          * suspended frame to pairs of stack index and recipe (or constant) for such slots.
          */
         @CompilationFinal private java.util.HashMap<Integer, Object[]> virtualSlots;
@@ -127,30 +159,49 @@ public final class FrameAccess {
         public record LiteralRecipe(int index) {
         }
 
-        public static long encodePCAndSP(final int pc, final int sp) {
-            return (long) sp << 32 | pc & 0xFFFFFFFFL;
+        /** Recipe for stack slots that hold the value of a temporary variable. */
+        public record TempRecipe(int index) {
         }
 
-        public static int decodeSP(final long pcAndSp) {
-            return (int) (pcAndSp >>> 32) & Integer.MAX_VALUE;
+        public DSLFrameInfo() {
+        }
+
+        public DSLFrameInfo(final CompiledCodeObject code, final int numStackSlots, final int numArgsAndCopied) {
+            initialize(code, numStackSlots, numArgsAndCopied, null);
         }
 
         /** Root nodes of the Bytecode DSL cannot receive constructor arguments. */
-        public void initialize(final CompiledCodeObject theCode, final int theNumStackSlots, final java.util.HashMap<Integer, Object[]> theVirtualSlots) {
+        public void initialize(final CompiledCodeObject theCode, final int theNumStackSlots, final int theNumArgsAndCopied, final java.util.HashMap<Integer, Object[]> theVirtualSlots) {
             CompilerAsserts.neverPartOfCompilation();
             assert code == null;
             code = theCode;
             numStackSlots = theNumStackSlots;
+            numArgsAndCopied = theNumArgsAndCopied;
             virtualSlots = theVirtualSlots;
         }
 
+        public static int encodePCAndSP(final int pc, final int sp) {
+            assert 0 <= pc && pc <= MAX_PC && 0 <= sp && sp <= MAX_SP;
+            return sp << PC_BITS | pc;
+        }
+
+        public static int decodePC(final int pcAndSp) {
+            return pcAndSp & MAX_PC;
+        }
+
+        public static int decodeSP(final int pcAndSp) {
+            return (pcAndSp & SP_MASK) >>> PC_BITS;
+        }
+
         /** Returns the value of a stack slot that is not stored in the frame, or null. */
-        private Object recomputeStackValue(final Frame frame, final int stackIndex) {
-            final Object recipe = findRecipe((int) frame.getLong(PC_AND_SP), stackIndex);
+        private Object recomputeStackValue(final Frame frame, final int pc, final int stackIndex) {
+            final Object recipe = findRecipe(pc, stackIndex);
             if (recipe == RECEIVER_RECIPE) {
                 return getReceiver(frame);
             } else if (recipe instanceof final LiteralRecipe literal) {
                 return code.getAndResolveLiteral(literal.index);
+            } else if (recipe instanceof final TempRecipe temp) {
+                return getStackValue(frame, temp.index);
             } else {
                 return recipe;
             }
@@ -166,14 +217,13 @@ public final class FrameAccess {
             if (entries != null) {
                 for (int i = 0; i < entries.length; i += 2) {
                     final int stackIndex = (int) entries[i];
-                    frame.setObject(STACK_START + stackIndex, recomputeStackValue(frame, stackIndex));
+                    setDSLSlotValue(frame, stackIndex, recomputeStackValue(frame, pc, stackIndex));
                 }
             }
         }
 
-        @TruffleBoundary
         private Object findRecipe(final int pc, final int stackIndex) {
-            final Object[] entries = virtualSlots.get(pc);
+            final Object[] entries = entriesAt(pc);
             if (entries != null) {
                 for (int i = 0; i < entries.length; i += 2) {
                     if ((int) entries[i] == stackIndex) {
@@ -191,29 +241,74 @@ public final class FrameAccess {
         public int getNumStackSlots() {
             return numStackSlots;
         }
+
+        public int getNumArgsAndCopied() {
+            return numArgsAndCopied;
+        }
     }
 
-    public static void enableBytecodeDSL() {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
-        bytecodeDSLEnabled = true;
+    private FrameAccess() {
     }
 
-    public static boolean isBytecodeDSLEnabled() {
-        return bytecodeDSLEnabled;
+    private static DSLFrameInfo getDSLInfo(final Frame frame) {
+        return (DSLFrameInfo) frame.getFrameDescriptor().getInfo();
     }
 
-    public static boolean isDSLFrame(final Frame frame) {
-        return bytecodeDSLEnabled && frame.getFrameDescriptor().getInfo() instanceof DSLFrameInfo;
+    /** The packed pc and sp of a frame in Bytecode DSL mode. */
+    private static int getDSLPCAndSP(final Frame frame) {
+        if (frame.getTag(DSLFrameInfo.PC_AND_SP) == FrameSlotKind.Long.tag) {
+            return (int) frame.getLong(DSLFrameInfo.PC_AND_SP);
+        } else {
+            /* Nothing has been stored yet: the frame is in its initial state. */
+            return initialDSLPCAndSP(getClosure(frame), getCodeObject(frame));
+        }
     }
 
-    public static Object getDSLSlotValue(final Frame frame, final int slotIndex) {
-        return frame.getTag(slotIndex) == FrameSlotKind.Illegal.tag ? NilObject.SINGLETON : frame.getValue(slotIndex);
+    @TruffleBoundary
+    private static int initialDSLPCAndSP(final BlockClosureObject closure, final CompiledCodeObject method) {
+        final CompiledCodeObject code = closure == null ? method : closure.getCompiledBlock();
+        final int initialSP = closure == null ? code.getNumTemps() : closure.getInitialSP();
+        return DSLFrameInfo.encodePCAndSP(code.getStartPCZeroBased(), initialSP);
+    }
+
+    /** Reads a stack slot of a frame in Bytecode DSL mode (not for arguments and copied values). */
+    private static Object getDSLSlotValue(final Frame frame, final int stackIndex) {
+        final int slotIndex = DSLFrameInfo.STACK_START + stackIndex;
+        return frame.getTag(slotIndex) == FrameSlotKind.Illegal.tag ? NilObject.SINGLETON : NilObject.nullToNil(frame.getValue(slotIndex));
+    }
+
+    private static void setDSLSlotValue(final Frame frame, final int stackIndex, final Object value) {
+        frame.setObject(DSLFrameInfo.STACK_START + stackIndex, value);
     }
 
     /**
-     * Creates a new {@link FrameDescriptor} according to {@link SlotIndices}.
+     * Stores the values of all virtual slots (see DSLFrameInfo) into the frame before the frame
+     * is modified from the outside, because the recipes are only valid for the state in which the
+     * code of the frame has left it. Afterwards, the frame is marked so that its slots are used.
      */
-    public static FrameDescriptor newFrameDescriptor(final CompiledCodeObject code, final int numStackSlots) {
+    private static void materializeVirtualSlots(final Frame frame) {
+        final DSLFrameInfo info = getDSLInfo(frame);
+        if (info.virtualSlots != null) {
+            final int pcAndSp = getDSLPCAndSP(frame);
+            if ((pcAndSp & (DSLFrameInfo.MATERIALIZED_FLAG | DSLFrameInfo.DEAD_FLAG)) == 0) {
+                info.materialize(frame, DSLFrameInfo.decodePC(pcAndSp));
+                frame.setLong(DSLFrameInfo.PC_AND_SP, pcAndSp | DSLFrameInfo.MATERIALIZED_FLAG);
+            }
+        }
+    }
+
+    /**
+     * Creates a new {@link FrameDescriptor} according to {@link SlotIndices} or, in Bytecode DSL
+     * mode, according to {@link DSLFrameInfo}.
+     */
+    public static FrameDescriptor newFrameDescriptor(final CompiledCodeObject code, final int numStackSlots, final int numArgsAndCopied) {
+        if (BYTECODE_DSL) {
+            final Builder builder = FrameDescriptor.newBuilder(DSLFrameInfo.STACK_START + numStackSlots);
+            builder.defaultValueIllegal();
+            builder.info(new DSLFrameInfo(code, numStackSlots, numArgsAndCopied));
+            builder.addSlots(DSLFrameInfo.STACK_START + numStackSlots, FrameSlotKind.Illegal);
+            return builder.build();
+        }
         final int numSlots = SlotIndices.STACK_START + numStackSlots;
         final Builder builder = FrameDescriptor.newBuilder(numSlots).info(code);
         builder.addSlots(numSlots, FrameSlotKind.Static);
@@ -221,17 +316,16 @@ public final class FrameAccess {
     }
 
     public static void copySlotsExceptContext(final MaterializedFrame source, final MaterializedFrame destination) {
-        final int start = (isDSLFrame(source) ? DSLFrameInfo.THIS_CONTEXT : SlotIndices.THIS_CONTEXT) + 1;
+        final int start = (BYTECODE_DSL ? DSLFrameInfo.THIS_CONTEXT : SlotIndices.THIS_CONTEXT) + 1;
         source.copyTo(start, destination, start, source.getFrameDescriptor().getNumberOfSlots() - start);
     }
 
     /* Returns the code object matching the frame's descriptor. */
     public static CompiledCodeObject getCodeObject(final Frame frame) {
-        final Object info = frame.getFrameDescriptor().getInfo();
-        if (bytecodeDSLEnabled && info instanceof final DSLFrameInfo dslInfo) {
-            return dslInfo.code;
+        if (BYTECODE_DSL) {
+            return getDSLInfo(frame).code;
         }
-        return (CompiledCodeObject) info;
+        return (CompiledCodeObject) frame.getFrameDescriptor().getInfo();
     }
 
     public static Object getSender(final Frame frame) {
@@ -311,16 +405,16 @@ public final class FrameAccess {
     }
 
     public static ContextObject getContext(final Frame frame) {
-        if (isDSLFrame(frame)) {
-            /* The slot holds the default value of locals (nil) if it has not been initialized. */
-            return frame.isObject(DSLFrameInfo.THIS_CONTEXT) && frame.getObject(DSLFrameInfo.THIS_CONTEXT) instanceof final ContextObject context ? context : null;
+        if (BYTECODE_DSL) {
+            /* The slot is unset until a context is created for the frame. */
+            return frame.getTag(DSLFrameInfo.THIS_CONTEXT) == FrameSlotKind.Object.tag ? (ContextObject) frame.getObject(DSLFrameInfo.THIS_CONTEXT) : null;
         }
         return (ContextObject) frame.getObjectStatic(SlotIndices.THIS_CONTEXT);
     }
 
     public static ContextObject getOrCreateContextWithoutFrame(final VirtualFrame frame) {
         final ContextObject context = getContext(frame);
-        if (context == null && (CompilerDirectives.inInterpreter() || isDSLFrame(frame))) {
+        if (context == null && (BYTECODE_DSL || CompilerDirectives.inInterpreter())) {
             /*
              * Frames of the Bytecode DSL interpreter can enter OSR-compiled code without a context
              * (the generated interpreter does not offer a hook before OSR).
@@ -334,7 +428,7 @@ public final class FrameAccess {
 
     public static ContextObject getOrCreateContextWithFrame(final VirtualFrame frame) {
         final ContextObject context = FrameAccess.getContext(frame);
-        if (context == null && (CompilerDirectives.inInterpreter() || isDSLFrame(frame))) {
+        if (context == null && (BYTECODE_DSL || CompilerDirectives.inInterpreter())) {
             return ContextObject.createMaterialized(frame.materialize());
         } else {
             if (!context.hasTruffleFrame()) {
@@ -345,7 +439,7 @@ public final class FrameAccess {
     }
 
     public static boolean hasModifiedSender(final VirtualFrame frame) {
-        if (isDSLFrame(frame)) {
+        if (BYTECODE_DSL) {
             final ContextObject context = getContext(frame);
             return context != null && context.hasModifiedSender();
         }
@@ -358,14 +452,14 @@ public final class FrameAccess {
      * the context to resume. The actual Squeak frame is the context's materialized frame.
      */
     public static Object[] newResumeArguments(final ContextObject context) {
-        if (bytecodeDSLEnabled && context.getMethodOrBlock().usesBytecodeDSL()) {
+        if (BYTECODE_DSL) {
             /*
              * Resumption roots of the Bytecode DSL interpreter run in a new frame, which needs the
              * arguments of the context's frame. The context is appended as last argument.
              */
-            final Object[] frameArguments = context.getTruffleFrame().getArguments();
-            final int length = expectedArgumentSize(getNumArguments(context.getTruffleFrame()));
-            final Object[] arguments = Arrays.copyOf(frameArguments, length + 1);
+            final MaterializedFrame frame = context.getTruffleFrame();
+            final int length = expectedArgumentSize(getNumArguments(frame));
+            final Object[] arguments = Arrays.copyOf(frame.getArguments(), length + 1);
             arguments[length] = context;
             return arguments;
         }
@@ -373,26 +467,29 @@ public final class FrameAccess {
     }
 
     public static ContextObject getResumedContext(final Frame frame) {
+        if (BYTECODE_DSL) {
+            /* See newResumeArguments(ContextObject). */
+            return (ContextObject) frame.getArguments()[expectedArgumentSize(getNumArguments(frame))];
+        }
         return (ContextObject) frame.getArguments()[0];
-    }
-
-    /** See {@link #newResumeArguments(ContextObject)}. */
-    public static ContextObject getResumedDSLContext(final Frame frame) {
-        return (ContextObject) frame.getArguments()[expectedArgumentSize(getNumArguments(frame))];
     }
 
     public static void setContext(final Frame frame, final ContextObject context) {
         assert getContext(frame) == null || getContext(frame) == context : "ContextObject already allocated";
-        if (isDSLFrame(frame)) {
+        if (BYTECODE_DSL) {
             frame.setObject(DSLFrameInfo.THIS_CONTEXT, context);
-            return;
+        } else {
+            frame.setObjectStatic(SlotIndices.THIS_CONTEXT, context);
         }
-        frame.setObjectStatic(SlotIndices.THIS_CONTEXT, context);
     }
 
     public static int getInstructionPointer(final Frame frame) {
-        if (isDSLFrame(frame)) {
-            return (int) frame.getLong(DSLFrameInfo.PC_AND_SP);
+        if (BYTECODE_DSL) {
+            final int pcAndSp = getDSLPCAndSP(frame);
+            if (pcAndSp < 0) {
+                return (pcAndSp & DSLFrameInfo.STACK_NILLED_FLAG) != 0 ? ContextObject.NIL_PC_STACK_NIL_VALUE : ContextObject.NIL_PC_STACK_NOT_NIL_VALUE;
+            }
+            return DSLFrameInfo.decodePC(pcAndSp);
         }
         return frame.getIntStatic(SlotIndices.INSTRUCTION_POINTER);
     }
@@ -405,50 +502,61 @@ public final class FrameAccess {
      * Sets the pc of a frame from the outside (i.e., not by the code that executes in the frame).
      */
     public static void setInstructionPointer(final Frame frame, final int value) {
-        if (isDSLFrame(frame)) {
+        if (BYTECODE_DSL) {
             materializeVirtualSlots(frame);
-            final long pcAndSp = frame.getLong(DSLFrameInfo.PC_AND_SP);
-            frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.encodePCAndSP(value, DSLFrameInfo.decodeSP(pcAndSp)) | pcAndSp & DSLFrameInfo.MATERIALIZED_FLAG);
-            return;
+            final int flagsAndSp = getDSLPCAndSP(frame) & (DSLFrameInfo.SP_MASK | DSLFrameInfo.MATERIALIZED_FLAG);
+            final int pcAndSp;
+            if (value < ContextObject.NIL_PC_THRESHOLD) {
+                pcAndSp = flagsAndSp | DSLFrameInfo.DEAD_FLAG | (value == ContextObject.NIL_PC_STACK_NIL_VALUE ? DSLFrameInfo.STACK_NILLED_FLAG : 0);
+            } else {
+                assert value <= DSLFrameInfo.MAX_PC;
+                pcAndSp = flagsAndSp | value;
+            }
+            frame.setLong(DSLFrameInfo.PC_AND_SP, pcAndSp);
+        } else {
+            frame.setIntStatic(SlotIndices.INSTRUCTION_POINTER, value);
         }
-        frame.setIntStatic(SlotIndices.INSTRUCTION_POINTER, value);
     }
 
     public static int getStackPointer(final Frame frame) {
-        if (isDSLFrame(frame)) {
-            return DSLFrameInfo.decodeSP(frame.getLong(DSLFrameInfo.PC_AND_SP));
+        if (BYTECODE_DSL) {
+            return DSLFrameInfo.decodeSP(getDSLPCAndSP(frame));
         }
         return frame.getIntStatic(SlotIndices.STACK_POINTER);
     }
 
+    /**
+     * Sets the sp of a frame from the outside (i.e., not by the code that executes in the frame).
+     */
     public static void setStackPointer(final Frame frame, final int value) {
-        if (isDSLFrame(frame)) {
+        if (BYTECODE_DSL) {
+            assert 0 <= value && value <= DSLFrameInfo.MAX_SP;
             materializeVirtualSlots(frame);
-            final long pcAndSp = frame.getLong(DSLFrameInfo.PC_AND_SP);
-            frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.encodePCAndSP((int) pcAndSp, value) | pcAndSp & DSLFrameInfo.MATERIALIZED_FLAG);
-            return;
+            frame.setLong(DSLFrameInfo.PC_AND_SP, getDSLPCAndSP(frame) & ~DSLFrameInfo.SP_MASK | value << DSLFrameInfo.PC_BITS);
+        } else {
+            frame.setIntStatic(SlotIndices.STACK_POINTER, value);
         }
-        frame.setIntStatic(SlotIndices.STACK_POINTER, value);
     }
 
     @CompilerDirectives.EarlyInline
     public static void externalizePCAndSP(final VirtualFrame frame, final int pc, final int sp) {
-        if (isDSLFrame(frame)) {
+        if (BYTECODE_DSL) {
             /* Stored by the code that executes in the frame: virtual slots stay valid. */
             frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.encodePCAndSP(pc, sp));
-            return;
+        } else {
+            setInstructionPointer(frame, pc);
+            setStackPointer(frame, sp);
         }
-        setInstructionPointer(frame, pc);
-        setStackPointer(frame, sp);
     }
 
     public static int getStackStart() {
+        assert !BYTECODE_DSL;
         return SlotIndices.STACK_START;
     }
 
     public static int getNumStackSlots(final Frame frame) {
-        if (bytecodeDSLEnabled && frame.getFrameDescriptor().getInfo() instanceof final DSLFrameInfo dslInfo) {
-            return dslInfo.numStackSlots;
+        if (BYTECODE_DSL) {
+            return getDSLInfo(frame).numStackSlots;
         }
         return frame.getFrameDescriptor().getNumberOfSlots() - SlotIndices.STACK_START;
     }
@@ -480,7 +588,7 @@ public final class FrameAccess {
          */
         if (slotsAreNotNilled(frame)) {
             setSlotsAreNilled(frame);
-            if (isDSLFrame(frame)) {
+            if (BYTECODE_DSL) {
                 /*
                  * Also clear the operand stack of the Bytecode DSL interpreter, which follows the
                  * locals: it may still hold the value that the frame returned.
@@ -519,15 +627,16 @@ public final class FrameAccess {
             if (frameHandling == FrameHandling.SCRUB) {
                 clearStackSlots(frame);
             }
-        } else if (isDSLFrame(frame)) {
-            final int numStackSlots = getNumStackSlots(frame);
-            final int limit = Integer.min(getStackPointer(frame), numStackSlots);
-            for (int i = 0; i < limit; i++) {
-                action.accept(getDSLSlotValue(frame, DSLFrameInfo.STACK_START + i));
+        } else if (BYTECODE_DSL) {
+            final DSLFrameInfo info = getDSLInfo(frame);
+            final int limit = Integer.min(getStackPointer(frame), info.numStackSlots);
+            /* Arguments and copied values are part of the arguments of the frame. */
+            for (int i = info.numArgsAndCopied; i < limit; i++) {
+                action.accept(getStackValue(frame, i));
             }
             /* Nil unreachable stack entries. */
             if (frameHandling == FrameHandling.SCRUB) {
-                for (int i = limit; i < numStackSlots; i++) {
+                for (int i = Math.max(limit, info.numArgsAndCopied); i < info.numStackSlots; i++) {
                     frame.clear(DSLFrameInfo.STACK_START + i);
                 }
             }
@@ -574,14 +683,19 @@ public final class FrameAccess {
             if (clearStackSlots) {
                 clearStackSlots(frame);
             }
-        } else if (isDSLFrame(frame)) {
-            final int limit = Integer.min(getStackPointer(frame), getNumStackSlots(frame));
-            for (int i = 0; i < limit; i++) {
+        } else if (BYTECODE_DSL) {
+            final DSLFrameInfo info = getDSLInfo(frame);
+            final int limit = Integer.min(getStackPointer(frame), info.numStackSlots);
+            /* Arguments and copied values are part of the arguments of the frame. */
+            for (int i = info.numArgsAndCopied; i < limit; i++) {
                 final int slotIndex = DSLFrameInfo.STACK_START + i;
                 if (frame.getTag(slotIndex) == FrameSlotKind.Object.tag) {
-                    final Object replacement = action.apply(frame.getObject(slotIndex));
-                    if (replacement != null) {
-                        frame.setObject(slotIndex, replacement);
+                    final Object value = frame.getObject(slotIndex);
+                    if (value != null) {
+                        final Object replacement = action.apply(value);
+                        if (replacement != null) {
+                            frame.setObject(slotIndex, replacement);
+                        }
                     }
                 }
             }
@@ -618,45 +732,42 @@ public final class FrameAccess {
                         value -> value instanceof final AbstractSqueakObjectWithClassAndHash obj && !obj.isNotForwarded() ? obj.resolveForwardingPointer() : null);
     }
 
-    /**
-     * Stores the values of all virtual slots (see DSLFrameInfo) into the frame before the frame
-     * is modified from the outside, because the recipes are only valid for the state in which the
-     * code of the frame has left it. Afterwards, the frame is marked so that its slots are used.
-     */
-    private static void materializeVirtualSlots(final Frame frame) {
-        if (frame.getFrameDescriptor().getInfo() instanceof final DSLFrameInfo info && info.virtualSlots != null && frame.isLong(DSLFrameInfo.PC_AND_SP)) {
-            final long pcAndSp = frame.getLong(DSLFrameInfo.PC_AND_SP);
-            if (pcAndSp >= 0) {
-                info.materialize(frame, (int) pcAndSp);
-                frame.setLong(DSLFrameInfo.PC_AND_SP, pcAndSp | DSLFrameInfo.MATERIALIZED_FLAG);
-            }
-        }
-    }
-
     public static Object getStackValue(final Frame frame, final int sp) {
-        if (bytecodeDSLEnabled && frame.getFrameDescriptor().getInfo() instanceof final DSLFrameInfo info) {
-            if (info.virtualSlots != null && frame.isLong(DSLFrameInfo.PC_AND_SP) && frame.getLong(DSLFrameInfo.PC_AND_SP) >= 0) {
-                final Object value = info.recomputeStackValue(frame, sp);
-                if (value != null) {
-                    return value;
+        if (BYTECODE_DSL) {
+            final DSLFrameInfo info = getDSLInfo(frame);
+            if (sp < info.numArgsAndCopied) {
+                return frame.getArguments()[ArgumentIndices.ARGUMENTS_START + sp];
+            }
+            if (info.virtualSlots != null) {
+                final int pcAndSp = getDSLPCAndSP(frame);
+                if ((pcAndSp & (DSLFrameInfo.MATERIALIZED_FLAG | DSLFrameInfo.DEAD_FLAG)) == 0) {
+                    final Object value = info.recomputeStackValue(frame, DSLFrameInfo.decodePC(pcAndSp), sp);
+                    if (value != null) {
+                        return value;
+                    }
                 }
             }
-            return getDSLSlotValue(frame, DSLFrameInfo.STACK_START + sp);
+            return getDSLSlotValue(frame, sp);
         }
         return frame.getObjectStatic(SlotIndices.STACK_START + sp);
     }
 
     public static void setStackValue(final Frame frame, final int sp, final Object value) {
-        if (isDSLFrame(frame)) {
-            materializeVirtualSlots(frame);
-            frame.setObject(DSLFrameInfo.STACK_START + sp, value);
-            return;
+        if (BYTECODE_DSL) {
+            final DSLFrameInfo info = getDSLInfo(frame);
+            if (sp < info.numArgsAndCopied) {
+                frame.getArguments()[ArgumentIndices.ARGUMENTS_START + sp] = value;
+            } else {
+                materializeVirtualSlots(frame);
+                setDSLSlotValue(frame, sp, value);
+            }
+        } else {
+            frame.setObjectStatic(SlotIndices.STACK_START + sp, value);
         }
-        frame.setObjectStatic(SlotIndices.STACK_START + sp, value);
     }
 
     public static void clearStackValue(final Frame frame, final int sp) {
-        assert !isDSLFrame(frame);
+        assert !BYTECODE_DSL;
         frame.clearObjectStatic(SlotIndices.STACK_START + sp);
     }
 
@@ -668,13 +779,21 @@ public final class FrameAccess {
     }
 
     public static void terminateFrame(final Frame frame) {
-        setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);
+        if (BYTECODE_DSL) {
+            /* Keep the sp if it has been stored. */
+            final int sp = frame.getTag(DSLFrameInfo.PC_AND_SP) == FrameSlotKind.Long.tag ? (int) frame.getLong(DSLFrameInfo.PC_AND_SP) & DSLFrameInfo.SP_MASK : 0;
+            frame.setLong(DSLFrameInfo.PC_AND_SP, DSLFrameInfo.DEAD_FLAG | sp);
+        } else {
+            setInstructionPointer(frame, ContextObject.NIL_PC_STACK_NOT_NIL_VALUE);
+        }
         setSender(frame, NilObject.SINGLETON);
     }
 
     public static boolean isTruffleSqueakFrame(final Frame frame) {
-        final Object info = frame.getFrameDescriptor().getInfo();
-        return info instanceof CompiledCodeObject || bytecodeDSLEnabled && info instanceof DSLFrameInfo;
+        if (BYTECODE_DSL) {
+            return frame.getFrameDescriptor().getInfo() instanceof DSLFrameInfo;
+        }
+        return frame.getFrameDescriptor().getInfo() instanceof CompiledCodeObject;
     }
 
     /**

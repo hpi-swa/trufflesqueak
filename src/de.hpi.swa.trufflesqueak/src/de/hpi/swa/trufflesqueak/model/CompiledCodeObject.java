@@ -35,6 +35,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_BINDING;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.ResumeContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.StartContextRootNode;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeIR;
 import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeRootNode;
 import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeTranslator;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
@@ -94,6 +95,8 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         private DependentAssumptions dependentLookupAssumptions;
         private Assumption doesNotNeedThisContext;
         private RootCallTarget resumptionCallTarget;
+        private static final int NUM_COPIED_UNINITIALIZED = -2;
+        private int numCopied = NUM_COPIED_UNINITIALIZED;
     }
 
     /**
@@ -277,6 +280,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
     private void invalidateFrameDescriptor() {
         if (hasExecutionData()) {
             executionData.frameDescriptor = null;
+            executionData.numCopied = ExecutionData.NUM_COPIED_UNINITIALIZED;
         }
     }
 
@@ -332,18 +336,13 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         assert !(hasPrimitive() && PrimitiveNodeFactory.isNonFailing(this)) : "Should not create rood node for non failing primitives";
         final SqueakImageContext image = SqueakImageContext.getSlow();
         final RootCallTarget callTarget;
-        if (FrameAccess.isBytecodeDSLEnabled()) {
+        if (FrameAccess.BYTECODE_DSL) {
             callTarget = SqueakBytecodeTranslator.createRoot(image.getLanguage(), image, this, false).getCallTarget();
         } else {
             callTarget = new StartContextRootNode(image, this).getCallTarget();
         }
         getExecutionData().callTarget = callTarget;
         return callTarget;
-    }
-
-    /** Whether activations of this code object run in the Bytecode DSL interpreter. */
-    public boolean usesBytecodeDSL() {
-        return FrameAccess.isBytecodeDSLEnabled() && getCallTarget().getRootNode() instanceof SqueakBytecodeRootNode;
     }
 
     private void invalidateCallTarget() {
@@ -437,8 +436,8 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
      */
     @TruffleBoundary
     public RootCallTarget getResumptionCallTarget(final ContextObject context) {
-        if (usesBytecodeDSL()) {
-            if (executionData.resumptionCallTarget == null) {
+        if (FrameAccess.BYTECODE_DSL) {
+            if (getExecutionData().resumptionCallTarget == null) {
                 final SqueakImageContext image = SqueakImageContext.getSlow();
                 executionData.resumptionCallTarget = SqueakBytecodeTranslator.createRoot(image.getLanguage(), image, this, true).getCallTarget();
             }
@@ -464,7 +463,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (getExecutionData().frameDescriptor == null) {
             /* Never let shadow blocks escape, use their outer method instead. */
             final CompiledCodeObject exposedMethod = isShadowBlock() ? executionData.shadowBlockMetadata.outerMethod : this;
-            executionData.frameDescriptor = FrameAccess.newFrameDescriptor(exposedMethod, getMaxNumStackSlots());
+            executionData.frameDescriptor = FrameAccess.newFrameDescriptor(exposedMethod, getMaxNumStackSlots(), getNumArgsAndCopied());
         }
         return executionData.frameDescriptor;
     }
@@ -508,6 +507,33 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
 
     public int getInitialSP() {
         return isShadowBlock() ? getShadowBlockMetadata().getInitialSP() : getNumTemps();
+    }
+
+    /**
+     * Returns the number of copied values of closures for this block, or -1 if it is unknown. The
+     * closures of a full block are created by a bytecode of the block's outer code.
+     */
+    @TruffleBoundary
+    public int getNumCopiedOrUnknown() {
+        if (isCompiledMethod()) {
+            return 0;
+        } else if (isShadowBlock()) {
+            return getShadowBlockMetadata().params.numCopied();
+        }
+        final ExecutionData data = getExecutionData();
+        if (data.numCopied == ExecutionData.NUM_COPIED_UNINITIALIZED) {
+            data.numCopied = getNumLiterals() > 0 && literals[getNumLiterals() - 1] instanceof final CompiledCodeObject outerCode ? SqueakBytecodeIR.findNumCopied(outerCode, this) : -1;
+        }
+        return data.numCopied;
+    }
+
+    /**
+     * Returns the number of leading temporaries that hold the arguments and the copied values of
+     * an activation. In Bytecode DSL mode, these temporaries only live in the arguments of a
+     * frame. Copied values are not included if their number is unknown.
+     */
+    public int getNumArgsAndCopied() {
+        return getBlockNumArgs() + Math.max(0, getNumCopiedOrUnknown());
     }
 
     public int getMaxNumStackSlots() {

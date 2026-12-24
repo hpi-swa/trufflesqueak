@@ -23,6 +23,7 @@ import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeIR.Instruction;
+import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.FrameAccess.DSLFrameInfo;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 
@@ -102,7 +103,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     /** A state of the generic translation: an instruction together with the sp before it. */
     private record State(int pc, int sp, Instruction insn) {
         private int key() {
-            return SqueakBytecodeRootNode.encodePCAndSP(pc, sp);
+            return DSLFrameInfo.encodePCAndSP(pc, sp);
         }
     }
 
@@ -128,6 +129,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static final int MIN_NUMBER_OF_BYTECODE_FOR_INTERRUPT_CHECKS = 32;
     /** Frame slot of the local with offset 0 (slot 0 holds the bytecode index). */
     private static final int SLOT_OF_FIRST_LOCAL = DSLFrameInfo.STACK_START - DSLFrameInfo.NUM_RESERVED_LOCALS;
+    private static final int RECEIVER_INDEX = FrameAccess.getReceiverStartIndex();
 
     private static final boolean USE_FUSED_SENDS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-fused-sends");
     private static final boolean USE_VIRTUAL_SLOTS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-virtual-slots");
@@ -164,6 +166,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private int[] dispatchEntries; // indices of states, sorted by key
     private final HashMap<Integer, Instruction> extraInstructions = new HashMap<>();
     private final int numStackSlots;
+    /** Number of leading temporaries that live in the arguments of the frame (see DSLFrameInfo). */
+    private final int numArgsAndCopied;
     private final HashMap<Integer, CompiledCodeObject> shadowBlocks = new HashMap<>();
 
     /* Per parse: */
@@ -185,8 +189,9 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
      */
     private int[] deferredSource;
     /**
-     * For deferred expressions that can be recomputed at any time (receiver and constants): how
-     * to recompute them (see DSLFrameInfo), otherwise null.
+     * For deferred expressions that can be recomputed at any time (receiver, constants, and
+     * temporaries): how to recompute them (see DSLFrameInfo), otherwise null. A value that reads a
+     * temporary is spilled before the temporary is stored to.
      */
     private Object[] deferredRecipe;
     /** Per pc stored by an operation: slots and recipes of values that are not in the frame. */
@@ -206,7 +211,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         instructions = SqueakBytecodeIR.decode(code);
         startPC = code.getStartPCZeroBased();
         numStackSlots = code.getMaxNumStackSlots();
-        if (code.getBytes().length > SqueakBytecodeRootNode.MAX_PC || numStackSlots > SqueakBytecodeRootNode.MAX_SP) {
+        numArgsAndCopied = code.getNumArgsAndCopied();
+        if (code.getBytes().length > DSLFrameInfo.MAX_PC || numStackSlots > DSLFrameInfo.MAX_SP) {
             throw SqueakException.create("Method is too large:", code);
         }
         final int numInstructions = instructions.length;
@@ -463,7 +469,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
          * otherwise only the initial state and the targets of backward jumps.
          */
         final boolean[] isEntry = new boolean[states.length];
-        final Integer initialState = stateIndexByKey.get(SqueakBytecodeRootNode.encodePCAndSP(startPC, code.getInitialSP()));
+        final Integer initialState = stateIndexByKey.get(DSLFrameInfo.encodePCAndSP(startPC, code.getInitialSP()));
         if (initialState != null) {
             isEntry[initialState] = true;
         }
@@ -493,7 +499,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     }
 
     private void markBackwardEntry(final boolean[] isEntry, final int fromState, final int pc, final int sp) {
-        final Integer target = stateIndexByKey.get(SqueakBytecodeRootNode.encodePCAndSP(pc, sp));
+        final Integer target = stateIndexByKey.get(DSLFrameInfo.encodePCAndSP(pc, sp));
         if (target != null && target <= fromState) {
             isEntry[target] = true;
         }
@@ -533,7 +539,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             case SqueakBytecodeIR.PUSH_LITERAL_CONSTANT, SqueakBytecodeIR.PUSH_LITERAL_VARIABLE, SqueakBytecodeIR.STORE_LITERAL_VARIABLE -> insn.a < numLiterals;
             case SqueakBytecodeIR.SEND, SqueakBytecodeIR.SEND_SUPER -> insn.a < numLiterals && code.getLiteral(insn.a) instanceof NativeObject;
             case SqueakBytecodeIR.PUSH_FULL_CLOSURE -> insn.a < numLiterals && code.getLiteral(insn.a) instanceof CompiledCodeObject;
-            case SqueakBytecodeIR.JUMP, SqueakBytecodeIR.JUMP_TRUE, SqueakBytecodeIR.JUMP_FALSE -> insn.target >= 0 && insn.target <= SqueakBytecodeRootNode.MAX_PC;
+            case SqueakBytecodeIR.JUMP, SqueakBytecodeIR.JUMP_TRUE, SqueakBytecodeIR.JUMP_FALSE -> insn.target >= 0 && insn.target <= DSLFrameInfo.MAX_PC;
             case SqueakBytecodeIR.UNKNOWN -> false;
             default -> true;
         };
@@ -570,7 +576,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
 
     private static SqueakBytecodeRootNode createRoot(final SqueakLanguage language, final CompiledCodeObject code, final SqueakBytecodeTranslator translator) {
         final SqueakBytecodeRootNode root = SqueakBytecodeRootNodeGen.create(language, BytecodeConfig.DEFAULT, translator).getNode(0);
-        root.initialize(code, translator.modifiesContext, translator.getResumableStates(), translator.virtualSlots);
+        root.initialize(translator.image, code, translator.numArgsAndCopied, translator.getResumableStates(), translator.virtualSlots);
         return root;
     }
 
@@ -590,7 +596,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             int i = 0;
             for (final Instruction insn : instructions) {
                 if (insn.isReachable()) {
-                    keys[i++] = SqueakBytecodeRootNode.encodePCAndSP(insn.pc, insn.spBefore);
+                    keys[i++] = DSLFrameInfo.encodePCAndSP(insn.pc, insn.spBefore);
                 }
             }
         }
@@ -680,15 +686,22 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         virtualSlots = new HashMap<>();
 
         b.beginBlock();
+        final int contextFlag = modifiesContext ? SqueakBytecodeRootNode.ENTER_MODIFIES_CONTEXT : 0;
         if (isResumption) {
             resumePendingLocal = b.createLocal();
-            b.emitResumeContext();
+            b.emitResumeContext(contextFlag);
             b.beginStoreLocal(resumePendingLocal);
             b.emitLoadConstant(true);
             b.endStoreLocal();
         } else {
             final boolean checkForInterrupts = !(image.interruptHandlerDisabled() || code.hasPrimitive() || code.getBytes().length < MIN_NUMBER_OF_BYTECODE_FOR_INTERRUPT_CHECKS || isBlock);
-            b.emitEnterMethod(SqueakBytecodeRootNode.encodePCAndSP(startPC, code.getInitialSP()), checkForInterrupts);
+            /* The number of copied values of a block is unknown if its closures are not created by its outer code. */
+            final boolean copyCopiedValues = code.getNumCopiedOrUnknown() < 0;
+            b.emitEnterMethod(contextFlag | (checkForInterrupts ? SqueakBytecodeRootNode.ENTER_CHECK_FOR_INTERRUPTS : 0) | (copyCopiedValues ? SqueakBytecodeRootNode.ENTER_COPY_COPIED_VALUES : 0));
+            if (isGeneric) {
+                /* The generic translation dispatches on the state that is stored in the frame. */
+                b.emitSetState(DSLFrameInfo.encodePCAndSP(startPC, code.getInitialSP()));
+            }
         }
         if (isGeneric) {
             emitGenericBody();
@@ -814,7 +827,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             emitInstruction(-1, insn, state.sp);
             if (!insn.isTerminator()) {
                 final int spAfter = state.sp + insn.stackDelta();
-                final Integer next = stateIndexByKey.get(SqueakBytecodeRootNode.encodePCAndSP(insn.nextPC, spAfter));
+                final Integer next = stateIndexByKey.get(DSLFrameInfo.encodePCAndSP(insn.nextPC, spAfter));
                 if (next == null || next != i + 1) {
                     emitGenericJump(insn.nextPC, spAfter);
                 }
@@ -849,7 +862,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
 
     /** Emits a jump to the state with the given pc and sp. */
     private void emitGenericJump(final int pc, final int sp) {
-        final Integer target = pc < 0 || pc > SqueakBytecodeRootNode.MAX_PC || sp < 0 ? null : stateIndexByKey.get(SqueakBytecodeRootNode.encodePCAndSP(pc, sp));
+        final Integer target = pc < 0 || pc > DSLFrameInfo.MAX_PC || sp < 0 ? null : stateIndexByKey.get(DSLFrameInfo.encodePCAndSP(pc, sp));
         if (target == null) {
             b.emitUnsupportedBytecode("Invalid jump to pc " + pc + " with sp " + sp);
         } else if (target > currentState) {
@@ -1045,7 +1058,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     }
 
     private static int pcAndSp(final int pc, final int sp) {
-        return SqueakBytecodeRootNode.encodePCAndSP(pc, sp);
+        return DSLFrameInfo.encodePCAndSP(pc, sp);
     }
 
     /**
@@ -1055,6 +1068,40 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private void materializeTemp(final int tempIndex) {
         if (tempIndex < deferred.length && deferred[tempIndex] != null) {
             spill(tempIndex + 1);
+        }
+    }
+
+    /** Emits the operation that pushes a temporary, an argument, or a copied value. */
+    private void emitPushTemp(final int tempIndex) {
+        if (tempIndex < numArgsAndCopied) {
+            b.emitPushArgument(FrameAccess.getArgumentStartIndex() + tempIndex);
+        } else {
+            b.emitPushTemp(stack[tempIndex].getLocalOffset() + SLOT_OF_FIRST_LOCAL);
+        }
+    }
+
+    private void pushTemp(final int sp, final int tempIndex) {
+        final int source;
+        if (tempIndex < numArgsAndCopied) {
+            source = SqueakBytecodeRootNode.SOURCE_ARGUMENT | FrameAccess.getArgumentStartIndex() + tempIndex;
+        } else {
+            source = SqueakBytecodeRootNode.SOURCE_TEMP | stack[tempIndex].getLocalOffset() + SLOT_OF_FIRST_LOCAL;
+        }
+        pushSource(sp, source, () -> emitPushTemp(tempIndex));
+        if (USE_VIRTUAL_SLOTS && deferred[sp] != null) {
+            /* Nothing but a store of this method can change a temporary (see spillReadsOfTemp). */
+            deferredRecipe[sp] = new DSLFrameInfo.TempRecipe(tempIndex);
+        }
+    }
+
+    /** Spills the deferred values that read the given temporary before it is stored to. */
+    private void spillReadsOfTemp(final int tempIndex) {
+        for (int slot = deferred.length - 1; slot >= 0; slot--) {
+            if (deferred[slot] != null && deferredRecipe[slot] instanceof final DSLFrameInfo.TempRecipe recipe && recipe.index() == tempIndex) {
+                /* Spill in stack order: everything below must be evaluated first. */
+                spill(slot + 1);
+                return;
+            }
         }
     }
 
@@ -1077,12 +1124,9 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     pushRecomputable(sp, new DSLFrameInfo.LiteralRecipe(insn.a), () -> b.emitPushLiteralConstant(insn.a));
                 }
             }
-            case SqueakBytecodeIR.PUSH_TEMPORARY -> {
-                final int slot = stack[insn.a].getLocalOffset() + SLOT_OF_FIRST_LOCAL;
-                pushSource(sp, SqueakBytecodeRootNode.SOURCE_TEMP | slot, () -> b.emitPushTemp(slot));
-            }
+            case SqueakBytecodeIR.PUSH_TEMPORARY -> pushTemp(sp, insn.a);
             case SqueakBytecodeIR.PUSH_RECEIVER -> {
-                pushSource(sp, SqueakBytecodeRootNode.SOURCE_SELF, () -> b.emitPushReceiver());
+                pushSource(sp, SqueakBytecodeRootNode.SOURCE_ARGUMENT | RECEIVER_INDEX, () -> b.emitPushArgument(RECEIVER_INDEX));
                 if (USE_VIRTUAL_SLOTS && deferred[sp] != null) {
                     deferredRecipe[sp] = DSLFrameInfo.RECEIVER_RECIPE;
                 }
@@ -1090,9 +1134,16 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             case SqueakBytecodeIR.PUSH_CONSTANT -> pushRecomputable(sp, insn.constant, () -> b.emitLoadConstant(insn.constant));
             case SqueakBytecodeIR.PUSH_ACTIVE_CONTEXT -> push(sp, () -> b.emitPushActiveContext());
             case SqueakBytecodeIR.DUP -> {
-                /* The duplicated value is needed twice: make sure it is in its stack slot. */
-                spill(sp);
-                push(sp, () -> b.emitLoadLocal(stack[sp - 1]));
+                if (deferred[sp - 1] != null && deferredRecipe[sp - 1] != null) {
+                    /* Values that can be recomputed at any time are simply computed twice. */
+                    deferred[sp] = deferred[sp - 1];
+                    deferredSource[sp] = deferredSource[sp - 1];
+                    deferredRecipe[sp] = deferredRecipe[sp - 1];
+                } else {
+                    /* The duplicated value is needed twice: make sure it is in its stack slot. */
+                    spill(sp);
+                    push(sp, () -> b.emitLoadLocal(stack[sp - 1]));
+                }
             }
             case SqueakBytecodeIR.POP -> {
                 final Runnable expression = deferred[sp - 1];
@@ -1122,20 +1173,27 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 b.endStoreLiteralVariable();
             }
             case SqueakBytecodeIR.STORE_TEMPORARY -> {
+                spillReadsOfTemp(insn.a);
                 final Runnable value = takeForStore(sp, insn.b != 0);
-                b.beginStoreLocal(stack[insn.a]);
-                value.run();
-                b.endStoreLocal();
+                if (insn.a < numArgsAndCopied) {
+                    b.beginStoreArgument(FrameAccess.getArgumentStartIndex() + insn.a);
+                    value.run();
+                    b.endStoreArgument();
+                } else {
+                    b.beginStoreLocal(stack[insn.a]);
+                    value.run();
+                    b.endStoreLocal();
+                }
             }
             case SqueakBytecodeIR.PUSH_REMOTE_TEMP -> push(sp, () -> {
                 b.beginPushRemoteTemp(insn.a);
-                b.emitPushTemp(stack[insn.b].getLocalOffset() + SLOT_OF_FIRST_LOCAL);
+                emitPushTemp(insn.b);
                 b.endPushRemoteTemp();
             });
             case SqueakBytecodeIR.STORE_REMOTE_TEMP -> {
                 final Runnable value = takeForStore(sp, insn.c != 0);
                 b.beginStoreRemoteTemp(insn.a);
-                b.emitPushTemp(stack[insn.b].getLocalOffset() + SLOT_OF_FIRST_LOCAL);
+                emitPushTemp(insn.b);
                 value.run();
                 b.endStoreRemoteTemp();
             }
@@ -1282,7 +1340,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     value = take(sp - 1);
                 } else {
                     flushAll();
-                    value = insn.kind == SqueakBytecodeIR.RETURN_RECEIVER ? () -> b.emitPushReceiver() : () -> b.emitLoadConstant(insn.constant);
+                    value = insn.kind == SqueakBytecodeIR.RETURN_RECEIVER ? () -> b.emitPushArgument(RECEIVER_INDEX) : () -> b.emitLoadConstant(insn.constant);
                 }
                 if (isBlock) {
                     b.beginNonLocalReturnFromBlock(pcAndSp(insn.nextPC, sp + insn.stackDelta()));
@@ -1312,9 +1370,15 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 final Instruction next = instructionAt(insn.nextPC);
                 if (next != null && next.kind == SqueakBytecodeIR.STORE_TEMPORARY && next.b == 0 && sp > 0) {
                     flushAll();
-                    b.beginStoreLocal(stack[sp - 1]);
-                    b.emitPushErrorObject();
-                    b.endStoreLocal();
+                    if (sp - 1 < numArgsAndCopied) {
+                        b.beginStoreArgument(FrameAccess.getArgumentStartIndex() + sp - 1);
+                        b.emitPushErrorObject();
+                        b.endStoreArgument();
+                    } else {
+                        b.beginStoreLocal(stack[sp - 1]);
+                        b.emitPushErrorObject();
+                        b.endStoreLocal();
+                    }
                 }
             }
             default -> throw new UnsupportedBytecodeException("Unexpected instruction: " + insn);
@@ -1537,9 +1601,38 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 };
             } else if (SPECIAL_LESS_THAN <= specialIndex && specialIndex <= SPECIAL_NOT_EQUAL) {
                 deferredTest[receiverSlot] = (expected, jumpPcAndSp) -> {
-                    b.beginPrimCompareTest(specialIndex, selector, pcAndSp, jumpPcAndSp, expected);
-                    emitAll(operands);
-                    b.endPrimCompareTest();
+                    switch (specialIndex) {
+                        case SPECIAL_LESS_THAN -> {
+                            b.beginPrimLessThanTest(selector, pcAndSp, jumpPcAndSp, expected);
+                            emitAll(operands);
+                            b.endPrimLessThanTest();
+                        }
+                        case SPECIAL_GREATER_THAN -> {
+                            b.beginPrimGreaterThanTest(selector, pcAndSp, jumpPcAndSp, expected);
+                            emitAll(operands);
+                            b.endPrimGreaterThanTest();
+                        }
+                        case SPECIAL_LESS_OR_EQUAL -> {
+                            b.beginPrimLessOrEqualTest(selector, pcAndSp, jumpPcAndSp, expected);
+                            emitAll(operands);
+                            b.endPrimLessOrEqualTest();
+                        }
+                        case SPECIAL_GREATER_OR_EQUAL -> {
+                            b.beginPrimGreaterOrEqualTest(selector, pcAndSp, jumpPcAndSp, expected);
+                            emitAll(operands);
+                            b.endPrimGreaterOrEqualTest();
+                        }
+                        case SPECIAL_EQUAL -> {
+                            b.beginPrimEqualTest(selector, pcAndSp, jumpPcAndSp, expected);
+                            emitAll(operands);
+                            b.endPrimEqualTest();
+                        }
+                        default -> {
+                            b.beginPrimNotEqualTest(selector, pcAndSp, jumpPcAndSp, expected);
+                            emitAll(operands);
+                            b.endPrimNotEqualTest();
+                        }
+                    }
                 };
             }
         }

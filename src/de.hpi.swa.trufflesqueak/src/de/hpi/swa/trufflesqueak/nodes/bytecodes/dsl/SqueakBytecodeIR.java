@@ -183,6 +183,27 @@ public final class SqueakBytecodeIR {
     }
 
     /**
+     * Returns the number of copied values with which the given code creates closures for the given
+     * full block, or -1 if it does not create any (or with different numbers of copied values).
+     */
+    public static int findNumCopied(final CompiledCodeObject outerCode, final CompiledCodeObject block) {
+        int numCopied = -1;
+        try {
+            for (final Instruction insn : decode(outerCode)) {
+                if (insn.kind == PUSH_FULL_CLOSURE && insn.a < outerCode.getNumLiterals() && outerCode.getLiteral(insn.a) == block) {
+                    if (numCopied >= 0 && numCopied != insn.b) {
+                        return -1;
+                    }
+                    numCopied = insn.b;
+                }
+            }
+        } catch (final RuntimeException e) {
+            return -1; // cannot be decoded
+        }
+        return numCopied;
+    }
+
+    /**
      * Decodes the single instruction at the given pc, which does not have to be an instruction
      * boundary of the linear decoding (hand-crafted bytecode may jump anywhere).
      */
