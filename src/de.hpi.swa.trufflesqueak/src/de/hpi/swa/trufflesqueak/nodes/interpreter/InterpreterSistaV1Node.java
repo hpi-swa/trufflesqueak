@@ -905,6 +905,14 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                         pc = handlePrimitiveBitOr(frame, pc, vstate, state);
                         break;
                     }
+                    case BC.BYTECODE_PRIM_AT: {
+                        pc = handlePrimitiveAt(frame, pc, vstate, state);
+                        break;
+                    }
+                    case BC.BYTECODE_PRIM_AT_PUT: {
+                        pc = handlePrimitiveAtPut(frame, pc, vstate, state);
+                        break;
+                    }
                     case BC.BYTECODE_PRIM_SIZE: {
                         pc = handlePrimitiveSize(frame, pc, vstate, state);
                         break;
@@ -935,14 +943,13 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                         pc = handleSend0(frame, pc, vstate, state);
                         break;
                     }
-                    case BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_AT, BC.BYTECODE_PRIM_NEXT_PUT, BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG, //
+                    case BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_NEXT_PUT, BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG, //
                         BC.SEND_LIT_SEL1_0, BC.SEND_LIT_SEL1_1, BC.SEND_LIT_SEL1_2, BC.SEND_LIT_SEL1_3, BC.SEND_LIT_SEL1_4, BC.SEND_LIT_SEL1_5, BC.SEND_LIT_SEL1_6, BC.SEND_LIT_SEL1_7, //
                         BC.SEND_LIT_SEL1_8, BC.SEND_LIT_SEL1_9, BC.SEND_LIT_SEL1_A, BC.SEND_LIT_SEL1_B, BC.SEND_LIT_SEL1_C, BC.SEND_LIT_SEL1_D, BC.SEND_LIT_SEL1_E, BC.SEND_LIT_SEL1_F: {
                         pc = handleSend1(frame, pc, vstate, state);
                         break;
                     }
-                    case BC.BYTECODE_PRIM_AT_PUT, //
-                        BC.SEND_LIT_SEL2_0, BC.SEND_LIT_SEL2_1, BC.SEND_LIT_SEL2_2, BC.SEND_LIT_SEL2_3, BC.SEND_LIT_SEL2_4, BC.SEND_LIT_SEL2_5, BC.SEND_LIT_SEL2_6, BC.SEND_LIT_SEL2_7, //
+                    case BC.SEND_LIT_SEL2_0, BC.SEND_LIT_SEL2_1, BC.SEND_LIT_SEL2_2, BC.SEND_LIT_SEL2_3, BC.SEND_LIT_SEL2_4, BC.SEND_LIT_SEL2_5, BC.SEND_LIT_SEL2_6, BC.SEND_LIT_SEL2_7, //
                         BC.SEND_LIT_SEL2_8, BC.SEND_LIT_SEL2_9, BC.SEND_LIT_SEL2_A, BC.SEND_LIT_SEL2_B, BC.SEND_LIT_SEL2_C, BC.SEND_LIT_SEL2_D, BC.SEND_LIT_SEL2_E, BC.SEND_LIT_SEL2_F: {
                         pc = handleSend2(frame, pc, vstate, state);
                         break;
@@ -2505,6 +2512,43 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     }
 
     @EarlyInline
+    @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_AT, safepoint = false)
+    private int handlePrimitiveAt(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+        final Object arg = pop(frame, --vstate.sp);
+        final Object receiver = pop(frame, --vstate.sp);
+        final short profile = getProfile(pc);
+        final int nextPC = pc + 1;
+        if (arg instanceof final Long index && pushElement(frame, vstate.sp, pc, profile, receiver, index)) {
+            vstate.sp++;
+        } else {
+            enter(pc, profile, BRANCH1);
+            FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
+            push(frame, vstate.sp++, send(frame, pc, receiver, arg));
+        }
+        return nextPC;
+    }
+
+    @EarlyInline
+    @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_AT_PUT, safepoint = false)
+    private int handlePrimitiveAtPut(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
+        final Object value = pop(frame, --vstate.sp);
+        final Object arg = pop(frame, --vstate.sp);
+        final Object receiver = pop(frame, --vstate.sp);
+        final short profile = getProfile(pc);
+        final int nextPC = pc + 1;
+        final Object result;
+        if (arg instanceof final Long index && atPut(pc, profile, receiver, index, value)) {
+            result = value;
+        } else {
+            enter(pc, profile, BRANCH1);
+            FrameAccess.externalizePCAndSP(frame, nextPC, vstate.sp);
+            result = send(frame, pc, receiver, arg, value);
+        }
+        push(frame, vstate.sp++, result);
+        return nextPC;
+    }
+
+    @EarlyInline
     @BytecodeInterpreterHandler(value = BC.BYTECODE_PRIM_SIZE, safepoint = false)
     private int handlePrimitiveSize(final VirtualFrame frame, final int pc, final VirtualState vstate, @SuppressWarnings("unused") final State state) {
         final Object receiver = pop(frame, --vstate.sp);
@@ -2525,11 +2569,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
         return nextPC;
     }
 
-    /**
-     * Size of an Array. Every storage strategy has a profile bit, and only the strategies that were
-     * seen at pc are checked. Compiled code therefore tests the storage for the strategies in use,
-     * not for all of them in turn.
-     */
+    /** Size of an Array. Like for element access, only the storage strategies seen at pc are checked. */
     @EarlyInline
     private int arraySize(final int pc, final short profile, final ArrayObject array) {
         if ((profile & BRANCH3) != 0 && array.isObjectType()) {
@@ -2637,8 +2677,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     }
 
     @EarlyInline
-    @BytecodeInterpreterHandler(value = {BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_AT, BC.BYTECODE_PRIM_NEXT_PUT,
-                    BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG,
+    @BytecodeInterpreterHandler(value = {BC.BYTECODE_PRIM_MAKE_POINT, BC.BYTECODE_PRIM_NEXT_PUT, BC.BYTECODE_PRIM_DO, BC.BYTECODE_PRIM_NEW_WITH_ARG,
                     BC.SEND_LIT_SEL1_0, BC.SEND_LIT_SEL1_1, BC.SEND_LIT_SEL1_2, BC.SEND_LIT_SEL1_3,
                     BC.SEND_LIT_SEL1_4, BC.SEND_LIT_SEL1_5, BC.SEND_LIT_SEL1_6, BC.SEND_LIT_SEL1_7,
                     BC.SEND_LIT_SEL1_8, BC.SEND_LIT_SEL1_9, BC.SEND_LIT_SEL1_A, BC.SEND_LIT_SEL1_B,
@@ -2653,8 +2692,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     }
 
     @EarlyInline
-    @BytecodeInterpreterHandler(value = {BC.BYTECODE_PRIM_AT_PUT,
-                    BC.SEND_LIT_SEL2_0, BC.SEND_LIT_SEL2_1, BC.SEND_LIT_SEL2_2, BC.SEND_LIT_SEL2_3,
+    @BytecodeInterpreterHandler(value = {BC.SEND_LIT_SEL2_0, BC.SEND_LIT_SEL2_1, BC.SEND_LIT_SEL2_2, BC.SEND_LIT_SEL2_3,
                     BC.SEND_LIT_SEL2_4, BC.SEND_LIT_SEL2_5, BC.SEND_LIT_SEL2_6, BC.SEND_LIT_SEL2_7,
                     BC.SEND_LIT_SEL2_8, BC.SEND_LIT_SEL2_9, BC.SEND_LIT_SEL2_A, BC.SEND_LIT_SEL2_B,
                     BC.SEND_LIT_SEL2_C, BC.SEND_LIT_SEL2_D, BC.SEND_LIT_SEL2_E, BC.SEND_LIT_SEL2_F}, safepoint = false)
@@ -3067,6 +3105,11 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @Override
     protected boolean isFastPathedMessageSend(final int bytecode) {
+        /*
+         * #at: and #at:put: are not listed although Arrays are accessed without a send: they call
+         * primitives otherwise, which do not check for interrupts either. Listing them would add an
+         * interrupt check to loops that had none before (e.g., 16% on the peak performance of Sieve).
+         */
         return switch (bytecode) {
             case BC.BYTECODE_PRIM_ADD, BC.BYTECODE_PRIM_SUBTRACT, BC.BYTECODE_PRIM_LESS_THAN, BC.BYTECODE_PRIM_GREATER_THAN, //
                 BC.BYTECODE_PRIM_LESS_OR_EQUAL, BC.BYTECODE_PRIM_GREATER_OR_EQUAL, BC.BYTECODE_PRIM_EQUAL, BC.BYTECODE_PRIM_NOT_EQUAL, //
