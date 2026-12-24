@@ -26,10 +26,8 @@ import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectReadNode;
-import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeRootNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
-import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
@@ -63,13 +61,13 @@ public final class DispatchUtils {
     }
 
     /**
-     * Calls a method or a block directly. In Bytecode DSL mode, the type of the root node is known:
-     * passing it lets the host compiler optimize the call boundary in the interpreter.
+     * Calls a method or a block directly.
+     * <p>
+     * Not a root-typed call ({@code DirectCallNode.call(rootType, bytecodeIndex, arguments)}): with
+     * GraalVM 25.6.5.1, stack walks in native images fail on frames of that call path
+     * ("Local 5 is illegal, not object" in SubstrateInspectedFrame.getLocal).
      */
     public static Object callDirect(final DirectCallNode callNode, final Object[] arguments) {
-        if (FrameAccess.BYTECODE_DSL) {
-            return callNode.call(SqueakBytecodeRootNodeGen.class, -1, arguments);
-        }
         return callNode.call(arguments);
     }
 
