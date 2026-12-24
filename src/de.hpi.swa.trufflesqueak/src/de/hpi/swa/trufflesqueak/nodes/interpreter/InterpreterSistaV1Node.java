@@ -415,7 +415,7 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
 
     @Override
     @BytecodeInterpreterSwitch
-    @BytecodeInterpreterHandlerConfig(maximumOperationCode = BC.STORE_AND_POP_REMOTE_TEMP_LONG, arguments = {
+    @BytecodeInterpreterHandlerConfig(maximumOperationCode = 0xFF /* every value of a bytecode */, arguments = {
                     @Argument, // this
                     @Argument(expand = MATERIALIZED, fields = { // frame
                                     @Argument.Field(name = "indexedTags"),
