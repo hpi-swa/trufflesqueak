@@ -88,7 +88,7 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveUtcWithOffset")
     protected abstract static class PrimUtcWithOffset2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
-        @Specialization(guards = "objectWithTwoSlots.size() == 2")
+        @Specialization(guards = "objectWithTwoSlots.size() >= 2")
         protected static final PointersObject doUTC(@SuppressWarnings("unused") final Object receiver, final PointersObject objectWithTwoSlots,
                         @Cached final AbstractPointersObjectWriteNode writeNode) {
             writeNode.execute(objectWithTwoSlots, 0, getUTCMicroseconds());
@@ -96,7 +96,7 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
             return objectWithTwoSlots;
         }
 
-        @Specialization(guards = "sizeNode.execute(node, arrayWithTwoSlots) == 2", limit = "1")
+        @Specialization(guards = "sizeNode.execute(node, arrayWithTwoSlots) >= 2", limit = "1")
         protected static final ArrayObject doUTC(@SuppressWarnings("unused") final Object receiver, final ArrayObject arrayWithTwoSlots,
                         @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final ArrayObjectSizeNode sizeNode,
