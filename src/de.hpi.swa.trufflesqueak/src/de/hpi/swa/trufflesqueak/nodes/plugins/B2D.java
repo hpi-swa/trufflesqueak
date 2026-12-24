@@ -3351,7 +3351,9 @@ public final class B2D {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
         bmFill = allocateBitmapFillcolormap(cmSize, cmBits);
-        assert !engineStopped;
+        if (engineStopped) {
+            return 0;
+        }
         bitmapWidthOfput(bmFill, bmWidth);
         bitmapHeightOfput(bmFill, bmHeight);
         bitmapDepthOfput(bmFill, bmDepth);
@@ -3671,7 +3673,9 @@ public final class B2D {
         assert isBitmap(rampOop);
         rampWidth = slotSizeOf(rampOop);
         fill = allocateGradientFillrampWidthisRadial(rampOop.getIntStorage(), rampWidth, isRadial);
-        assert !engineStopped;
+        if (engineStopped) {
+            return 0;
+        }
         loadFillOrientationfromalongnormalwidthheight(fill, rampWidth, rampWidth);
         return fill;
     }
