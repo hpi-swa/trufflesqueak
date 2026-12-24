@@ -30,8 +30,10 @@ import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
@@ -441,12 +443,22 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 148)
-    public abstract static class PrimShallowCopyNode extends AbstractPrimitiveNode implements Primitive0 {
+    public abstract static class PrimShallowCopyNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
-        protected static final Object doShallowCopy(final Object receiver,
+        protected static final Object doShallowCopy(final AbstractSqueakObjectWithHash receiver,
                         @Bind final Node node,
                         @Cached final SqueakObjectShallowCopyNode shallowCopyNode) {
             return shallowCopyNode.execute(node, receiver);
+        }
+
+        /* Immediates are their own copies. */
+        @Specialization(guards = "isImmediate(receiver)")
+        protected static final Object doImmediate(final Object receiver) {
+            return receiver;
+        }
+
+        protected static final boolean isImmediate(final Object receiver) {
+            return receiver instanceof Long || receiver instanceof Double || receiver instanceof Character || receiver instanceof CharacterObject;
         }
     }
 

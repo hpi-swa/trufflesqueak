@@ -16,6 +16,7 @@ import java.util.Arrays;
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -24,7 +25,9 @@ import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePlugin;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
+import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
@@ -33,7 +36,12 @@ import de.hpi.swa.trufflesqueak.util.MiscUtils;
 public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWithDummyImage {
     private static final int OBJECT_AT = 68;
     private static final int OBJECT_AT_PUT = 69;
+    private static final int INST_VAR_AT = 73;
+    private static final int INST_VAR_AT_PUT = 74;
+    private static final int SHALLOW_COPY = 148;
     private static final int COPY_OBJECT = 168;
+    private static final int SLOT_AT = 173;
+    private static final int SLOT_AT_PUT = 174;
 
     @Test
     public void testObjectAtPutOfHeaderRequiresSameNumberOfLiterals() {
@@ -56,6 +64,43 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
         assertEquals(5, method.getNumTemps());
         assertEquals(3, method.getNumLiterals());
         assertEquals(42L, runPrimitive(OBJECT_AT, method, 2L));
+    }
+
+    @Test
+    public void testSlotAccessFailsForImmediates() {
+        for (final Object immediate : new Object[]{3L, 'a', 1.5, BooleanObject.TRUE}) {
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive(INST_VAR_AT, immediate, 1L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive(INST_VAR_AT, NilObject.SINGLETON, immediate, 1L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive(INST_VAR_AT_PUT, immediate, 1L, 2L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive3(INST_VAR_AT_PUT, NilObject.SINGLETON, immediate, 1L, 2L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive(SLOT_AT, immediate, 1L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive(SLOT_AT, NilObject.SINGLETON, immediate, 1L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive(SLOT_AT_PUT, immediate, 1L, 2L));
+            assertThrows(PrimitiveFailed.class, () -> runPrimitive3(SLOT_AT_PUT, NilObject.SINGLETON, immediate, 1L, 2L));
+        }
+        final PointersObject object = new PointersObject(createFreshTestClass());
+        assertEquals(42L, runPrimitive(INST_VAR_AT_PUT, object, 1L, 42L));
+        assertEquals(42L, runPrimitive(INST_VAR_AT, object, 1L));
+        assertEquals(43L, runPrimitive3(SLOT_AT_PUT, NilObject.SINGLETON, object, 2L, 43L));
+        assertEquals(43L, runPrimitive(SLOT_AT, NilObject.SINGLETON, object, 2L));
+    }
+
+    @Test
+    public void testShallowCopyOfImmediates() {
+        final Primitive0 shallowCopy = (Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(SHALLOW_COPY, 1);
+        /* Immediates are answered as is, the singletons nil, true, and false cannot be copied. */
+        assertEquals(3L, shallowCopy.execute(null, 3L));
+        assertEquals('a', shallowCopy.execute(null, 'a'));
+        assertEquals(1.5, shallowCopy.execute(null, 1.5));
+        assertThrows(PrimitiveFailed.class, () -> shallowCopy.execute(null, NilObject.SINGLETON));
+        assertThrows(PrimitiveFailed.class, () -> shallowCopy.execute(null, BooleanObject.TRUE));
+        assertThrows(PrimitiveFailed.class, () -> shallowCopy.execute(null, BooleanObject.FALSE));
+
+        final PointersObject object = new PointersObject(createFreshTestClass());
+        AbstractPointersObjectWriteNode.executeUncached(object, 0, 42L);
+        final PointersObject copy = (PointersObject) shallowCopy.execute(null, object);
+        assertNotSame(object, copy);
+        assertEquals(42L, AbstractPointersObjectReadNode.executeUncached(copy, 0));
     }
 
     @Test
@@ -111,6 +156,10 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
 
     private static NativeObject newSymbol() {
         return NativeObject.newNativeBytes(image.getByteSymbolClass(), MiscUtils.stringToBytes("symbol"));
+    }
+
+    private static Object runPrimitive3(final int primCode, final Object rcvr, final Object arg1, final Object arg2, final Object arg3) {
+        return ((Primitive3) PrimitiveNodeFactory.getOrCreateIndexed(primCode, 4)).execute(null, rcvr, arg1, arg2, arg3);
     }
 
     private static ClassObject createFreshTestClass() {
