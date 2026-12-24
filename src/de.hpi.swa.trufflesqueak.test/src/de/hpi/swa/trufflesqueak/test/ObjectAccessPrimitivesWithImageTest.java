@@ -102,6 +102,24 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testSlotAccessOfImmediates() {
+        assertFails("thisContext object: 3 instVarAt: 1");
+        assertFails("thisContext object: $a instVarAt: 1");
+        assertFails("thisContext object: 1.5 instVarAt: 1");
+        assertFails("thisContext object: nil instVarAt: 1");
+        assertFails("thisContext object: 3 instVarAt: 1 put: 2");
+        assertFails("thisContext object: true instVarAt: 1 put: 2");
+        assertFails("$a instVarAt: 1");
+        assertFails("1.5 instVarAt: 1 put: 2");
+        assertTrue("(thisContext object: 3 -> 4 instVarAt: 2) = 4");
+        assertTrue("((Object >> #shallowCopy) valueWithReceiver: 3 arguments: #()) = 3");
+        assertTrue("((Object >> #shallowCopy) valueWithReceiver: $a arguments: #()) == $a");
+        assertTrue("((Object >> #shallowCopy) valueWithReceiver: 1.5 arguments: #()) = 1.5");
+        assertFails("(Object >> #shallowCopy) valueWithReceiver: nil arguments: #()");
+        assertFails("(Object >> #shallowCopy) valueWithReceiver: true arguments: #()");
+    }
+
+    @Test
     public void testObjectAtPutOfMethodHeader() {
         assertFails("| m | m := (Object >> #->) copy. m objectAt: 1 put: m header + 1");
         assertFails("| m | m := (Object >> #->) copy. m objectAt: 1 put: 0");

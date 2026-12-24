@@ -233,7 +233,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 73)
     protected abstract static class PrimInstVarAt2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doAt(final Object receiver, final long index,
+        protected static final Object doAt(final AbstractSqueakObject receiver, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
@@ -258,7 +258,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 74)
     protected abstract static class PrimInstVarAtPut3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doAtPut(final Object receiver, final long index, final Object value,
+        protected static final Object doAtPut(final AbstractSqueakObject receiver, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
@@ -466,7 +466,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 173)
     protected abstract static class PrimSlotAt2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doSlotAt(final Object receiver, final long index,
+        protected static final Object doSlotAt(final AbstractSqueakObject receiver, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
@@ -490,7 +490,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 174)
     protected abstract static class PrimSlotAtPut3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doSlotAtPut(final Object receiver, final long index, final Object value,
+        protected static final Object doSlotAtPut(final AbstractSqueakObject receiver, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
