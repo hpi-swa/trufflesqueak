@@ -6815,8 +6815,11 @@ public final class B2D {
         final int x;
         final int y;
 
-        x = (int) ((edgeTransformGet(0) * xValue + edgeTransformGet(1) * yValue + edgeTransformGet(2)) * aaLevelGet());
-        y = (int) ((edgeTransformGet(3) * xValue + edgeTransformGet(4) * yValue + edgeTransformGet(5)) * aaLevelGet());
+        /* Like the OpenSmalltalk VM, compute in double precision. */
+        final double xDouble = xValue;
+        final double yDouble = yValue;
+        x = (int) ((edgeTransformGet(0) * xDouble + edgeTransformGet(1) * yDouble + edgeTransformGet(2)) * aaLevelGet());
+        y = (int) ((edgeTransformGet(3) * xDouble + edgeTransformGet(4) * yDouble + edgeTransformGet(5)) * aaLevelGet());
         pointSetX(dstPointIndex, x);
         pointSetY(dstPointIndex, y);
     }
@@ -6862,8 +6865,9 @@ public final class B2D {
         point3SetX(0);
         point3SetY(w << 8);
         transformPoints(3);
-        int deltaX = point2GetX() - point1GetX();
-        int deltaY = point2GetY() - point1GetY();
+        /* Like the OpenSmalltalk VM, compute in double precision. */
+        double deltaX = point2GetX() - point1GetX();
+        double deltaY = point2GetY() - point1GetY();
         int dstWidth = ((int) Math.sqrt(deltaX * deltaX + deltaY * deltaY) + 128) / 256;
         deltaX = point3GetX() - point1GetX();
         deltaY = point3GetY() - point1GetY();
