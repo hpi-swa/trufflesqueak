@@ -930,7 +930,7 @@ public final class BitBlt {
         int y = dy;
         /* A preloaded shifter can represent an aligned copy with a skew of +/-32. */
         final boolean copyWholeWords = (preload ? skew == -32 || skew == 32 : skew == 0) &&
-                        (mask1 & ALL_ONES) == ALL_ONES && (nWords == 1 || (mask2 & ALL_ONES) == ALL_ONES);
+                        mask1 == ALL_ONES && (nWords == 1 || mask2 == ALL_ONES);
         for (int i = 1; i <= bbH; i++) {
             /*
              * here is the vertical loop for combinationRule = 3 copy mode; no need to call merge
@@ -1326,12 +1326,13 @@ public final class BitBlt {
         /* how many pixels in last word */
         final long startBits = destPPW - (dx & pixPerM1);
         final long endBits = (dx + bbW - 1 & pixPerM1) + 1;
+        /* The masks are unsigned 32-bit values, so they must not be sign-extended. */
         if (destMSB) {
-            mask1 = (int) shr(ALL_ONES, 32 - startBits * destDepth);
-            mask2 = (int) shl(ALL_ONES, 32 - endBits * destDepth) & ALL_ONES;
+            mask1 = shr(ALL_ONES, 32 - startBits * destDepth);
+            mask2 = shl(ALL_ONES, 32 - endBits * destDepth) & ALL_ONES;
         } else {
-            mask1 = (int) shl(ALL_ONES, 32 - startBits * destDepth) & ALL_ONES;
-            mask2 = (int) shr(ALL_ONES, 32 - endBits * destDepth);
+            mask1 = shl(ALL_ONES, 32 - startBits * destDepth) & ALL_ONES;
+            mask2 = shr(ALL_ONES, 32 - endBits * destDepth);
         }
         if (bbW <= startBits) {
             mask1 = mask1 & mask2;
