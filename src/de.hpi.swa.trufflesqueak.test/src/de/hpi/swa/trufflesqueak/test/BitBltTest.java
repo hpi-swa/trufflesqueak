@@ -223,4 +223,12 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "combinationRule: 3; cellSize: 2. bb sourceQuad: {0@0. 0@8. 8@8. 8@0} destRect: (0@0 extent: 8@8). (bb tsWarpBits: 2 " +
                         "sourceMap: (Bitmap new: 64)) == #failed "));
     }
+
+    /** Arithmetic rules must not compute with source words that a row does not need. */
+    @Test
+    public void testSubWordWithSkew() {
+        assertTrue((boolean) evaluate("[| d bb | d := Form extent: 63@8 depth: 16. 1 to: d bits size do: [:i | d bits at: i put: (i * 16r9E3779B1 bitAnd: " +
+                        "16rFFFFFFFF)]. bb := BitBlt toForm: d. bb sourceForm: d; combinationRule: 19; destX: 37 destY: 1 width: 59 height: 6; " +
+                        "sourceX: 28; sourceY: 3. bb tsCopyBits. d bits inject: 0 into: [:a :b | (a * 31 + b) \\\\ 1000000007]] value = 357550282 "));
+    }
 }
