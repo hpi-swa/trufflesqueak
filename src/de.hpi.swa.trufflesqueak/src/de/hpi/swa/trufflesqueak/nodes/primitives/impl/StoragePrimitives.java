@@ -403,8 +403,25 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 139)
     protected abstract static class PrimNextObjectNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
-        protected final AbstractSqueakObject doNext(final AbstractSqueakObjectWithClassAndHash receiver) {
+        protected final Object doNext(final AbstractSqueakObjectWithHash receiver) {
             return getContext().objectGraphUtils.nextObject(receiver);
+        }
+
+        /* nil, false, and true are the first objects (see primitive 138), all others follow. */
+
+        @Specialization
+        protected static final boolean doNil(@SuppressWarnings("unused") final NilObject receiver) {
+            return BooleanObject.FALSE;
+        }
+
+        @Specialization(guards = "!receiver")
+        protected static final boolean doFalse(@SuppressWarnings("unused") final boolean receiver) {
+            return BooleanObject.TRUE;
+        }
+
+        @Specialization(guards = "receiver")
+        protected final Object doTrue(@SuppressWarnings("unused") final boolean receiver) {
+            return getContext().objectGraphUtils.nextObject(null);
         }
     }
 

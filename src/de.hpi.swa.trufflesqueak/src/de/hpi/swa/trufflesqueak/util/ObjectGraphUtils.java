@@ -236,8 +236,12 @@ public final class ObjectGraphUtils {
         return result;
     }
 
+    /**
+     * Answers the object after the given one, or the first object if it is {@code null}. Like the
+     * OpenSmalltalk VM, answers 0 if there is no object after it.
+     */
     @TruffleBoundary
-    public AbstractSqueakObject nextObject(final AbstractSqueakObjectWithHash targetObject) {
+    public Object nextObject(final AbstractSqueakObjectWithHash targetObjectOrNull) {
         // Should not be parallelized since Smalltalk is assuming a fixed order enumeration
         // of all live objects and a parallel search is likely to produce a different result
         // each time it is called.
@@ -245,8 +249,8 @@ public final class ObjectGraphUtils {
         final ArrayDeque<AbstractSqueakObjectWithHash> marked = new ArrayDeque<>();
         final ObjectTracer tracer = ObjectTracer.fromRoots(image, true, FrameHandling.SCAN);
         AbstractSqueakObjectWithHash currentObject = tracer.getNext();
-        AbstractSqueakObject result = currentObject; // first object
-        boolean foundObject = false;
+        Object result = 0L;
+        boolean foundObject = targetObjectOrNull == null;
         while (currentObject != null) {
             marked.add(currentObject);
             if (foundObject) {
@@ -257,7 +261,7 @@ public final class ObjectGraphUtils {
                 image.toggleCurrentMarkingFlag();
                 break;
             }
-            if (currentObject == targetObject) {
+            if (currentObject == targetObjectOrNull) {
                 foundObject = true;
             }
             tracer.tracePointers(currentObject);
