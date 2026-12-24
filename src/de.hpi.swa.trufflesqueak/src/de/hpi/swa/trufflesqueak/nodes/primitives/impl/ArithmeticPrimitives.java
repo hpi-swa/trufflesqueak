@@ -1195,7 +1195,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final InlinedBranchProfile subnormalFloatProfile) {
             if (isZeroProfile.profile(node, receiver.isZero())) {
-                return 0L;
+                return -1L; // like frexp(3)
             } else {
                 return exponentNonZero(receiver.getValue(), subnormalFloatProfile, node);
             }
@@ -1682,7 +1682,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final InlinedBranchProfile subnormalFloatProfile) {
             if (isZeroProfile.profile(node, SqueakGuards.isZero(receiver))) {
-                return 0L;
+                return -1L; // like frexp(3)
             } else {
                 return exponentNonZero(receiver, subnormalFloatProfile, node);
             }
