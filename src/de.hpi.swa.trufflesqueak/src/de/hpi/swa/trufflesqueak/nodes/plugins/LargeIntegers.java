@@ -640,12 +640,16 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
             @Specialization(guards = "image.isLargeInteger(value)")
             protected static final long doLargeInteger(final NativeObject value,
                             @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
-                return longValueExact(value);
+                if (fitsIntoLong(value)) {
+                    return longValue(value);
+                } else {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
             }
 
             @Fallback
             protected static final long doFallback(@SuppressWarnings("unused") final Object value) {
-                throw PrimitiveFailed.GENERIC_ERROR;
+                throw PrimitiveFailed.andTransferToInterpreter();
             }
         }
     }
