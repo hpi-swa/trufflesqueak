@@ -230,6 +230,18 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testAdoptInstanceOfWordsAsFloat() {
+        /* A Float is not stored like other objects made of words and cannot adopt them. */
+        assertFails("BoxedFloat64 adoptInstance: (WordArray new: 2)");
+        assertFails("BoxedFloat64 adoptInstance: (WordArray new: 3)");
+        assertFails("BoxedFloat64 adoptInstance: (ByteArray new: 8)");
+        assertFails("(WordArray new: 2) primitiveChangeClassTo: (BoxedFloat64 basicNew: 2)");
+        assertTrue("| w | w := WordArray with: 16r3FF80000 with: 0. [BoxedFloat64 adoptInstance: w] on: Error do: [:e | ]. w class == WordArray and: [w first = 16r3FF80000]");
+        assertTrue("| w | w := WordArray new: 2. Bitmap adoptInstance: w. w class == Bitmap and: [w size = 2]");
+        assertTrue("| b | b := ByteArray new: 8. ByteString adoptInstance: b. b class == ByteString and: [b size = 8]");
+    }
+
+    @Test
     public void testObjectPointsTo() {
         assertTrue("(Array with: 1000 with: #a) instVarsInclude: 1000");
         assertTrue("(Array with: (1 bitShift: 62) with: #a) instVarsInclude: (1 bitShift: 62)");
