@@ -729,7 +729,7 @@ public final class InterpreterProxy implements AutoCloseable {
     }
 
     private static boolean classNameOfIs(final ClassObject classObject, final byte[] className) {
-        if (classObject.size() >= CLASS.NAME && classObject.getOtherPointers()[CLASS.NAME] instanceof final NativeObject nativeObject && nativeObject.isByteType()) {
+        if (classObject.getOtherPointers().length > CLASS.NAME && classObject.getOtherPointers()[CLASS.NAME] instanceof final NativeObject nativeObject && nativeObject.isByteType()) {
             return Arrays.equals(className, nativeObject.getByteStorage());
         } else {
             throw CompilerDirectives.shouldNotReachHere();

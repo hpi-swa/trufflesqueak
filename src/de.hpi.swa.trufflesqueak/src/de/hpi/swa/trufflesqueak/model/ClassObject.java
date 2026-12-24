@@ -137,20 +137,20 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             return "forward to " + getForwardingPointer().toString();
         }
         if (image.isMetaClass(getSqueakClass())) {
-            final Object classInstance = pointers[METACLASS.THIS_CLASS - CLASS_DESCRIPTION.INLINE_POINTERS];
-            if (classInstance != NilObject.SINGLETON && ((ClassObject) classInstance).pointers[CLASS.NAME] instanceof final NativeObject metaClassName) {
+            if (pointers[METACLASS.THIS_CLASS - CLASS_DESCRIPTION.INLINE_POINTERS] instanceof final ClassObject classInstance && classInstance.hasClassName() &&
+                            classInstance.pointers[CLASS.NAME] instanceof final NativeObject metaClassName) {
                 return metaClassName.asStringUnsafe() + " class";
             } else {
                 return "Unknown metaclass";
             }
         } else if (isAClassTrait()) {
             final ClassObject traitInstance = (ClassObject) pointers[CLASS_TRAIT.BASE_TRAIT - CLASS_DESCRIPTION.INLINE_POINTERS];
-            if (traitInstance.pointers[CLASS.NAME] instanceof final NativeObject traitClassName) {
+            if (traitInstance.hasClassName() && traitInstance.pointers[CLASS.NAME] instanceof final NativeObject traitClassName) {
                 return traitClassName.asStringUnsafe() + " classTrait";
             } else {
                 return "Unknown classTrait";
             }
-        } else if (size() >= CLASS.NAME && pointers[CLASS.NAME] instanceof final NativeObject className) {
+        } else if (hasClassName() && pointers[CLASS.NAME] instanceof final NativeObject className) {
             // this also works for traits, since TRAIT.NAME == CLASS.NAME
             return className.asStringUnsafe();
         } else {
@@ -158,11 +158,16 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         }
     }
 
+    /** Instances of Behavior and ClassDescription are too small to have a name. */
+    private boolean hasClassName() {
+        return pointers != null && pointers.length > CLASS.NAME;
+    }
+
     private boolean isAClassTrait() {
-        if (pointers == null || pointers.length <= CLASS_TRAIT.BASE_TRAIT - CLASS_DESCRIPTION.SIZE) {
+        if (pointers == null || pointers.length <= CLASS_TRAIT.BASE_TRAIT - CLASS_DESCRIPTION.INLINE_POINTERS) {
             return false;
         }
-        final Object traitInstance = pointers[CLASS_TRAIT.BASE_TRAIT - CLASS_DESCRIPTION.SIZE];
+        final Object traitInstance = pointers[CLASS_TRAIT.BASE_TRAIT - CLASS_DESCRIPTION.INLINE_POINTERS];
         return traitInstance instanceof final ClassObject t && this != t.getSqueakClass() && t.getSqueakClass().getClassName().equals("Trait");
     }
 
@@ -352,7 +357,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
                 assert extraSize == 0;
                 if (instancesAreClasses) {
                     assert !image.isMetaClass(this) || getBasicInstanceSize() == METACLASS.INST_SIZE;
-                    return new ClassObject(image, this, image.isMetaClass(this) ? METACLASS.INST_SIZE : getBasicInstanceSize() + METACLASS.INST_SIZE);
+                    return new ClassObject(image, this, getBasicInstanceSize());
                 } else {
                     assert !image.isMetaClass(this) : "Metaclass must be marked as instantiating classes";
                     return new PointersObject(this, getLayout());
