@@ -13,6 +13,16 @@ import org.junit.Test;
 
 @SuppressWarnings("static-method")
 public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImage {
+    /** Indices beyond the int range must fail primitive 105 instead of being truncated. */
+    @Test
+    public void testReplaceFromToWithLargeIndex() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| target source |",
+                        "target := Array with: Object new with: Object new.",
+                        "source := Array with: #a with: #b.",
+                        "[target replaceFrom: 1 to: 1 with: source startingAt: (2 raisedTo: 32) + 1. false] on: Error do: [:e | target first ~~ #a]")));
+    }
+
     @Test
     public void testFloatSubtractLargeFraction() {
         assertEquals(1.0, (double) evaluate("1.0 - (1 / (1 bitShift: 100))"), 0.0);

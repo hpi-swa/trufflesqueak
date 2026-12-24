@@ -460,9 +460,9 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             @Specialization(guards = {"rcvr.isObjectType()", "repl.isObjectType()"})
             protected static final void doArraysOfObjects(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
-                try {
+                if (inBounds(rcvr.getObjectLength(), start, stop, repl.getObjectLength(), replStart)) {
                     System.arraycopy(repl.getObjectStorage(), (int) replStart - 1, rcvr.getObjectStorage(), (int) start - 1, (int) (1 + stop - start));
-                } catch (final IndexOutOfBoundsException e) {
+                } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
                 }
