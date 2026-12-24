@@ -2704,14 +2704,7 @@ public final class BitBlt {
         if (xVal < 0 || yVal < 0) {
             return 0L;
         }
-        /* check that rcvr is plausibly a Form or subclass */
-        if (slotSizeOf(rcvr) < 4) {
-            throw PrimitiveFailed.andTransferToInterpreter();
-        }
-        /* get the bits oop and width/height/depth */
-        if (!(fetchPointerofObject(FORM.BITS, rcvr) instanceof final NativeObject bitmap && (isWords(bitmap) || isBytes(bitmap)))) {
-            throw PrimitiveFailed.andTransferToInterpreter();
-        }
+        final NativeObject bitmap = fetchBitmapOfForm(rcvr);
         /* if width/height/depth are not integer, fail */
         final int formWidth = fetchIntegerofObject(FORM.WIDTH, rcvr);
         final int formHeight = fetchIntegerofObject(FORM.HEIGHT, rcvr);
@@ -2723,6 +2716,57 @@ public final class BitBlt {
         if (xVal >= formWidth || yVal >= formHeight) {
             return 0L;
         }
+        final int index = pixelWordIndex(bitmap, formWidth, formHeight, depth, xVal, yVal);
+        final long word = Integer.toUnsignedLong(isWords(bitmap) ? bitmap.getIntStorage()[index] : VarHandleUtils.getInt(bitmap.getByteStorage(), index));
+        /* shift, mask and dim the lights */
+        return shr(word, pixelShift(depth, xVal)) & shr(ALL_ONES, 32 - depth);
+    }
+
+    /*
+     * Sets the single pixel at x@y. Answers the previous value of the pixel. It does not handle LSB
+     * bitmaps right now. Fail if the rcvr doesn't seem to be a Form, or x|y seem wrong
+     */
+
+    /* BitBltSimulation>>#primitivePixelValueAtX:y:put: */
+    @TruffleBoundary(transferToInterpreterOnException = false)
+    public static long primitivePixelValueAtPut(final PointersObject rcvr, final long xVal, final long yVal, final long pixel) {
+        final NativeObject bitmap = fetchBitmapOfForm(rcvr);
+        /* if width/height/depth are not integer, fail */
+        final int formWidth = fetchIntegerofObject(FORM.WIDTH, rcvr);
+        final int formHeight = fetchIntegerofObject(FORM.HEIGHT, rcvr);
+        final int depth = fetchIntegerofObject(FORM.DEPTH, rcvr);
+        if (xVal < 0 || xVal >= formWidth || yVal < 0 || yVal >= formHeight || pixel < 0) {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+        final int index = pixelWordIndex(bitmap, formWidth, formHeight, depth, xVal, yVal);
+        final long word = Integer.toUnsignedLong(isWords(bitmap) ? bitmap.getIntStorage()[index] : VarHandleUtils.getInt(bitmap.getByteStorage(), index));
+        final long mask = shr(ALL_ONES, 32 - depth);
+        final int shift = pixelShift(depth, xVal);
+        /*
+         * The OpenSmalltalk VM does not mask the new value, so that a value with more bits than a
+         * pixel changes the pixels to the left of it. Store the bits of one pixel only, like the
+         * fallback code of images does.
+         */
+        final int newWord = (int) (word & ~shl(mask, shift) | shl(pixel & mask, shift));
+        if (isWords(bitmap)) {
+            bitmap.getIntStorage()[index] = newWord;
+        } else {
+            VarHandleUtils.putInt(bitmap.getByteStorage(), index, newWord);
+        }
+        return shr(word, shift) & mask;
+    }
+
+    /** Check that rcvr is plausibly a Form or subclass and answer its bits. */
+    private static NativeObject fetchBitmapOfForm(final PointersObject rcvr) {
+        if (slotSizeOf(rcvr) >= 4 && fetchPointerofObject(FORM.BITS, rcvr) instanceof final NativeObject bitmap && (isWords(bitmap) || isBytes(bitmap))) {
+            return bitmap;
+        } else {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+    }
+
+    /** Answer the index of the word that contains the pixel at x@y, which is inside of the form. */
+    private static int pixelWordIndex(final NativeObject bitmap, final int formWidth, final int formHeight, final int depth, final long xVal, final long yVal) {
         /* we don't handle LSB Forms yet */
         if (!isValidDepth(depth)) {
             throw PrimitiveFailed.andTransferToInterpreter();
@@ -2735,23 +2779,15 @@ public final class BitBlt {
         if (bitsSize < stride * formHeight * Integer.BYTES) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        /* load the word that contains our target */
-        final int index = (int) (yVal * stride + xVal / ppW);
-        final long word;
-        if (isWords(bitmap)) {
-            word = Integer.toUnsignedLong(bitmap.getIntStorage()[index]);
-        } else {
-            word = Integer.toUnsignedLong(VarHandleUtils.getInt(bitmap.getByteStorage(), index));
-        }
-        /* make a mask to isolate the pixel within that word */
-        final long mask = shr(0xFFFFFFFFL, 32 - depth);
-        /*
-         * this is the tricky MSB part - we mask the xVal to find how far into the word we need,
-         * then add 1 for the pixel we're looking for, then * depth to get the bit shift
-         */
-        final long shift = 32 - ((xVal & ppW - 1) + 1) * depth;
-        /* shift, mask and dim the lights */
-        return shr(word, shift) & mask;
+        return (int) (yVal * stride + xVal / ppW);
+    }
+
+    /*
+     * this is the tricky MSB part - we mask the xVal to find how far into the word we need, then
+     * add 1 for the pixel we're looking for, then * depth to get the bit shift
+     */
+    private static int pixelShift(final int depth, final long xVal) {
+        return 32 - (((int) xVal & 32 / depth - 1) + 1) * depth;
     }
 
     /*
