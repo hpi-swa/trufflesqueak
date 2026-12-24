@@ -10,6 +10,7 @@ import static de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHas
 
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -17,6 +18,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
@@ -68,7 +70,7 @@ public abstract class SqueakObjectAtPut0Node extends AbstractNode {
         writeNode.execute(node, obj, index, value);
     }
 
-    @Specialization
+    @Specialization(guards = {"value >= 0", "value <= BYTE_MAX"})
     protected static final void doCode(final CompiledCodeObject obj, final long index, final long value) {
         obj.atput0(index, value);
     }
@@ -109,11 +111,10 @@ public abstract class SqueakObjectAtPut0Node extends AbstractNode {
         writeNode.execute(obj, index, value);
     }
 
-    @Specialization
+    @Specialization(guards = {"value >= 0", "value <= INTEGER_MAX"})
     protected static final void doFloat(final Node node, final FloatObject obj, final long index, final long value,
                     @Cached final InlinedBranchProfile indexZeroProfile,
                     @Cached final InlinedBranchProfile indexOneProfile) {
-        assert 0 <= value && value <= NativeObject.INTEGER_MAX : "`value` out of range";
         if (index == 0) {
             indexZeroProfile.enter(node);
             obj.setHigh(value);
@@ -122,5 +123,12 @@ public abstract class SqueakObjectAtPut0Node extends AbstractNode {
             indexOneProfile.enter(node);
             obj.setLow(value);
         }
+    }
+
+    @SuppressWarnings("unused")
+    @Fallback
+    protected static final void doFail(final Object obj, final long index, final Object value) {
+        /* Values that cannot be stored into bytecodes or Floats, and objects without slots. */
+        throw PrimitiveFailed.throwBadArgumentInInterpreter();
     }
 }
