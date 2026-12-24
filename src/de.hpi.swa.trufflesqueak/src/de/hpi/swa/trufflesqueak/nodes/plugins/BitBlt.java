@@ -23,7 +23,6 @@ import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
-import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
@@ -179,7 +178,7 @@ public final class BitBlt {
     private long endOfDestination;
     private long endOfSource;
     private byte[] gammaLookupTable;
-    private AbstractSqueakObject halftoneForm;
+    private Object halftoneForm;
     private int[] halftoneBits;
     private int halftoneHeight;
     private int hDir;
@@ -1581,7 +1580,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#ignoreSourceOrHalftone: */
     private boolean ignoreSourceOrHalftone(final Object formPointer) {
-        return formPointer == null || combinationRule == 0 || combinationRule == 5 || combinationRule == 10 || combinationRule == 15;
+        return formPointer == NilObject.SINGLETON || combinationRule == 0 || combinationRule == 5 || combinationRule == 10 || combinationRule == 15;
     }
 
     /* BitBltSimulation>>#initBBOpTable */
@@ -1658,6 +1657,14 @@ public final class BitBlt {
                         masks[RED_INDEX] == 0xFF0000 && masks[GREEN_INDEX] == 0xFF00 && masks[BLUE_INDEX] == 0xFF && masks[ALPHA_INDEX] == 0xFF000000;
     }
 
+    /**
+     * The OpenSmalltalk VM does not check depths. Other depths than these make it divide by zero
+     * or compute with masks that do not match the pixels.
+     */
+    private static boolean isValidDepth(final int depth) {
+        return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
+    }
+
     /*
      * Load the dest form for BitBlt. Answer false if anything is wrong, true otherwise.
      */
@@ -1675,6 +1682,9 @@ public final class BitBlt {
         destDepth = fetchIntegerofObject(FORM.DEPTH, destForm);
         if (!(destMSB = destDepth > 0)) {
             destDepth = -destDepth;
+        }
+        if (!isValidDepth(destDepth)) {
+            return false;
         }
         final Object destBitsValue = fetchPointerofObject(FORM.BITS, destForm);
         if (!(destBitsValue instanceof final NativeObject destBitsNative)) {
@@ -1724,6 +1734,9 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#loadBitBltFrom:warping: */
     private boolean loadBitBltFromwarping(final PointersObject bbObj, final boolean aBool) {
+        if (slotSizeOf(bbObj) <= BB_COLOR_MAP_INDEX) {
+            return false;
+        }
         bitBltOop = bbObj;
         isWarping = aBool;
         combinationRule = fetchIntegerofObject(BB_RULE_INDEX, bitBltOop);
@@ -1733,11 +1746,13 @@ public final class BitBlt {
         if (combinationRule >= 16 && combinationRule <= 17) {
             return false;
         }
-        sourceForm = fetchPointerofObjectOrNull(BB_SOURCE_FORM_INDEX, bitBltOop);
-        noSource = ignoreSourceOrHalftone(sourceForm);
-        halftoneForm = (AbstractSqueakObject) fetchPointerofObject(BB_HALFTONE_FORM_INDEX, bitBltOop);
-        noHalftone = ignoreSourceOrHalftone(halftoneForm == NilObject.SINGLETON ? null : halftoneForm);
-        destForm = fetchPointerofObjectOrNull(BB_DEST_FORM_INDEX, bitBltOop);
+        final Object sourceFormOop = fetchPointerofObject(BB_SOURCE_FORM_INDEX, bitBltOop);
+        noSource = ignoreSourceOrHalftone(sourceFormOop);
+        /* Forms are pointers objects, loading the source fails for anything else. */
+        sourceForm = sourceFormOop instanceof final PointersObject form ? form : null;
+        halftoneForm = fetchPointerofObject(BB_HALFTONE_FORM_INDEX, bitBltOop);
+        noHalftone = ignoreSourceOrHalftone(halftoneForm);
+        destForm = fetchPointerofObject(BB_DEST_FORM_INDEX, bitBltOop) instanceof final PointersObject form ? form : null;
         if (!loadBitBltDestForm()) {
             return false;
         }
@@ -1808,6 +1823,9 @@ public final class BitBlt {
         if (!(sourceMSB = sourceDepth > 0)) {
             sourceDepth = -sourceDepth;
         }
+        if (!isValidDepth(sourceDepth)) {
+            return false;
+        }
         final Object sourceBitsValue = fetchPointerofObject(FORM.BITS, sourceForm);
         if (!(sourceBitsValue instanceof final NativeObject sourceBitsNative)) {
             /* Surfaces are not supported (see loadBitBltDestForm). */
@@ -1866,16 +1884,16 @@ public final class BitBlt {
             if (!(cmOop instanceof final PointersObject cmOopPointers && slotSizeOf(cmOopPointers) >= 3)) {
                 return false;
             }
-            cmShiftTable = loadColorMapShiftOrMaskFrom(fetchNativeofObjectOrNull(0, cmOopPointers));
-            cmMaskTable = loadColorMapShiftOrMaskFrom(fetchNativeofObjectOrNull(1, cmOopPointers));
-            final NativeObject oop = fetchNativeofObjectOrNull(2, cmOopPointers);
-            if (oop == null) {
+            cmShiftTable = loadColorMapShiftOrMaskFrom(fetchPointerofObject(0, cmOopPointers));
+            cmMaskTable = loadColorMapShiftOrMaskFrom(fetchPointerofObject(1, cmOopPointers));
+            final Object oop = fetchPointerofObject(2, cmOopPointers);
+            if (oop == NilObject.SINGLETON) {
                 cmSize = 0;
             } else {
-                if (!isWords(oop)) {
+                if (!(oop instanceof final NativeObject colors && isWords(colors))) {
                     return false;
                 }
-                cmLookupTable = oop.getIntStorage();
+                cmLookupTable = colors.getIntStorage();
                 cmSize = cmLookupTable.length;
             }
             cmFlags = cmFlags | COLOR_MAP_NEW_STYLE;
@@ -1914,44 +1932,46 @@ public final class BitBlt {
     }
 
     /* BitBltSimulation>>#loadColorMapShiftOrMaskFrom: */
-    private static int[] loadColorMapShiftOrMaskFrom(final NativeObject mapOop) {
-        if (mapOop == null) {
+    private static int[] loadColorMapShiftOrMaskFrom(final Object mapOop) {
+        if (mapOop == NilObject.SINGLETON) {
             return null;
         }
-        if (!(isWords(mapOop) && slotSizeOfWords(mapOop) == 4)) {
+        if (!(mapOop instanceof final NativeObject map && isWords(map) && slotSizeOfWords(map) == 4)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        return mapOop.getIntStorage();
+        return map.getIntStorage();
     }
 
     /* Load the halftone form */
 
     /* BitBltSimulation>>#loadHalftoneForm */
     private boolean loadHalftoneForm() {
+        halftoneBits = null;
         if (noHalftone) {
-            halftoneBits = null;
             return true;
         }
-        final NativeObject halftoneBitsValue;
-        if (halftoneForm instanceof final VariablePointersObject hfvpo && slotSizeOf(hfvpo) >= 4) {
+        if (halftoneForm instanceof final AbstractPointersObject form && form.size() >= 4) {
             /* Old-style 32xN monochrome halftone Forms */
-            halftoneBitsValue = fetchNativeofObjectOrNull(FORM.BITS, hfvpo);
-            halftoneHeight = fetchIntegerofObject(FORM.HEIGHT, hfvpo);
-            if (!isWords(halftoneBitsValue)) {
-                noHalftone = true;
+            halftoneHeight = fetchIntegerofObject(FORM.HEIGHT, form);
+            if (fetchPointerofObject(FORM.BITS, form) instanceof final NativeObject bits && isWords(bits)) {
+                halftoneBits = bits.getIntStorage();
             } else {
-                halftoneBits = halftoneBitsValue.getIntStorage();
+                noHalftone = true;
+                return true;
             }
         } else {
             /* New spec accepts, basically, a word array */
-            if (!(halftoneForm instanceof final NativeObject hfno && isWords(hfno))) {
+            if (!(halftoneForm instanceof final NativeObject bits && isWords(bits))) {
                 return false;
             }
-            halftoneBitsValue = hfno;
-            halftoneBits = halftoneBitsValue.getIntStorage();
+            halftoneBits = bits.getIntStorage();
             halftoneHeight = halftoneBits.length;
         }
-        return true;
+        /*
+         * The OpenSmalltalk VM does not check the height. It divides by zero for an empty halftone
+         * and reads behind the bits of a form that is higher than its bits.
+         */
+        return 0 < halftoneHeight && halftoneHeight <= halftoneBits.length;
     }
 
     /* BitBltSimulation>>#loadSurfacePlugin not needed for TruffleSqueak */
@@ -3525,21 +3545,26 @@ public final class BitBlt {
                 sourceMap = null;
                 sourceMapIsWords = false;
             } else {
-                final NativeObject sourceMapNative = (NativeObject) sourceMapOopValue;
-                final int sourceMapSize;
-                if (sourceMapNative.isIntType()) {
+                /*
+                 * sourceMap must be long enough for sourceDepth. The OpenSmalltalk VM only compares
+                 * the number of slots of the map, although it reads a word per pixel value, and
+                 * thus reads behind the end of maps that are not word arrays.
+                 */
+                final long sourceMapWords;
+                if (sourceMapOopValue instanceof final NativeObject sourceMapNative && sourceMapNative.isIntType()) {
                     sourceMapIsWords = true;
                     final int[] ints = sourceMapNative.getIntStorage();
                     sourceMap = ints;
-                    sourceMapSize = ints.length * Integer.BYTES;
-                } else {
+                    sourceMapWords = ints.length;
+                } else if (sourceMapOopValue instanceof final NativeObject sourceMapNative && sourceMapNative.isByteType()) {
                     sourceMapIsWords = false;
                     final byte[] bytes = sourceMapNative.getByteStorage();
                     sourceMap = bytes;
-                    sourceMapSize = bytes.length;
+                    sourceMapWords = bytes.length / Integer.BYTES;
+                } else {
+                    throw PrimitiveFailed.andTransferToInterpreter();
                 }
-                if (sourceMapSize < shl(1, sourceDepth)) {
-                    /* sourceMap must be long enough for sourceDepth */
+                if (sourceMapWords < shl(1, sourceDepth)) {
                     throw PrimitiveFailed.andTransferToInterpreter();
                 }
             }
@@ -3880,15 +3905,6 @@ public final class BitBlt {
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
     }
 
-    private static PointersObject fetchPointerofObjectOrNull(final int index, final AbstractPointersObject object) {
-        final Object value = fetchPointerofObject(index, object);
-        if (value == NilObject.SINGLETON) {
-            return null;
-        } else {
-            return (PointersObject) value;
-        }
-    }
-
     private static NativeObject fetchNativeofObjectOrNull(final int index, final AbstractPointersObject object) {
         final Object value = fetchPointerofObject(index, object);
         if (value == NilObject.SINGLETON) {
@@ -3912,10 +3928,6 @@ public final class BitBlt {
 
     private static int slotSizeOfWords(final NativeObject object) {
         return object.getIntLength();
-    }
-
-    private static int slotSizeOf(final VariablePointersObject object) {
-        return object.size();
     }
 
     private static int slotSizeOf(final PointersObject object) {

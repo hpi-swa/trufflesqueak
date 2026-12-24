@@ -83,10 +83,52 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "white; destX: 0 destY: 0 width: 4 height: 4. bb tsCopyBits == #failed "));
     }
 
+    /** Unexpected objects in the receiver must fail the primitive instead of raising internal errors. */
+    @Test
+    public void testSourceFormIsString() {
+        assertTrue((boolean) evaluate("| bb | bb := BitBlt toForm: (Form extent: 8@8 depth: 32). bb combinationRule: 3; destX: 0 destY: 0 width: 4 height: 4. " +
+                        "bb instVarNamed: 'sourceForm' put: 'abc'. bb tsCopyBits == #failed "));
+    }
+
+    @Test
+    public void testDepthZero() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. d instVarNamed: 'depth' put: 0. bb combinationRule: 3; " +
+                        "fillColor: Color white; destX: 0 destY: 0 width: 4 height: 4. bb tsCopyBits == #failed "));
+    }
+
+    /** A Form can be used as halftone (old-style halftone forms). */
+    @Test
+    public void testHalftoneForm() {
+        assertTrue((boolean) evaluate("[| d h bb | d := Form extent: 8@8 depth: 32. h := Form extent: 32@2 depth: 1. h bits at: 1 put: 16rFFFFFFFF. bb := " +
+                        "BitBlt toForm: d. bb combinationRule: 3; destX: 0 destY: 0 width: 4 height: 4. bb instVarNamed: 'halftoneForm' put: h. " +
+                        "bb tsCopyBits. d bits inject: 0 into: [:a :b | a + b]] value = 34359738360 "));
+    }
+
+    @Test
+    public void testHalftoneNotABitmap() {
+        assertTrue((boolean) evaluate("| d bb | d := Form extent: 8@8 depth: 32. bb := BitBlt toForm: d. bb combinationRule: 3; destX: 0 destY: 0 width: 4 " +
+                        "height: 4. bb instVarNamed: 'halftoneForm' put: 42. bb tsCopyBits == #failed "));
+    }
+
+    @Test
+    public void testColorMapTableNotWords() {
+        assertTrue((boolean) evaluate("| s d bb cm | s := Form extent: 8@8 depth: 32. d := Form extent: 8@8 depth: 32. cm := ColorMap shifts: nil masks: nil " +
+                        "colors: nil. cm instVarNamed: 'shifts' put: 'abcd'. bb := BitBlt toForm: d. bb sourceForm: s; combinationRule: 3; destX: " +
+                        "0 destY: 0 width: 4 height: 4. bb instVarNamed: 'colorMap' put: cm. bb tsCopyBits == #failed "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
                         "s; combinationRule: 3; destX: 0 destY: 0 width: 8 height: 16; sourceX: 0; sourceY: 0. bb tsDisplayString: 'abc' from: 1 " +
                         "to: 3 map: (Array new: 256 withAll: 0) xTable: #(0 8 16) kern: 4294967297. bb instVarNamed: 'destX'] value = 12884901915 "));
+    }
+
+    /** The source map of WarpBlt must have an entry for each pixel value of the source. */
+    @Test
+    public void testWarpSourceMapTooSmall() {
+        assertTrue((boolean) evaluate("| s d bb | s := Form extent: 8@8 depth: 8. d := Form extent: 8@8 depth: 32. bb := WarpBlt toForm: d. bb sourceForm: s; " +
+                        "combinationRule: 3; cellSize: 2. bb sourceQuad: {0@0. 0@8. 8@8. 8@0} destRect: (0@0 extent: 8@8). (bb tsWarpBits: 2 " +
+                        "sourceMap: (Bitmap new: 64)) == #failed "));
     }
 }
