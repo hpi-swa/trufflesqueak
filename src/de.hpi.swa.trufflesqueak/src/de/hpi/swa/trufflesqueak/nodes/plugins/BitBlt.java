@@ -186,9 +186,10 @@ public final class BitBlt {
     @SuppressWarnings("unused") private boolean isWarping;
     private long mask1;
     private long mask2;
-    @CompilationFinal(dimensions = 1) private static final int[] MASK_TABLE = {
+    /* The masks are unsigned 32-bit values. */
+    @CompilationFinal(dimensions = 1) private static final long[] MASK_TABLE = {
                     0, 1, 3, 0, 15, 31, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 65535,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ALL_ONES
     };
     private static final String MODULE_NAME = "BitBltPlugin * VMMaker.oscog-eem.2480 (TruffleSqueak)";
     private boolean noHalftone;
@@ -219,7 +220,7 @@ public final class BitBlt {
     private int warpAlignMask;
     private int warpAlignShift;
     private final int[] warpBitShiftTable = new int[32];
-    private int warpSrcMask;
+    private long warpSrcMask;
     /* Source position of WarpBlt in fixed point, which needs more than 32 bits for large forms. */
     private long warpX;
     private long warpY;
@@ -274,7 +275,7 @@ public final class BitBlt {
                 result = blendRB | blendAG << 8;
             }
         } else {
-            final int pixMask = MASK_TABLE[destDepth];
+            final long pixMask = MASK_TABLE[destDepth];
             final int bitsPerColor = 5;
             final int rgbMask = 0x1F;
             long maskShifted = destMask;
@@ -1314,8 +1315,8 @@ public final class BitBlt {
         final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
         assert mergeFnwith != null : "Unexpected `null` value";
         sourcePPW = div(32, sourceDepth);
-        final int sourcePixMask = MASK_TABLE[sourceDepth];
-        final int destPixMask = MASK_TABLE[destDepth];
+        final long sourcePixMask = MASK_TABLE[sourceDepth];
+        final long destPixMask = MASK_TABLE[destDepth];
         final int mapperFlags = cmFlags & ~COLOR_MAP_NEW_STYLE;
         sourceIndex = (long) sy * sourcePitch + (div(sx, sourcePPW) << 2);
         final int scrStartBits = sourcePPW - (sx & sourcePPW - 1);
@@ -2134,7 +2135,7 @@ public final class BitBlt {
         if (destDepth < 16) {
             /* Just xor and count differing bits if not RGB */
             long diff = sourceWord ^ destinationWord;
-            final int pixMask = MASK_TABLE[destDepth];
+            final long pixMask = MASK_TABLE[destDepth];
             while (diff != 0) {
                 if ((diff & pixMask) != 0) {
                     bitCount++;
@@ -2170,7 +2171,7 @@ public final class BitBlt {
         }
         if (destDepth < 16) {
             /* loop through all packed pixels. */
-            final int pixMask = MASK_TABLE[destDepth] & cmMask;
+            final long pixMask = MASK_TABLE[destDepth] & cmMask;
             long shiftWord = destinationWord;
             for (int i = 1; i <= destPPW; i++) {
                 tallyMapAtput(shiftWord & pixMask);
@@ -2472,7 +2473,7 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#pickWarpPixelAtX:y: */
-    private int pickWarpPixelAtXy(final long xx, final long yy) {
+    private long pickWarpPixelAtXy(final long xx, final long yy) {
         /*
          * note: it would be much faster if we could just avoid these stupid tests for being inside
          * sourceForm.
@@ -2486,7 +2487,7 @@ public final class BitBlt {
         /* Extract pixel from word */
         final long sourceWord = srcLongAt(srcIndex);
         srcBitShift = warpBitShiftTable[x & warpAlignMask];
-        return (int) shr(sourceWord, srcBitShift) & warpSrcMask;
+        return shr(sourceWord, srcBitShift) & warpSrcMask;
     }
 
     /*
@@ -2521,7 +2522,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#pixMask:with: */
     private long pixMaskwith(final long sourceWord, final long destinationWord) {
-        return partitionedANDtonBitsnPartitions(~sourceWord, destinationWord, destDepth, destPPW);
+        return partitionedANDtonBitsnPartitions(~sourceWord & ALL_ONES, destinationWord, destDepth, destPPW);
     }
 
     /* BitBltSimulation>>#pixPaint:with: */
@@ -2529,7 +2530,7 @@ public final class BitBlt {
         if (sourceWord == 0) {
             return destinationWord;
         }
-        return sourceWord | partitionedANDtonBitsnPartitions(~sourceWord, destinationWord, destDepth, destPPW);
+        return sourceWord | partitionedANDtonBitsnPartitions(~sourceWord & ALL_ONES, destinationWord, destDepth, destPPW);
     }
 
     /* Swap the pixels in destWord */
@@ -3156,7 +3157,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#rgbDiff:with: */
     private long rgbDiffwith(final long sourceWord, final long destinationWord) {
-        final int pixMask = MASK_TABLE[destDepth];
+        final long pixMask = MASK_TABLE[destDepth];
         final int bitsPerColor;
         final long rgbMask;
         if (destDepth == 16) {
@@ -3298,7 +3299,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#rgbMinInvert:with: */
     private long rgbMinInvertwith(final long wordToInvert, final long destinationWord) {
-        final long sourceWord = ~wordToInvert;
+        final long sourceWord = ~wordToInvert & ALL_ONES;
         if (destDepth < 16) {
             /* Min each pixel separately */
             return partitionedMinwithnBitsnPartitions(sourceWord, destinationWord, destDepth, destPPW);
@@ -3494,7 +3495,7 @@ public final class BitBlt {
         if ((cmFlags & (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART)) != (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART)) {
             return destinationWord;
         }
-        final int pixMask = MASK_TABLE[destDepth];
+        final long pixMask = MASK_TABLE[destDepth];
         long destShifted = destinationWord;
         long maskShifted = destMask;
         for (int i = 1; i <= destPPW; i++) {
@@ -3872,7 +3873,7 @@ public final class BitBlt {
     private long warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(final int nPixels, final long xDeltah, final long yDeltah, final long xDeltav,
                     final long yDeltav, final Object sourceMap, final boolean sourceMapIsWords, final int n, final int dstShiftInc) {
         /* nope - too much stuff in here */
-        final int dstMask = MASK_TABLE[destDepth];
+        final long dstMask = MASK_TABLE[destDepth];
         long destWord = 0;
         final long xdh;
         final long xdv;
@@ -3907,23 +3908,24 @@ public final class BitBlt {
                 long yy = y;
                 long k = n;
                 do {
-                    int rgb = pickWarpPixelAtXy(xx, yy);
-                    if (!(combinationRule == 25 && rgb == 0)) {
+                    final long pixel = pickWarpPixelAtXy(xx, yy);
+                    if (!(combinationRule == 25 && pixel == 0)) {
                         /* If not clipped and not transparent, then tally rgb values */
                         nPix++;
+                        final int rgb;
                         if (sourceDepth < 16) {
                             /* Get RGBA values from sourcemap table */
                             if (sourceMapIsWords) {
-                                rgb = UnsafeUtils.getInt((int[]) sourceMap, rgb);
+                                rgb = ((int[]) sourceMap)[(int) pixel];
                             } else {
-                                rgb = VarHandleUtils.getInt((byte[]) sourceMap, rgb);
+                                rgb = VarHandleUtils.getInt((byte[]) sourceMap, (int) pixel);
                             }
                         } else {
                             /* Already in RGB format */
                             if (sourceDepth == 16) {
-                                rgb = rgbMap16To32(rgb);
+                                rgb = rgbMap16To32((int) pixel);
                             } else {
-                                rgb = rgbMap32To32(rgb);
+                                rgb = rgbMap32To32((int) pixel);
                             }
                         }
                         b += rgb & 0xFF;
@@ -3956,7 +3958,7 @@ public final class BitBlt {
                     a = div(a, nPix);
                 }
                 /* map the pixel */
-                rgb = (a << 24) + (r << 16) + (g << 8) + b;
+                rgb = ((long) a << 24) + (r << 16) + (g << 8) + b;
                 if (rgb == 0 && r + g + b + a > 0) {
                     /* only generate zero if pixel is really transparent */
                     rgb = 1;
@@ -3978,7 +3980,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#warpPickSourcePixels:xDeltah:yDeltah:xDeltav:yDeltav:dstShiftInc:flags: */
     private long warpPickSourcePixelsxDeltahyDeltahxDeltavyDeltavdstShiftIncflags(final int nPixels, final long xDeltah, final long yDeltah, final int dstShiftInc, final int mapperFlags) {
-        final int dstMask = MASK_TABLE[destDepth];
+        final long dstMask = MASK_TABLE[destDepth];
         long destWord = 0;
         int nPix = nPixels;
         if (mapperFlags == (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART)) {
