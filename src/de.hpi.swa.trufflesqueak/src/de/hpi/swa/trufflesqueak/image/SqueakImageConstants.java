@@ -42,7 +42,6 @@ public final class SqueakImageConstants {
      */
     public static final long SMALL_FLOAT_EXPONENT_OFFSET = 896L;
     public static final long SMALL_FLOAT_TAG_BITS_MASK = SMALL_FLOAT_EXPONENT_OFFSET << SMALL_FLOAT_MANTISSA_BITS + 1;
-    public static final int SMALL_FLOAT_TAGGED_EXPONENT_SIZE = 8;
 
     /** Class Index Puns. */
     public static final int FREE_OBJECT_CLASS_INDEX_PUN = 0;

@@ -405,21 +405,28 @@ public final class SqueakImageWriter {
 
     private long toTaggedSmallFloat(final double value) {
         assert Double.isFinite(value) : "Unboxed values must be finite";
-        if (Math.getExponent(value) >> SqueakImageConstants.SMALL_FLOAT_TAGGED_EXPONENT_SIZE == 0) {
-            /* See Spur64BitMemoryManager>>smallFloatObjectOf:. */
-            final long bits = Double.doubleToRawLongBits(value);
+        final long bits = Double.doubleToRawLongBits(value);
+        if (isSmallFloatValue(bits)) {
+            /* See Spur64BitMemoryManager>>smallFloatObjectOfBits:. */
             long valueWithoutTag = Long.rotateLeft(bits, 1);
-            if (value != 0) {
+            if (Long.compareUnsigned(valueWithoutTag, 1) > 0) { // a.k.a. ~= +/-0.0
                 valueWithoutTag -= SqueakImageConstants.SMALL_FLOAT_TAG_BITS_MASK;
             }
-            final long valueWithTag = valueWithoutTag << SqueakImageConstants.NUM_TAG_BITS | SqueakImageConstants.SMALL_FLOAT_TAG;
-            if (valueWithTag >>> SqueakImageConstants.NUM_TAG_BITS != valueWithoutTag) {
-                return reserveBoxedFloat(value); /* Overflow, fall back to boxed float. */
-            } else {
-                return valueWithTag;
-            }
+            return valueWithoutTag << SqueakImageConstants.NUM_TAG_BITS | SqueakImageConstants.SMALL_FLOAT_TAG;
         } else {
             return reserveBoxedFloat(value);
+        }
+    }
+
+    /** See Spur64BitMemoryManager>>isSmallFloatValue:. */
+    private static boolean isSmallFloatValue(final long bits) {
+        final long exponent = bits >>> SqueakImageConstants.SMALL_FLOAT_MANTISSA_BITS & 0x7FF;
+        if (exponent > SqueakImageConstants.SMALL_FLOAT_EXPONENT_OFFSET) {
+            return exponent <= 0xFF + SqueakImageConstants.SMALL_FLOAT_EXPONENT_OFFSET;
+        } else if ((bits & (1L << SqueakImageConstants.SMALL_FLOAT_MANTISSA_BITS) - 1) != 0) {
+            return exponent == SqueakImageConstants.SMALL_FLOAT_EXPONENT_OFFSET;
+        } else {
+            return exponent == 0; // +/-0.0
         }
     }
 
