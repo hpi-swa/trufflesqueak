@@ -23,6 +23,12 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
                         "[target replaceFrom: 1 to: 1 with: source startingAt: (2 raisedTo: 32) + 1. false] on: Error do: [:e | target first ~~ #a]")));
     }
 
+    /** An inverse that does not fit into 64 bits must fail the primitive, not throw a host exception. */
+    @Test
+    public void testMontgomeryTimesModuloWithLargeInverse() {
+        assertTrue((boolean) evaluate("[(1 bitShift: 70) montgomeryTimes: 3 modulo: (1 bitShift: 70) + 1 mInvModB: (1 bitShift: 70)] on: Error do: [:e | nil]. true"));
+    }
+
     @Test
     public void testFloatSubtractLargeFraction() {
         assertEquals(1.0, (double) evaluate("1.0 - (1 / (1 bitShift: 100))"), 0.0);
