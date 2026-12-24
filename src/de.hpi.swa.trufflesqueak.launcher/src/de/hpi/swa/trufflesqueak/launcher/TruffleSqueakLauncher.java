@@ -37,6 +37,7 @@ import de.hpi.swa.trufflesqueak.shared.WatchdogBridge;
 public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
     private static final String ENGINE_MODE_OPTION = "engine.Mode";
     private static final String ENGINE_MODE_LATENCY = "latency";
+    private static final long THREAD_STACK_BYTES_PER_CONTEXT = 4096L;
 
     private boolean headless;
     private boolean printImagePath;
@@ -167,8 +168,12 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
             }
         };
 
-        // Calculate thread stack size based on context depth
-        final long threadStackSizeBytes = (contextStackDepth + 512L) * 1024L;
+        /*
+         * Calculate thread stack size based on context depth. The context stack must be flushed
+         * before the thread runs out of stack space, and an activation needs almost 2KB of thread
+         * stack in the interpreter.
+         */
+        final long threadStackSizeBytes = (contextStackDepth + 512L) * THREAD_STACK_BYTES_PER_CONTEXT;
 
         final Thread vmThread = new Thread(null, vmRunnable, "TruffleSqueakVM-Thread", threadStackSizeBytes);
         vmThread.start();
