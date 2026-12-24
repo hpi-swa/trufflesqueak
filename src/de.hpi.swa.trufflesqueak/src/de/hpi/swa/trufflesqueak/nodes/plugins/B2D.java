@@ -1254,14 +1254,14 @@ public final class B2D {
 
         /* Compute intermediate points */
         final int endY = bzEndY(index);
-        leftViaX += (int) ((viaX - startX) * param);
-        leftViaY += (int) ((viaY - startY) * param);
-        int sharedX = rightViaX += (int) ((endX - viaX) * param);
-        int sharedY = rightViaY += (int) ((endY - viaY) * param);
+        int sharedX = leftViaX += (int) ((viaX - startX) * param);
+        int sharedY = leftViaY += (int) ((viaY - startY) * param);
+        rightViaX += (int) ((endX - viaX) * param);
+        rightViaY += (int) ((endY - viaY) * param);
 
         /* Compute new shared point */
-        sharedX += (int) ((leftViaX - rightViaX) * param);
-        sharedY += (int) ((leftViaY - rightViaY) * param);
+        sharedX += (int) ((rightViaX - leftViaX) * param);
+        sharedY += (int) ((rightViaY - leftViaY) * param);
 
         /* Check the new via points */
         leftViaY = assureValuebetweenand(leftViaY, startY, sharedY);
@@ -6596,7 +6596,7 @@ public final class B2D {
         if (denom < 0) {
             denom = -denom;
         }
-        return computeBeziersplitAt(index, (float) num / (float) denom);
+        return computeBeziersplitAt(index, (double) num / (double) denom);
     }
 
     /*
