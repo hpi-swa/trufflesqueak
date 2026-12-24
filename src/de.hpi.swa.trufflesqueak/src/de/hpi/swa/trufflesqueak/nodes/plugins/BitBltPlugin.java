@@ -43,6 +43,12 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
         return BitBltPluginFactory.getFactories();
     }
 
+    /*
+     * primitiveCopyBits accepts any number of arguments in the OpenSmalltalk VM. Images send it
+     * with none, with one (copyBitsTranslucent:) and with four (copyBitsColor:alpha:gammaTable:
+     * ungammaTable:).
+     */
+
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveCopyBits")
     protected abstract static class PrimCopyBits1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
@@ -50,7 +56,7 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
         protected final Object doCopy(final PointersObject receiver,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile resultProfile) {
-            final long result = getContext().bitblt.primitiveCopyBits(receiver, -1);
+            final long result = getContext().bitblt.primitiveCopyBits(receiver, 0, null, null, null, null);
             return resultProfile.profile(node, result == -1) ? receiver : result;
         }
     }
@@ -59,24 +65,47 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveCopyBits")
     protected abstract static class PrimCopyBits2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        protected final Object doCopyTranslucent(final PointersObject receiver, final long factor,
+        protected final Object doCopy(final PointersObject receiver, final Object arg1,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile resultProfile) {
-            final long result = getContext().bitblt.primitiveCopyBits(receiver, factor);
+            final long result = getContext().bitblt.primitiveCopyBits(receiver, 1, arg1, null, null, null);
             return resultProfile.profile(node, result == -1) ? receiver : result;
         }
     }
 
-    /** copyBitsColor:alpha:gammaTable:ungammaTable: for rule 41 (rgbComponentAlpha), which is used to render text. */
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveCopyBits")
+    protected abstract static class PrimCopyBits3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
+        @Specialization
+        protected final Object doCopy(final PointersObject receiver, final Object arg1, final Object arg2,
+                        @Bind final Node node,
+                        @Cached final InlinedConditionProfile resultProfile) {
+            final long result = getContext().bitblt.primitiveCopyBits(receiver, 2, arg1, arg2, null, null);
+            return resultProfile.profile(node, result == -1) ? receiver : result;
+        }
+    }
+
+    @GenerateNodeFactory
+    @SqueakPrimitive(names = "primitiveCopyBits")
+    protected abstract static class PrimCopyBits4Node extends AbstractPrimitiveNode implements Primitive3WithFallback {
+        @Specialization
+        protected final Object doCopy(final PointersObject receiver, final Object arg1, final Object arg2, final Object arg3,
+                        @Bind final Node node,
+                        @Cached final InlinedConditionProfile resultProfile) {
+            final long result = getContext().bitblt.primitiveCopyBits(receiver, 3, arg1, arg2, arg3, null);
+            return resultProfile.profile(node, result == -1) ? receiver : result;
+        }
+    }
+
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveCopyBits")
     protected abstract static class PrimCopyBits5Node extends AbstractPrimitiveNode implements Primitive4WithFallback {
         @Specialization
-        protected final Object doCopy(final PointersObject receiver, final long color, final long alpha, final Object gammaTable, final Object ungammaTable) {
-            final byte[] gamma = gammaTable instanceof final NativeObject g && g.isByteType() && g.getByteLength() >= 256 ? g.getByteStorage() : null;
-            final byte[] ungamma = ungammaTable instanceof final NativeObject u && u.isByteType() && u.getByteLength() >= 256 ? u.getByteStorage() : null;
-            getContext().bitblt.primitiveCopyBits(receiver, color, alpha, gamma, ungamma, 4);
-            return receiver;
+        protected final Object doCopy(final PointersObject receiver, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
+                        @Bind final Node node,
+                        @Cached final InlinedConditionProfile resultProfile) {
+            final long result = getContext().bitblt.primitiveCopyBits(receiver, 4, arg1, arg2, arg3, arg4);
+            return resultProfile.profile(node, result == -1) ? receiver : result;
         }
     }
 
