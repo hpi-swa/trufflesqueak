@@ -66,6 +66,17 @@ public final class SqueakSpecialSelectorTest extends AbstractSqueakTestCaseWithI
         assertEquals(3.0, (double) evaluate("1.5 * 2"), 0.0);
     }
 
+    @Test
+    public void testArraySize() {
+        assertEquals(3L, evaluate("(Array new: 3) size"));
+        assertEquals(0L, evaluate("(Array new: 0) size"));
+        assertEquals(2L, evaluate("(Array with: 1 with: 2) size"));
+        assertEquals(2L, evaluate("(Array with: 1.5 with: 2.5) size"));
+        assertEquals(2L, evaluate("(Array with: true with: false) size"));
+        assertEquals(2L, evaluate("(Array with: $a with: $b) size"));
+        assertEquals(2L, evaluate("(Array with: #a with: 'b') size"));
+    }
+
     /** Comparisons that are followed by a conditional jump and comparisons whose result is used. */
     @Test
     public void testComparisonsAndJumps() {

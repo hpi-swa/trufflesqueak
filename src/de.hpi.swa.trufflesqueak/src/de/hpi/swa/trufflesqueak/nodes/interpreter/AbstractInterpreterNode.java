@@ -78,6 +78,9 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     protected static final short BRANCH3 = 1 << 2;
     protected static final short BRANCH4 = 1 << 3;
     protected static final short BRANCH5 = 1 << 4;
+    protected static final short BRANCH6 = 1 << 5;
+    protected static final short BRANCH7 = 1 << 6;
+    protected static final short BRANCH8 = 1 << 7;
     private static final short RETURN_CAUGHT = 1 << 8;
     private static final short RETURN_TARGET_IS_FRAME = 1 << 9;
     private static final short RETURN_TARGET_IS_NOT_FRAME = 1 << 10;
