@@ -19,11 +19,14 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 import sun.misc.Unsafe;
@@ -2603,29 +2606,22 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#primitiveDisplayString */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public void primitiveDisplayString(final PointersObject bbObj, final NativeObject sourceString, final long startIndex, final long stopIndex, final long[] glyphMap,
-                    final long[] xTable, final long kernDelta) {
-        /**
-         * Most checks moved to guard of specialization in {@link PrimDisplayStringNode}.
-         *
-         * <pre>
-         * if (!(slotSizeOf(glyphMap) == 256 && isBytes(sourceString) && startIndex > 0 && stopIndex >= 0 &&
-         *              stopIndex <= sourceString.getByteLength() && loadBitBltFromwarping(bbObj, false) && combinationRule != 30 && combinationRule != 0x1F)) {
-         * </pre>
-         */
-        if (!(loadBitBltFromwarping(bbObj, false) && combinationRule != 30 && combinationRule != 0x1F)) {
+    public void primitiveDisplayString(final PointersObject bbObj, final NativeObject sourceString, final long startIndex, final long stopIndex, final ArrayObject glyphMapOop,
+                    final ArrayObject xTableOop, final long kernDeltaValue) {
+        assert copyBitsNumArguments == 0;
+        final long kernDelta = checkSmallInteger(kernDeltaValue);
+        if (!loadBitBltFromwarping(bbObj, false)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        /**
-         * Check moved to guard of specialization in {@link PrimDisplayStringNode}.
-         *
-         * <pre>
-         * if (stopIndex == 0) {
-         *     return bbObj;
-         * }
-         * </pre>
-         */
-
+        if (!(ArrayObjectSizeNode.executeUncached(glyphMapOop) == 256 && isBytes(sourceString) && startIndex > 0 && stopIndex >= 0 &&
+                        stopIndex <= sourceString.getByteLength() && combinationRule != 30 && combinationRule != 0x1F)) {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+        if (stopIndex == 0) {
+            return;
+        }
+        final long[] glyphMap = longStorageOrFail(glyphMapOop);
+        final long[] xTable = longStorageOrFail(xTableOop);
         /* See if we can go directly into copyLoopPixMap (usually we can) */
         final long maxGlyph = xTable.length - 2;
         /* no point using slower version */
@@ -2641,15 +2637,15 @@ public final class BitBlt {
         }
         final long left = destX;
         final byte[] sourceStringBytes = sourceString.getByteStorage();
-        for (int charIndex = (int) startIndex; charIndex <= stopIndex; charIndex++) {
-            final int ascii = Byte.toUnsignedInt(sourceStringBytes[charIndex - 1]);
-            final int glyphIndex = (int) glyphMap[ascii];
+        for (long charIndex = startIndex; charIndex <= stopIndex; charIndex++) {
+            final int ascii = Byte.toUnsignedInt(sourceStringBytes[(int) charIndex - 1]);
+            final long glyphIndex = glyphMap[ascii];
             if (glyphIndex < 0 || glyphIndex > maxGlyph) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            sourceX = xTable[glyphIndex];
-            width = xTable[glyphIndex + 1] - sourceX;
-            assert !failed();
+            /* The checks fail for nil and for integers that are no SmallIntegers in the image. */
+            sourceX = checkSmallInteger(xTable[(int) glyphIndex]);
+            width = checkSmallInteger(xTable[(int) glyphIndex + 1]) - sourceX;
             clipRange();
             if (bbW > 0 && bbH > 0) {
                 if (quickBlt) {
@@ -2663,8 +2659,7 @@ public final class BitBlt {
                     copyBitsLockedAndClipped();
                 }
             }
-            assert !failed();
-            destX = destX + width + kernDelta;
+            destX = checkSmallInteger(destX + width + kernDelta);
         }
         affectedL = clampToInt(left);
         if (!quickBlt) {
@@ -2672,6 +2667,27 @@ public final class BitBlt {
         }
         showDisplayBits();
         storeIntegerofObjectwithValue(BB_DEST_X_INDEX, bbObj, destX);
+    }
+
+    /**
+     * Answer the elements of an Array of SmallIntegers. Arrays of fonts are used over and over
+     * again, so keep their elements as long values after the first use.
+     */
+    private static long[] longStorageOrFail(final ArrayObject array) {
+        if (!array.isLongType()) {
+            final Object[] values = ArrayObjectToObjectArrayCopyNode.executeUncached(array);
+            final long[] longs = new long[values.length];
+            for (int i = 0; i < values.length; i++) {
+                /* Other numbers (Floats) must not be converted, as that changes the Array. */
+                if (values[i] instanceof final Long value) {
+                    longs[i] = value;
+                } else {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
+            }
+            array.setStorage(longs);
+        }
+        return array.getLongStorage();
     }
 
     /* Invoke the line drawing primitive. */

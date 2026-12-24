@@ -238,6 +238,22 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "bb tsCopyBits: 1 with: 2} = #(#failed #failed #failed) "));
     }
 
+    /** primitiveDisplayString checks its arguments and does not change them. */
+    @Test
+    public void testDisplayStringFloatInXTable() {
+        assertTrue((boolean) evaluate("| d s bb xTable | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. xTable := {0. 8.5. 16}. bb := " +
+                        "BitBlt toForm: d. bb sourceForm: s; combinationRule: 3; destX: 0 destY: 0 width: 8 height: 16; sourceX: 0; sourceY: 0. " +
+                        "(bb tsDisplayString: 'abc' from: 1 to: 3 map: (Array new: 256 withAll: 0) xTable: xTable kern: 0) == #failed and: " +
+                        "[xTable = {0. 8.5. 16}] "));
+    }
+
+    @Test
+    public void testDisplayStringStartIndexZero() {
+        assertTrue((boolean) evaluate("| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
+                        "s; combinationRule: 3; destX: 0 destY: 0 width: 8 height: 16; sourceX: 0; sourceY: 0. (bb tsDisplayString: '' from: 0 " +
+                        "to: 0 map: (Array new: 256 withAll: 0) xTable: #(0 8 16) kern: 0) == #failed "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
