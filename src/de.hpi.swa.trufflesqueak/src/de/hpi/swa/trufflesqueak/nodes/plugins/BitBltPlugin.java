@@ -8,8 +8,6 @@ package de.hpi.swa.trufflesqueak.nodes.plugins;
 
 import java.util.List;
 
-import com.oracle.truffle.api.CompilerAsserts;
-import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
@@ -18,13 +16,11 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
-import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
-import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1WithFallback;
@@ -112,43 +108,10 @@ public final class BitBltPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveDisplayString")
     protected abstract static class PrimDisplayStringNode extends AbstractPrimitiveNode implements Primitive6WithFallback {
-
-        @Specialization(guards = {"startIndex >= 1", "stopIndex > 0", "aString.isByteType()", "aString.getByteLength() > 0", "stopIndex <= aString.getByteLength()"})
+        @Specialization
         protected final PointersObject doDisplayString(final PointersObject receiver, final NativeObject aString, final long startIndex, final long stopIndex,
                         final ArrayObject glyphMap, final ArrayObject xTable, final long kernDelta) {
-            if (!glyphMap.isLongType()) {
-                CompilerDirectives.transferToInterpreter();
-                respecializeArrayToLongOrPrimFail(glyphMap);
-            }
-            if (glyphMap.getLongLength() != 256) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
-            if (!xTable.isLongType()) {
-                CompilerDirectives.transferToInterpreter();
-                respecializeArrayToLongOrPrimFail(xTable);
-            }
-            getContext().bitblt.primitiveDisplayString(receiver, aString, startIndex, stopIndex, glyphMap.getLongStorage(), xTable.getLongStorage(), kernDelta);
-            return receiver;
-        }
-
-        private static void respecializeArrayToLongOrPrimFail(final ArrayObject array) {
-            CompilerAsserts.neverPartOfCompilation();
-            final Object[] values = ArrayObjectToObjectArrayCopyNode.executeUncached(array);
-            final long[] longs = new long[values.length];
-            try {
-                for (int i = 0; i < values.length; i++) {
-                    longs[i] = ((Number) values[i]).longValue();
-                }
-            } catch (final ClassCastException e) {
-                throw PrimitiveFailed.GENERIC_ERROR;
-            }
-            array.setStorage(longs);
-        }
-
-        @SuppressWarnings("unused")
-        @Specialization(guards = {"aString.isByteType()", "aString.getByteLength() == 0 || stopIndex == 0"})
-        protected static final Object doNothing(final PointersObject receiver, final NativeObject aString, final long startIndex, final long stopIndex, final ArrayObject glyphMap,
-                        final ArrayObject xTable, final long kernDelta) {
+            getContext().bitblt.primitiveDisplayString(receiver, aString, startIndex, stopIndex, glyphMap, xTable, kernDelta);
             return receiver;
         }
     }
