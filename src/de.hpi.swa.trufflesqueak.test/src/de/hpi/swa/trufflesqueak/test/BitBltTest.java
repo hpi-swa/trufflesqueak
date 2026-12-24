@@ -140,6 +140,14 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "tsPixelValueAtX: 1 y: 8. f tsPixelValueAtX: 7 y: 7} = {0. 0. 0. 16rFFFFFFFF} "));
     }
 
+    /** rgbDiff (rule 32) counts the differences of all words, including the first word of a row. */
+    @Test
+    public void testRgbDiffCountsAllWords() {
+        assertTrue((boolean) evaluate("[| s d bb | s := Form extent: 8@8 depth: 32. d := Form extent: 8@8 depth: 32. s fillWhite. bb := BitBlt toForm: d. bb " +
+                        "sourceForm: s; combinationRule: 32; destX: 0 destY: 0 width: 4 height: 4; sourceX: 0; sourceY: 0. bb tsCopyBits] value = " +
+                        "12240 "));
+    }
+
     @Test
     public void testDisplayStringLargeKern() {
         assertTrue((boolean) evaluate("[| d s bb | d := Form extent: 64@16 depth: 32. s := Form extent: 64@16 depth: 1. bb := BitBlt toForm: d. bb sourceForm: " +
