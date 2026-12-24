@@ -2463,7 +2463,7 @@ public final class B2D {
         if (diff != 0) {
             return diff > 0;
         }
-        return makeUnsignedFrom(stackFillValue(fillEntry1)) < makeUnsignedFrom(stackFillValue(fillEntry2));
+        return Integer.compareUnsigned(stackFillValue(fillEntry1), stackFillValue(fillEntry2)) < 0;
     }
 
     /*
