@@ -3104,9 +3104,11 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#rgbComponentAlpha:with: */
     private long rgbComponentAlphawith(final long sourceWord, final long destinationWord) {
-        if (sourceWord == 0) {
-            return destinationWord;
-        }
+        /*
+         * Answering destinationWord for a sourceWord of zero is not a valid optimisation, because
+         * alpha == 0 can change the destination due to rounding errors in blending and/or in gamma
+         * lookup round-trip.
+         */
         return partitionedRgbComponentAlphadestnBitsnPartitions(sourceWord, destinationWord, destDepth, destPPW);
     }
 
