@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.image;
 
 import java.io.BufferedOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
@@ -71,12 +72,15 @@ public final class SqueakImageWriter {
     /*
      * Image writing is a rare operation and should therefore be excluded from Truffle compilation.
      */
+    /** Answers whether the image has been written successfully. */
     @TruffleBoundary
-    public static void write(final SqueakImageContext image, final ContextObject thisContext) {
+    public static boolean write(final SqueakImageContext image, final ContextObject thisContext) {
         try {
             new SqueakImageWriter(image).run(thisContext);
-        } catch (final IOException e) {
+            return true;
+        } catch (final IOException | UncheckedIOException | SecurityException e) {
             LogUtils.IMAGE.log(Level.WARNING, "Failed to write image", e);
+            return false;
         }
     }
 
@@ -98,8 +102,8 @@ public final class SqueakImageWriter {
             /* Unmark thisContext as suspended. */
             AbstractPointersObjectWriteNode.executeUncached(activeProcess, PROCESS.SUSPENDED_CONTEXT, NilObject.SINGLETON);
             closeStream();
-            finalizeImageHeader();
         }
+        finalizeImageHeader();
         final double fileSize = Math.ceil((double) position / 1024 / 1024 * 100) / 100;
         if (LogUtils.IMAGE.isLoggable(Level.FINE)) {
             LogUtils.IMAGE.fine("Image saved in " + (MiscUtils.currentTimeMillis() - start) + "ms (" + fileSize + "MiB).");
@@ -298,7 +302,7 @@ public final class SqueakImageWriter {
         try {
             stream.write(bytes);
         } catch (final IOException e) {
-            throw SqueakException.create("Failed to write bytes:", e.getMessage());
+            throw new UncheckedIOException(e);
         }
         position += bytes.length;
     }
@@ -322,7 +326,7 @@ public final class SqueakImageWriter {
         try {
             stream.write(byteArrayBuffer, 0, numberOfBytes);
         } catch (final IOException e) {
-            throw SqueakException.create("Failed to write bytes:", e.getMessage());
+            throw new UncheckedIOException(e);
         }
         return numberOfBytes;
     }
@@ -333,7 +337,7 @@ public final class SqueakImageWriter {
                 stream.write(0);
             }
         } catch (final IOException e) {
-            throw SqueakException.create("Failed to write padding bytes:", e);
+            throw new UncheckedIOException(e);
         }
         position += byteLength;
     }
@@ -423,7 +427,7 @@ public final class SqueakImageWriter {
         try {
             stream.close();
         } catch (final IOException e) {
-            throw SqueakException.create("Failed to close file:", e.getMessage());
+            throw new UncheckedIOException(e);
         }
     }
 }
