@@ -276,4 +276,14 @@ public final class BitBltTest extends AbstractSqueakTestCaseWithImage {
                         "16rFFFFFFFF)]. bb := BitBlt toForm: d. bb sourceForm: d; combinationRule: 19; destX: 37 destY: 1 width: 59 height: 6; " +
                         "sourceX: 28; sourceY: 3. bb tsCopyBits. d bits inject: 0 into: [:a :b | (a * 31 + b) \\\\ 1000000007]] value = 357550282 "));
     }
+
+    /** A copy within a form through a color map reads the source before it is overwritten. */
+    @Test
+    public void testOverlappingCopyWithColorMap() {
+        assertTrue((boolean) evaluate("| d e map bb1 bb2 | d := Form extent: 40@3 depth: 8. 1 to: d bits size do: [:i | d bits at: i put: (i * 16r01234567 " +
+                        "bitAnd: 16rFFFFFFFF)]. e := d deepCopy. map := Bitmap new: 256. 1 to: 256 do: [:i | map at: i put: 256 - i]. bb1 := " +
+                        "BitBlt toForm: d. bb1 sourceForm: d; combinationRule: 3; colorMap: map; destX: 9 destY: 1 width: 25 height: 2; sourceX: " +
+                        "2; sourceY: 1. bb1 tsCopyBits. bb2 := BitBlt toForm: e. bb2 sourceForm: e deepCopy; combinationRule: 3; colorMap: map; " +
+                        "destX: 9 destY: 1 width: 25 height: 2; sourceX: 2; sourceY: 1. bb2 tsCopyBits. d bits = e bits "));
+    }
 }

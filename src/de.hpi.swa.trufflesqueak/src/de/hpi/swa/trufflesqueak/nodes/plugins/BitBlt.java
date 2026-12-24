@@ -7,13 +7,13 @@
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
 import java.util.Arrays;
-import java.util.function.LongBinaryOperator;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
@@ -197,7 +197,6 @@ public final class BitBlt {
     private boolean noHalftone;
     private boolean noSource;
     private int nWords;
-    @CompilationFinal(dimensions = 1) private final LongBinaryOperator[] opTable = new LongBinaryOperator[OP_TABLE_SIZE];
     private boolean preload;
     private int skew;
     private long sourceAlpha;
@@ -208,6 +207,9 @@ public final class BitBlt {
     private PointersObject sourceForm;
     private int sourceHeight;
     private long sourceIndex;
+    /* Buffers for the words of a row (see mergeRow). */
+    private int[] sourceRow = new int[128];
+    private int[] destRow = new int[0];
     private boolean sourceMSB;
     private int sourcePitch;
     private int sourcePPW;
@@ -980,6 +982,343 @@ public final class BitBlt {
         return table instanceof final NativeObject bytes && isBytes(bytes) && bytes.getByteLength() >= 256 ? bytes.getByteStorage() : null;
     }
 
+    /*
+     * COPY LOOPS
+     *
+     * The copy loops of BitBltSimulation fetch a word of the source, merge it into a word of the
+     * destination with the function of the combination rule, and continue with the next word.
+     * Here, a loop first fetches all source words of a row (shifted, color mapped and combined with
+     * the halftone) into a buffer, and then merges the buffer into the row of the destination. This
+     * has two advantages:
+     *
+     * - The source is fetched in one loop per kind of source and merged in one loop per rule (see
+     * mergeWords), instead of calling the merge function of the rule for each word. These loops are
+     * small enough for compilers to inline the merge functions and to vectorize the simple ones.
+     *
+     * - A row of the source is read completely before the destination is written, so that copies
+     * within a form work in all directions, also in the loop that maps pixels.
+     */
+
+    private int[] sourceRowOfSize(final int size) {
+        if (sourceRow.length < size) {
+            sourceRow = new int[Math.max(size, sourceRow.length * 2)];
+        }
+        return sourceRow;
+    }
+
+    /** Answer the mask of the leftmost word of a row (checkSourceOverlap swaps the masks). */
+    private long leftMask() {
+        return hDir > 0 || nWords == 1 ? mask1 : mask2;
+    }
+
+    /** Answer the mask of the rightmost word of a row with more than one word. */
+    private long rightMask() {
+        return hDir > 0 ? mask2 : mask1;
+    }
+
+    /**
+     * Merge the words of a row into the destination. The first and the last word are merged
+     * through their masks. The loops that map pixels (copyLoopPixMap and warpLoop) pass the masked
+     * destination to the merge function for these words.
+     */
+    private void mergeRow(final int rule, final int[] source, final long destWordIndex, final long firstMask, final long lastMask, final boolean maskDestination) {
+        final int count = nWords;
+        final int[] dest;
+        final int destStart;
+        if (destBits instanceof final int[] destWords) {
+            dest = destWords;
+            destStart = (int) destWordIndex;
+        } else {
+            /* Bits that are not kept in words are rare, merge a copy of their row. */
+            if (destRow.length < count) {
+                destRow = new int[Math.max(count, destRow.length * 2)];
+            }
+            dest = destRow;
+            destStart = 0;
+            for (int i = 0; i < count; i++) {
+                dest[i] = (int) dstLongAt(destWordIndex + i << 2);
+            }
+        }
+        mergeEdgeWord(rule, source[0], dest, destStart, firstMask, maskDestination);
+        if (count > 2) {
+            destMask = ALL_ONES;
+            mergeWords(rule, source, 1, dest, destStart + 1, count - 2);
+        }
+        if (count > 1) {
+            mergeEdgeWord(rule, source[count - 1], dest, destStart + count - 1, lastMask, maskDestination);
+        }
+        if (dest != destBits) {
+            for (int i = 0; i < count; i++) {
+                dstLongAtput(destWordIndex + i << 2, dest[i]);
+            }
+        }
+    }
+
+    private void mergeEdgeWord(final int rule, final int sourceWord, final int[] dest, final int destWordIndex, final long mask, final boolean maskDestination) {
+        destMask = mask;
+        final long destWord = Integer.toUnsignedLong(dest[destWordIndex]);
+        final long mergeWord = mergewith(rule, Integer.toUnsignedLong(sourceWord), maskDestination && mask != ALL_ONES ? destWord & mask : destWord);
+        dest[destWordIndex] = (int) (mask & mergeWord | destWord & ~mask);
+    }
+
+    /**
+     * Merge complete words. Each rule has its own loop, so that its merge function is called
+     * directly or is written out in the loop. The loops of the most common rules are methods of
+     * their own, which gives compilers small units to optimize.
+     */
+    private void mergeWords(final int rule, final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        switch (rule) {
+            case 0 -> Arrays.fill(dest, destStart, destStart + count, 0);
+            case 1 -> mergeAnd(source, sourceStart, dest, destStart, count);
+            case 2 -> mergeAndInvert(source, sourceStart, dest, destStart, count);
+            case 3 -> System.arraycopy(source, sourceStart, dest, destStart, count);
+            case 4 -> mergeInvertAnd(source, sourceStart, dest, destStart, count);
+            case 5, 15, 16, 17 -> {
+                /* destinationWord:with: */
+            }
+            case 6 -> mergeXor(source, sourceStart, dest, destStart, count);
+            case 7 -> mergeOr(source, sourceStart, dest, destStart, count);
+            case 8 -> mergeInvertAndInvert(source, sourceStart, dest, destStart, count);
+            case 9 -> mergeInvertXor(source, sourceStart, dest, destStart, count);
+            case 10 -> {
+                for (int i = destStart; i < destStart + count; i++) {
+                    dest[i] = ~dest[i];
+                }
+            }
+            case 11 -> mergeOrInvert(source, sourceStart, dest, destStart, count);
+            case 12 -> mergeInvertSource(source, sourceStart, dest, destStart, count);
+            case 13 -> mergeInvertOr(source, sourceStart, dest, destStart, count);
+            case 14 -> mergeInvertOrInvert(source, sourceStart, dest, destStart, count);
+            case 18 -> mergeAdd(source, sourceStart, dest, destStart, count);
+            case 19 -> mergeSub(source, sourceStart, dest, destStart, count);
+            case 20 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbAddwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 21 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbSubwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 22 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) oLDrgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 23 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) oLDtallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 26 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) pixMaskwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 27 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMaxwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 28 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMinwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 29 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMinInvertwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 30 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) alphaBlendConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 31 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) alphaPaintConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 32 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 33 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) tallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 37 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMulwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 38 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) pixSwapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 39 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) pixClearwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 40 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) fixAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 41 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbComponentAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 24 -> mergeAlphaBlend(source, sourceStart, dest, destStart, count);
+            case 25 -> {
+                if (destDepth == 32) {
+                    mergePixPaint32(source, sourceStart, dest, destStart, count);
+                } else {
+                    for (int i = 0; i < count; i++) {
+                        dest[destStart + i] = (int) pixPaintwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                    }
+                }
+            }
+            case 34, 35, 36 -> mergeAlphaBlendScaled(source, sourceStart, dest, destStart, count);
+            case 42 -> {
+                for (int i = destStart; i < destStart + count; i++) {
+                    dest[i] = (int) alphaScalewith(0, Integer.toUnsignedLong(dest[i]));
+                }
+            }
+            case 43 -> {
+                for (int i = destStart; i < destStart + count; i++) {
+                    dest[i] = (int) alphaUnscalewith(0, Integer.toUnsignedLong(dest[i]));
+                }
+            }
+            case 44 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) alphaBlendUnscaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            default -> throw SqueakException.create("Unexpected combination rule:", rule);
+        }
+    }
+
+    private static void mergeAnd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] & dest[destStart + i];
+        }
+    }
+
+    private static void mergeAndInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] & ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertAnd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] & dest[destStart + i];
+        }
+    }
+
+    private static void mergeXor(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] ^ dest[destStart + i];
+        }
+    }
+
+    private static void mergeOr(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] | dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertAndInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] & ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertXor(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] ^ dest[destStart + i];
+        }
+    }
+
+    private static void mergeOrInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] | ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertSource(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i];
+        }
+    }
+
+    private static void mergeInvertOr(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] | dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertOrInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] | ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeAdd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] + dest[destStart + i];
+        }
+    }
+
+    private static void mergeSub(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] - dest[destStart + i];
+        }
+    }
+
+    /** alphaBlend:with: for each word. */
+    private static void mergeAlphaBlend(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            final long sourceWord = Integer.toUnsignedLong(source[sourceStart + i]);
+            final long alpha = sourceWord >>> 24;
+            if (alpha == 0xFF) {
+                dest[destStart + i] = (int) sourceWord;
+            } else if (alpha != 0) {
+                final long destWord = Integer.toUnsignedLong(dest[destStart + i]);
+                final long unAlpha = 0xFF - alpha;
+                long blendRB = (sourceWord & 0xFF00FF) * alpha + (destWord & 0xFF00FF) * unAlpha + 0x800080;
+                long blendAG = ((sourceWord >>> 8 | 0xFF0000) & 0xFF00FF) * alpha + (destWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
+                blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
+                blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
+                dest[destStart + i] = (int) (blendRB | blendAG << 8);
+            }
+        }
+    }
+
+    private static void mergeAlphaBlendScaled(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaBlendScaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    /** pixPaint:with: for words that are pixels: the source replaces the destination unless it is zero. */
+    private static void mergePixPaint32(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            final int sourceWord = source[sourceStart + i];
+            if (sourceWord != 0) {
+                dest[destStart + i] = sourceWord;
+            }
+        }
+    }
+
     /* This version of the inner loop assumes noSource = false. */
 
     /* BitBltSimulation>>#copyLoop */
@@ -1005,151 +1344,77 @@ public final class BitBlt {
                 skewMask = shr(ALL_ONES, skew);
             }
         }
-        final long halftoneWord;
         final long notSkewMask = ~skewMask;
-        if (noHalftone) {
-            halftoneWord = ALL_ONES;
-            halftoneHeight = 0;
-        } else {
-            halftoneWord = halftoneLongAt(0);
-        }
-
-        /*
-         * Here is the vertical loop, in two versions, one for the combinationRule = 3 copy mode,
-         * one for the general case.
-         */
-        if (combinationRule == 3) {
-            copyLoopCombinationRule3(halftoneWord, hInc, notSkewMask, skewMask, unskew);
-        } else {
-            copyLoopGeneralCase(halftoneWord, hInc, notSkewMask, skewMask, unskew);
-        }
-    }
-
-    private void copyLoopCombinationRule3(final long initialHalftoneWord, final int hInc, final long notSkewMask, final long skewMask, final int unskew) {
-        long halftoneWord = initialHalftoneWord;
-        int y = dy;
-        /* A preloaded shifter can represent an aligned copy with a skew of +/-32. */
-        final boolean copyWholeWords = (preload ? skew == -32 || skew == 32 : skew == 0) &&
-                        mask1 == ALL_ONES && (nWords == 1 || mask2 == ALL_ONES);
-        for (int i = 1; i <= bbH; i++) {
-            /*
-             * here is the vertical loop for combinationRule = 3 copy mode; no need to call merge
-             */
-            if (halftoneHeight > 1) {
-                /* Otherwise, its always the same */
-                halftoneWord = halftoneLongAt(y);
-                y += vDir;
-            }
-            if (copyWholeWords && halftoneWord == ALL_ONES && tryCopyWords(nWords, hInc)) {
-                if (preload) {
-                    /* sourceDelta compensates for the shifter's extra source word. */
-                    sourceIndex += hInc;
-                }
-                destMask = nWords > 1 ? mask2 : ALL_ONES;
+        final int rule = combinationRule;
+        final int count = nWords;
+        /* we don't need more bits for the last word if they will all come from prevWord */
+        final boolean lastWordNeedsSource = count == 1 || ((skew < 0 ? skewMask >> -skew : skewMask << skew) & mask2) != 0;
+        final boolean aligned = skew == 0 && !preload && lastWordNeedsSource;
+        final long firstMask = leftMask();
+        final long lastMask = rightMask();
+        int firstRow = 0;
+        if (rule == 3 && aligned && noHalftone && firstMask == ALL_ONES && (count == 1 || lastMask == ALL_ONES)) {
+            /* Just move words. This is the common case of copying 32-bit forms and of scrolling. */
+            while (firstRow < bbH && tryCopyWords(count, hInc)) {
                 sourceIndex += sourceDelta;
                 destIndex += destDelta;
-                continue;
+                firstRow++;
             }
-            long prevWord;
-            if (preload) {
-                /* load the 64-bit shifter */
-                prevWord = srcLongAt(sourceIndex);
-                sourceIndex += hInc;
+        }
+        /* The index of the leftmost word of the next row, the words are processed in the direction of hDir. */
+        final long firstOffset = hDir > 0 ? 0 : count - 1;
+        long sourceRowIndex = (sourceIndex >> 2) - firstOffset;
+        long destRowIndex = (destIndex >> 2) - firstOffset;
+        final int[] row = sourceRowOfSize(count);
+        int y = dy + firstRow * vDir;
+        for (int i = firstRow; i < bbH; i++) {
+            final long halftoneWord = noHalftone ? ALL_ONES : halftoneLongAt(y);
+            y += vDir;
+            if (aligned && halftoneWord == ALL_ONES && sourceBits instanceof final int[] sourceWords) {
+                System.arraycopy(sourceWords, (int) sourceRowIndex, row, 0, count);
             } else {
-                prevWord = 0;
-            }
-            destMask = mask1;
-            /* pick up next word */
-            long thisWord = srcLongAt(sourceIndex);
-            sourceIndex += hInc;
-            /* 32-bit rotate */
-            long skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-            prevWord = thisWord;
-            long destWord = dstLongAt(destIndex);
-            destWord = destMask & skewWord & halftoneWord | destWord & ~destMask;
-            dstLongAtput(destIndex, destWord);
-            destIndex += hInc;
-            destMask = ALL_ONES;
-            if (skew == 0 && halftoneWord == ALL_ONES) {
-                /* Very special inner loop for STORE mode with no skew -- just move words */
-                if (preload && hDir == 1) {
-                    for (int word = 2; word < nWords; word++) {
-                        /* Note loop starts with prevWord loaded (due to preload) */
-                        dstLongAtput(destIndex, prevWord);
-                        destIndex += hInc;
-                        prevWord = srcLongAt(sourceIndex);
-                        sourceIndex += hInc;
-                    }
-                } else if (preload || !tryCopyWords(nWords - 2, hInc)) {
-                    for (int word = 2; word < nWords; word++) {
-                        thisWord = srcLongAt(sourceIndex);
-                        sourceIndex += hInc;
-                        dstLongAtput(destIndex, thisWord);
-                        destIndex += hInc;
-                    }
-                    prevWord = thisWord;
-                }
-            } else {
-                for (int word = 2; word < nWords; word++) {
-                    thisWord = srcLongAt(sourceIndex);
-                    sourceIndex += hInc;
-                    /* 32-bit rotate */
-                    skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-                    prevWord = thisWord;
-                    dstLongAtput(destIndex, skewWord & halftoneWord);
-                    destIndex += hInc;
-                }
-            }
-            if (nWords > 1) {
-                destMask = mask2;
-                if (((skew < 0 ? skewMask >> -skew : skewMask << skew) & mask2) == 0) {
-                    /* we don't need more bits, they will all come from prevWord */
-                    thisWord = 0;
+                long index = sourceRowIndex + firstOffset << 2;
+                long prevWord;
+                if (preload) {
+                    /* load the 64-bit shifter */
+                    prevWord = srcLongAt(index);
+                    index += hInc;
                 } else {
-                    thisWord = srcLongAt(sourceIndex);
+                    prevWord = 0;
                 }
-                sourceIndex += hInc;
-                /* 32-bit rotate */
-                skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-                destWord = dstLongAt(destIndex);
-                destWord = destMask & skewWord & halftoneWord | destWord & ~destMask;
-                dstLongAtput(destIndex, destWord);
-                destIndex += hInc;
+                int rowIndex = (int) firstOffset;
+                for (int word = 1; word <= count; word++) {
+                    /* pick up next word */
+                    final long thisWord = word < count || lastWordNeedsSource ? srcLongAt(index) : 0;
+                    index += hInc;
+                    /* 32-bit rotate */
+                    final long skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
+                    prevWord = thisWord;
+                    row[rowIndex] = (int) (skewWord & halftoneWord);
+                    rowIndex += hDir;
+                }
             }
-            sourceIndex += sourceDelta;
-            destIndex += destDelta;
+            mergeRow(rule, row, destRowIndex, firstMask, lastMask, false);
+            sourceRowIndex += (sourcePitch >> 2) * vDir;
+            destRowIndex += (destPitch >> 2) * vDir;
         }
     }
 
     /**
-     * Copy complete words when arraycopy preserves the scalar loop's behavior. With zero skew, the
-     * caller does not need the last source word for its final edge-word merge.
+     * Move the words of a row with arraycopy, which has the semantics of the scalar loop unless
+     * distinct forms share their bits (checkSourceOverlap does not adjust the direction then).
      */
     private boolean tryCopyWords(final int wordCount, final int hInc) {
-        if (wordCount <= 0) {
-            return false;
-        }
         final long byteCount = (long) wordCount * Integer.BYTES;
         final long offset = hInc < 0 ? byteCount - Integer.BYTES : 0;
         final long sourceStart = sourceIndex - offset;
         final long destStart = destIndex - offset;
         final long sourceEnd = sourceStart + byteCount;
         final long destEnd = destStart + byteCount;
-        if (sourceStart < 0 || destStart < 0 || ((sourceStart | destStart) & 3) != 0 ||
-                        sourceEnd - Integer.BYTES > endOfSource || destEnd > Integer.MAX_VALUE ||
-                        (destEnd - Integer.BYTES) >>> 2 >= endOfDestination) {
+        if (sourceStart < 0 || destStart < 0 || ((sourceStart | destStart) & 3) != 0 || sourceEnd > endOfSource || destEnd > endOfDestination) {
             return false;
         }
-        if (preload) {
-            /* Preserve the scalar loop's bounds checks for its otherwise unused source word. */
-            final long extraSourceIndex = sourceIndex + (long) wordCount * hInc;
-            if (extraSourceIndex < 0 || extraSourceIndex > endOfSource) {
-                return false;
-            }
-        }
-        /* Distinct Forms may share bits without checkSourceOverlap having adjusted the direction. */
-        if (sourceBits == destBits && Math.abs(sourceStart - destStart) < byteCount &&
-                        (hInc > 0 ? destStart > sourceStart : destStart < sourceStart)) {
+        if (sourceBits == destBits && sourceForm != destForm && Math.abs(sourceStart - destStart) < byteCount) {
             return false;
         }
         if (sourceBits instanceof final int[] sourceWords && destBits instanceof final int[] destWords) {
@@ -1170,76 +1435,6 @@ public final class BitBlt {
         return true;
     }
 
-    private void copyLoopGeneralCase(final long initialHalftoneWord, final int hInc, final long notSkewMask, final long skewMask, final int unskew) {
-        long halftoneWord = initialHalftoneWord;
-        int y = dy;
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
-        assert mergeFnwith != null : "Unexpected `null` value";
-
-        for (int i = 1; i <= bbH; i++) {
-            /* here is the vertical loop for the general case (combinationRule ~= 3) */
-            if (halftoneHeight > 1) {
-                /* Otherwise, its always the same */
-                halftoneWord = halftoneLongAt(y);
-                y += vDir;
-            }
-            long prevWord;
-            if (preload) {
-                /* load the 64-bit shifter */
-                prevWord = srcLongAt(sourceIndex);
-                sourceIndex += hInc;
-            } else {
-                prevWord = 0;
-            }
-            destMask = mask1;
-            /* pick up next word */
-            long thisWord = srcLongAt(sourceIndex);
-            sourceIndex += hInc;
-            /* 32-bit rotate */
-            long skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-            prevWord = thisWord;
-            long destWord = dstLongAt(destIndex);
-            long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord);
-            destWord = destMask & mergeWord | destWord & ~destMask;
-            dstLongAtput(destIndex, destWord);
-            destIndex += hInc;
-            destMask = ALL_ONES;
-            for (int word = 2; word < nWords; word++) {
-                /* Normal inner loop does merge: */
-                /* pick up next word */
-                thisWord = srcLongAt(sourceIndex);
-                sourceIndex += hInc;
-                /* 32-bit rotate */
-                skewWord = (unskew < 0 ? (prevWord & notSkewMask) >>> -unskew : (prevWord & notSkewMask) << unskew) |
-                                (skew < 0 ? (thisWord & skewMask) >>> -skew : (thisWord & skewMask) << skew);
-                prevWord = thisWord;
-                mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, dstLongAt(destIndex));
-                dstLongAtput(destIndex, mergeWord);
-                destIndex += hInc;
-            }
-            if (nWords > 1) {
-                destMask = mask2;
-                if (((skew < 0 ? skewMask >> -skew : skewMask << skew) & mask2) == 0) {
-                    /* we don't need more bits, they will all come from prevWord */
-                    thisWord = 0;
-                } else {
-                    thisWord = srcLongAt(sourceIndex);
-                }
-                sourceIndex += hInc;
-                /* 32-bit rotate */
-                skewWord = (unskew < 0 ? (prevWord & notSkewMask) >>> -unskew : (prevWord & notSkewMask) << unskew) |
-                                (skew < 0 ? (thisWord & skewMask) >>> -skew : (thisWord & skewMask) << skew);
-                destWord = dstLongAt(destIndex);
-                mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord);
-                destWord = destMask & mergeWord | destWord & ~destMask;
-                dstLongAtput(destIndex, destWord);
-                destIndex += hInc;
-            }
-            sourceIndex += sourceDelta;
-            destIndex += destDelta;
-        }
-    }
-
     /*
      * Faster copyLoop when source not used. hDir and vDir are both positive, and perload and skew
      * are unused
@@ -1247,56 +1442,58 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyLoopNoSource */
     private void copyLoopNoSource() {
-        long halftoneWord = 0;
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
-        assert mergeFnwith != null : "Unexpected `null` value";
-        if (noHalftone) {
-            halftoneWord = ALL_ONES;
+        final int rule = combinationRule;
+        final int count = nWords;
+        long destRowIndex = destIndex >> 2;
+        final int destPitchWords = destPitch >> 2;
+        if (destBits instanceof final int[] dest) {
+            if (count == 1) {
+                /* A single word per row, as for the points of a line: no need for a buffer. */
+                for (int i = 0; i < bbH; i++) {
+                    mergeEdgeWord(rule, noHalftone ? -1 : halftoneBits[mod(dy + i, halftoneHeight)], dest, (int) destRowIndex, mask1, false);
+                    destRowIndex += destPitchWords;
+                }
+                return;
+            } else if (rule == 24 && destDepth == 32) {
+                /* Translucent colors are drawn like this. The words are pixels, so there are no masks. */
+                for (int i = 0; i < bbH; i++) {
+                    fillAlphaBlend(noHalftone ? ALL_ONES : halftoneLongAt(dy + i), dest, (int) destRowIndex, count);
+                    destRowIndex += destPitchWords;
+                }
+                return;
+            }
         }
-        for (int i = 1; i <= bbH; i++) {
+        final int[] row = sourceRowOfSize(count);
+        long rowWord = 0;
+        for (int i = 0; i < bbH; i++) {
             /* here is the vertical loop */
-            if (!noHalftone) {
-                halftoneWord = halftoneLongAt(dy + i - 1);
+            final long halftoneWord = noHalftone ? ALL_ONES : halftoneLongAt(dy + i);
+            if (i == 0 || halftoneWord != rowWord) {
+                Arrays.fill(row, 0, count, (int) halftoneWord);
+                rowWord = halftoneWord;
             }
-            destMask = mask1;
-            long destWord = dstLongAt(destIndex);
-            long mergeWord = mergeFnwith.applyAsLong(halftoneWord, destWord);
-            destWord = destMask & mergeWord | destWord & ~destMask;
-            dstLongAtput(destIndex, destWord);
-            destIndex += 4;
-            destMask = ALL_ONES;
-            if (combinationRule == 3) {
-                /* Special inner loop for STORE */
-                if (nWords > 2 && destBits instanceof final int[] destWords) {
-                    final int fromWord = (int) (destIndex >>> 2);
-                    Arrays.fill(destWords, fromWord, fromWord + nWords - 2, (int) halftoneWord);
-                    destIndex += (nWords - 2) * 4;
-                } else {
-                    destWord = halftoneWord;
-                    for (int word = 2; word < nWords; word++) {
-                        dstLongAtput(destIndex, destWord);
-                        destIndex += 4;
-                    }
-                }
-            } else {
-                /* Normal inner loop does merge */
-                for (int word = 2; word < nWords; word++) {
-                    /* Normal inner loop does merge */
-                    destWord = dstLongAt(destIndex);
-                    mergeWord = mergeFnwith.applyAsLong(halftoneWord, destWord);
-                    dstLongAtput(destIndex, mergeWord);
-                    destIndex += 4;
-                }
+            mergeRow(rule, row, destRowIndex, mask1, mask2, false);
+            destRowIndex += destPitchWords;
+        }
+    }
+
+    /** alphaBlend:with: of one source word with each word, with the products of the source computed once. */
+    private static void fillAlphaBlend(final long sourceWord, final int[] dest, final int destStart, final int count) {
+        final long alpha = sourceWord >>> 24;
+        if (alpha == 0xFF) {
+            Arrays.fill(dest, destStart, destStart + count, (int) sourceWord);
+        } else if (alpha != 0) {
+            final long unAlpha = 0xFF - alpha;
+            final long sourceRB = (sourceWord & 0xFF00FF) * alpha + 0x800080;
+            final long sourceAG = ((sourceWord >>> 8 | 0xFF0000) & 0xFF00FF) * alpha + 0x800080;
+            for (int i = destStart; i < destStart + count; i++) {
+                final long destWord = Integer.toUnsignedLong(dest[i]);
+                long blendRB = sourceRB + (destWord & 0xFF00FF) * unAlpha;
+                long blendAG = sourceAG + (destWord >>> 8 & 0xFF00FF) * unAlpha;
+                blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
+                blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
+                dest[i] = (int) (blendRB | blendAG << 8);
             }
-            if (nWords > 1) {
-                destMask = mask2;
-                destWord = dstLongAt(destIndex);
-                mergeWord = mergeFnwith.applyAsLong(halftoneWord, destWord);
-                destWord = destMask & mergeWord | destWord & ~destMask;
-                dstLongAtput(destIndex, destWord);
-                destIndex += 4;
-            }
-            destIndex += destDelta;
         }
     }
 
@@ -1315,30 +1512,26 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyLoopPixMap */
     private void copyLoopPixMap() {
-        long halftoneWord = 0;
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
-        assert mergeFnwith != null : "Unexpected `null` value";
+        final int rule = combinationRule;
         sourcePPW = div(32, sourceDepth);
         final long sourcePixMask = MASK_TABLE[sourceDepth];
         final long destPixMask = MASK_TABLE[destDepth];
         final int mapperFlags = cmFlags & ~COLOR_MAP_NEW_STYLE;
-        sourceIndex = (long) sy * sourcePitch + (div(sx, sourcePPW) << 2);
-        final int scrStartBits = sourcePPW - (sx & sourcePPW - 1);
-        final int nSourceIncs;
-        if (bbW < scrStartBits) {
-            nSourceIncs = 0;
-        } else {
-            nSourceIncs = div(bbW - scrStartBits, sourcePPW) + 1;
-        }
-        /* Note following two items were already calculated in destmask setup! */
-        sourceDelta = sourcePitch - (nSourceIncs << 2);
-        int startBits = destPPW - (dx & destPPW - 1);
-        final int endBits = (dx + bbW - 1 & destPPW - 1) + 1;
+        /*
+         * This loop always goes from left to right, so undo what checkSourceOverlap did to the
+         * positions for a copy within a form. The rows are processed in the direction of vDir.
+         */
+        final int leftSx = hDir > 0 ? sx : sx - (bbW - 1);
+        final int leftDx = hDir > 0 ? dx : dx - (bbW - 1);
+        final long firstMask = leftMask();
+        final long lastMask = rightMask();
+        int startBits = destPPW - (leftDx & destPPW - 1);
+        final int endBits = (leftDx + bbW - 1 & destPPW - 1) + 1;
         if (bbW < startBits) {
             startBits = bbW;
         }
-        int srcShift = (sx & sourcePPW - 1) * sourceDepth;
-        int dstShift = (dx & destPPW - 1) * destDepth;
+        int srcShift = (leftSx & sourcePPW - 1) * sourceDepth;
+        int dstShift = (leftDx & destPPW - 1) * destDepth;
         int srcShiftInc = sourceDepth;
         int dstShiftInc = destDepth;
         int dstShiftLeft = 0;
@@ -1351,49 +1544,48 @@ public final class BitBlt {
             dstShiftInc = -dstShiftInc;
             dstShiftLeft = 32 - destDepth;
         }
-        if (noHalftone) {
-            halftoneWord = ALL_ONES;
-        }
+        final int count = nWords;
+        final int[] row = sourceRowOfSize(count);
+        /* Pixels of a 32-bit destination that are only looked up in the color map are fetched in a tighter loop. */
+        final boolean lookupOnly = destDepth == 32 && mapperFlags == (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART) && sourceBits instanceof int[];
+        long sourceRowIndex = (long) sy * (sourcePitch >> 2) + div(leftSx, sourcePPW);
+        long destRowIndex = (long) dy * (destPitch >> 2) + div(leftDx, destPPW);
+        int y = dy;
         for (int i = 1; i <= bbH; i++) {
             /* here is the vertical loop */
-            if (!noHalftone) {
-                halftoneWord = halftoneLongAt(dy + i - 1);
-            }
-            srcBitShift = srcShift;
-            dstBitShift = dstShift;
-            destMask = mask1;
-            /* Here is the horizontal loop... */
-            int nPix = startBits;
-            int words = nWords;
-            do {
-                /* align next word to leftmost pixel */
-                final long skewWord = pickSourcePixelsflagssrcMaskdestMasksrcShiftIncdstShiftInc(nPix, mapperFlags, sourcePixMask, destPixMask, srcShiftInc, dstShiftInc);
-                dstBitShift = dstShiftLeft;
-                if (destMask == ALL_ONES) {
-                    /* avoid read-modify-write */
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, dstLongAt(destIndex));
-                    dstLongAtput(destIndex, destMask & mergeWord);
-                } else {
-                    /* General version using dest masking */
-                    long destWord = dstLongAt(destIndex);
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord & destMask);
-                    destWord = destMask & mergeWord | destWord & ~destMask;
-                    dstLongAtput(destIndex, destWord);
+            final long halftoneWord = noHalftone ? ALL_ONES : halftoneLongAt(y);
+            y += vDir;
+            if (lookupOnly) {
+                final int[] sourceWords = (int[]) sourceBits;
+                final int[] lookupTable = cmLookupTable;
+                final int lookupMask = cmMask & (int) sourcePixMask;
+                int index = (int) sourceRowIndex;
+                int sourceWord = sourceWords[index];
+                int shift = srcShift;
+                for (int word = 0; word < count; word++) {
+                    row[word] = lookupTable[sourceWord >>> shift & lookupMask] & (int) halftoneWord;
+                    if (((shift += srcShiftInc) & 0xFFFFFFE0) != 0 && word + 1 < count) {
+                        shift = sourceMSB ? shift + 32 : shift - 32;
+                        sourceWord = sourceWords[++index];
+                    }
                 }
-                destIndex += 4;
-                if (words == 2) {
+            } else {
+                sourceIndex = sourceRowIndex << 2;
+                srcBitShift = srcShift;
+                dstBitShift = dstShift;
+                /* Here is the horizontal loop... */
+                int nPix = startBits;
+                for (int word = 0; word < count; word++) {
+                    /* align next word to leftmost pixel */
+                    row[word] = (int) (pickSourcePixelsflagssrcMaskdestMasksrcShiftIncdstShiftInc(nPix, mapperFlags, sourcePixMask, destPixMask, srcShiftInc, dstShiftInc) & halftoneWord);
+                    dstBitShift = dstShiftLeft;
                     /* e.g., is the next word the last word? */
-                    /* set mask for last word in this row */
-                    destMask = mask2;
-                    nPix = endBits;
-                } else {
-                    /* use fullword mask for inner loop */
-                    destMask = ALL_ONES;
-                    nPix = destPPW;
+                    nPix = word == count - 2 ? endBits : destPPW;
                 }
-            } while (--words > 0);
-            sourceIndex += sourceDelta;
-            destIndex += destDelta;
+            }
+            mergeRow(rule, row, destRowIndex, firstMask, lastMask, true);
+            sourceRowIndex += (sourcePitch >> 2) * vDir;
+            destRowIndex += (destPitch >> 2) * vDir;
         }
     }
 
@@ -1684,54 +1876,60 @@ public final class BitBlt {
         return formPointer == NilObject.SINGLETON || combinationRule == 0 || combinationRule == 5 || combinationRule == 10 || combinationRule == 15;
     }
 
-    /* BitBltSimulation>>#initBBOpTable */
-    private void initBBOpTable() {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
-        opTable[0 + 1] = BitBlt::clearWordwith;
-        opTable[1 + 1] = BitBlt::bitAndwith;
-        opTable[2 + 1] = BitBlt::bitAndInvertwith;
-        opTable[3 + 1] = BitBlt::sourceWordwith;
-        opTable[4 + 1] = BitBlt::bitInvertAndwith;
-        opTable[5 + 1] = BitBlt::destinationWordwith;
-        opTable[6 + 1] = BitBlt::bitXorwith;
-        opTable[7 + 1] = BitBlt::bitOrwith;
-        opTable[8 + 1] = BitBlt::bitInvertAndInvertwith;
-        opTable[9 + 1] = BitBlt::bitInvertXorwith;
-        opTable[10 + 1] = BitBlt::bitInvertDestinationwith;
-        opTable[11 + 1] = BitBlt::bitOrInvertwith;
-        opTable[12 + 1] = BitBlt::bitInvertSourcewith;
-        opTable[13 + 1] = BitBlt::bitInvertOrwith;
-        opTable[14 + 1] = BitBlt::bitInvertOrInvertwith;
-        opTable[15 + 1] = BitBlt::destinationWordwith;
-        opTable[16 + 1] = BitBlt::destinationWordwith;
-        opTable[17 + 1] = BitBlt::destinationWordwith;
-        opTable[18 + 1] = BitBlt::addWordwith;
-        opTable[19 + 1] = BitBlt::subWordwith;
-        opTable[20 + 1] = this::rgbAddwith;
-        opTable[21 + 1] = this::rgbSubwith;
-        opTable[22 + 1] = this::oLDrgbDiffwith;
-        opTable[23 + 1] = this::oLDtallyIntoMapwith;
-        opTable[24 + 1] = BitBlt::alphaBlendwith;
-        opTable[25 + 1] = this::pixPaintwith;
-        opTable[26 + 1] = this::pixMaskwith;
-        opTable[27 + 1] = this::rgbMaxwith;
-        opTable[28 + 1] = this::rgbMinwith;
-        opTable[29 + 1] = this::rgbMinInvertwith;
-        opTable[30 + 1] = this::alphaBlendConstwith;
-        opTable[31 + 1] = this::alphaPaintConstwith;
-        opTable[32 + 1] = this::rgbDiffwith;
-        opTable[33 + 1] = this::tallyIntoMapwith;
-        opTable[34 + 1] = BitBlt::alphaBlendScaledwith;
-        opTable[35 + 1] = BitBlt::alphaBlendScaledwith;
-        opTable[36 + 1] = BitBlt::alphaBlendScaledwith;
-        opTable[37 + 1] = this::rgbMulwith;
-        opTable[38 + 1] = this::pixSwapwith;
-        opTable[39 + 1] = this::pixClearwith;
-        opTable[40 + 1] = this::fixAlphawith;
-        opTable[41 + 1] = this::rgbComponentAlphawith;
-        opTable[42 + 1] = BitBlt::alphaScalewith;
-        opTable[43 + 1] = BitBlt::alphaUnscalewith;
-        opTable[44 + 1] = BitBlt::alphaBlendUnscaledwith;
+    /* BitBltSimulation>>#mergeFn:with: (instead of the opTable of BitBltSimulation>>#initBBOpTable) */
+    /**
+     * The OpenSmalltalk VM calls the merge function of a rule through a table of function pointers.
+     * This is used for single words, mergeWords has the loops for whole rows.
+     */
+    private long mergewith(final int rule, final long sourceWord, final long destinationWord) {
+        return switch (rule) {
+            case 0 -> clearWordwith(sourceWord, destinationWord);
+            case 1 -> bitAndwith(sourceWord, destinationWord);
+            case 2 -> bitAndInvertwith(sourceWord, destinationWord);
+            case 3 -> sourceWordwith(sourceWord, destinationWord);
+            case 4 -> bitInvertAndwith(sourceWord, destinationWord);
+            case 5 -> destinationWordwith(sourceWord, destinationWord);
+            case 6 -> bitXorwith(sourceWord, destinationWord);
+            case 7 -> bitOrwith(sourceWord, destinationWord);
+            case 8 -> bitInvertAndInvertwith(sourceWord, destinationWord);
+            case 9 -> bitInvertXorwith(sourceWord, destinationWord);
+            case 10 -> bitInvertDestinationwith(sourceWord, destinationWord);
+            case 11 -> bitOrInvertwith(sourceWord, destinationWord);
+            case 12 -> bitInvertSourcewith(sourceWord, destinationWord);
+            case 13 -> bitInvertOrwith(sourceWord, destinationWord);
+            case 14 -> bitInvertOrInvertwith(sourceWord, destinationWord);
+            case 15 -> destinationWordwith(sourceWord, destinationWord);
+            case 16 -> destinationWordwith(sourceWord, destinationWord);
+            case 17 -> destinationWordwith(sourceWord, destinationWord);
+            case 18 -> addWordwith(sourceWord, destinationWord);
+            case 19 -> subWordwith(sourceWord, destinationWord);
+            case 20 -> rgbAddwith(sourceWord, destinationWord);
+            case 21 -> rgbSubwith(sourceWord, destinationWord);
+            case 22 -> oLDrgbDiffwith(sourceWord, destinationWord);
+            case 23 -> oLDtallyIntoMapwith(sourceWord, destinationWord);
+            case 24 -> alphaBlendwith(sourceWord, destinationWord);
+            case 25 -> pixPaintwith(sourceWord, destinationWord);
+            case 26 -> pixMaskwith(sourceWord, destinationWord);
+            case 27 -> rgbMaxwith(sourceWord, destinationWord);
+            case 28 -> rgbMinwith(sourceWord, destinationWord);
+            case 29 -> rgbMinInvertwith(sourceWord, destinationWord);
+            case 30 -> alphaBlendConstwith(sourceWord, destinationWord);
+            case 31 -> alphaPaintConstwith(sourceWord, destinationWord);
+            case 32 -> rgbDiffwith(sourceWord, destinationWord);
+            case 33 -> tallyIntoMapwith(sourceWord, destinationWord);
+            case 34 -> alphaBlendScaledwith(sourceWord, destinationWord);
+            case 35 -> alphaBlendScaledwith(sourceWord, destinationWord);
+            case 36 -> alphaBlendScaledwith(sourceWord, destinationWord);
+            case 37 -> rgbMulwith(sourceWord, destinationWord);
+            case 38 -> pixSwapwith(sourceWord, destinationWord);
+            case 39 -> pixClearwith(sourceWord, destinationWord);
+            case 40 -> fixAlphawith(sourceWord, destinationWord);
+            case 41 -> rgbComponentAlphawith(sourceWord, destinationWord);
+            case 42 -> alphaScalewith(sourceWord, destinationWord);
+            case 43 -> alphaUnscalewith(sourceWord, destinationWord);
+            case 44 -> alphaBlendUnscaledwith(sourceWord, destinationWord);
+            default -> throw SqueakException.create("Unexpected combination rule:", rule);
+        };
     }
 
     /* BitBltSimulation>>#initDither8Lookup */
@@ -1745,8 +1943,7 @@ public final class BitBlt {
     }
 
     /* BitBltSimulation>>#initialiseModule */
-    private void initialiseModule() {
-        initBBOpTable();
+    private static void initialiseModule() {
         initDither8Lookup();
     }
 
@@ -3757,7 +3954,10 @@ public final class BitBlt {
                 setupColorMasksFromto(8, cmBitsPerColor);
             }
         }
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
+        final int rule = combinationRule;
+        final int count = nWords;
+        final int[] row = sourceRowOfSize(count);
+        long destRowIndex = destIndex >> 2;
         final int mapperFlags = cmFlags & ~COLOR_MAP_NEW_STYLE;
         final int dstShiftInc;
         final int dstShiftLeft;
@@ -3799,11 +3999,9 @@ public final class BitBlt {
             if (!noHalftone) {
                 halftoneWord = halftoneLongAt(dy + i - 1);
             }
-            destMask = mask1;
             /* Here is the inner loop... */
             int nPix = startBits;
-            int wordsLeft = nWords;
-            do {
+            for (int word = 0; word < count; word++) {
                 final long skewWord;
                 if (smoothingCount == 1) {
                     /* Faster if not smoothing */
@@ -3813,40 +4011,17 @@ public final class BitBlt {
                     skewWord = warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(nPix, xDelta, yDelta, deltaP12x, deltaP12y, sourceMap, sourceMapIsWords, smoothingCount,
                                     dstShiftInc);
                 }
+                row[word] = (int) (skewWord & halftoneWord);
                 dstBitShift = dstShiftLeft;
-                if (destMask == ALL_ONES) {
-                    /* avoid read-modify-write */
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, dstLongAt(destIndex));
-                    /* begin dstLongAt:put: */
-                    dstLongAtput(destIndex, destMask & mergeWord);
-                } else {
-                    /* General version using dest masking */
-                    /* begin dstLongAt: */
-                    long destWord = dstLongAt(destIndex);
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord & destMask);
-                    destWord = destMask & mergeWord | destWord & ~destMask;
-                    /* begin dstLongAt:put: */
-                    dstLongAtput(destIndex, destWord);
-                }
-                /* begin incDestIndex: */
-                destIndex += 4;
-                if (wordsLeft == 2) {
-                    /* e.g., is the next word the last word? */
-                    /* set mask for last word in this row */
-                    destMask = mask2;
-                    nPix = endBits;
-                } else {
-                    /* use fullword mask for inner loop */
-                    destMask = ALL_ONES;
-                    nPix = destPPW;
-                }
-            } while (--wordsLeft > 0);
+                /* e.g., is the next word the last word? */
+                nPix = word == count - 2 ? endBits : destPPW;
+            }
+            mergeRow(rule, row, destRowIndex, mask1, mask2, true);
+            destRowIndex += destPitch >> 2;
             pAx += deltaP12x;
             pAy += deltaP12y;
             pBx += deltaP43x;
             pBy += deltaP43y;
-            /* begin incDestIndex: */
-            destIndex += destDelta;
         }
     }
 
