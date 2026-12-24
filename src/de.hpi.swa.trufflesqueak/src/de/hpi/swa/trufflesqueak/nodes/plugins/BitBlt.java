@@ -989,7 +989,8 @@ public final class BitBlt {
         final long skewMask;
         if (skew < 0) {
             unskew = skew + 32;
-            skewMask = shl(ALL_ONES, -skew);
+            /* skewMask is an unsigned 32-bit value. */
+            skewMask = shl(ALL_ONES, -skew) & ALL_ONES;
         } else {
             if (skew == 0) {
                 unskew = 0;
