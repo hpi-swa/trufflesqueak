@@ -456,7 +456,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     protected abstract static class PrimGetAttributeNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "index == cachedIndex", limit = "1")
         protected final AbstractSqueakObject doGetCached(@SuppressWarnings("unused") final Object receiver, @SuppressWarnings("unused") final long index,
-                        @Cached("toIntExact(index)") final int cachedIndex) {
+                        @Cached("index") final long cachedIndex) {
             return getContext().getSystemAttribute(cachedIndex);
         }
 
@@ -464,7 +464,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         @ReportPolymorphism.Megamorphic
         @Specialization(replaces = "doGetCached")
         protected final AbstractSqueakObject doGet(@SuppressWarnings("unused") final Object receiver, final long index) {
-            return getContext().getSystemAttribute((int) index);
+            return getContext().getSystemAttribute(index);
         }
     }
 
