@@ -1373,7 +1373,22 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
             return receiver.getLong(index - 1);
         }
 
-        @Fallback
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isBooleanType()", "isInBounds(index, receiver.getBooleanLength())", "hasBooleanAt(receiver, index)"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static boolean doBooleans(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions) {
+            return receiver.getByte(index - 1) == ArrayObject.BOOLEAN_TRUE_TAG;
+        }
+
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isEmptyType()", "isInBounds(index, receiver.getEmptyLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static Object doEmpty(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, @SuppressWarnings("unused") final ArrayObject receiver, @SuppressWarnings("unused") final long index,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions) {
+            return NilObject.SINGLETON;
+        }
+
+        /* Not a fallback: its guard would have to check the cached guards of the other specializations. */
+        @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final Object receiver, final Object arg1,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -1405,7 +1420,15 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
             return value;
         }
 
-        @Fallback
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isBooleanType()", "isInBounds(index, receiver.getBooleanLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static boolean doBooleans(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index, final boolean value,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 2, 61)", dimensions = 1) final Assumption[] assumptions) {
+            receiver.setByte(index - 1, value ? ArrayObject.BOOLEAN_TRUE_TAG : ArrayObject.BOOLEAN_FALSE_TAG);
+            return value;
+        }
+
+        @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final Object receiver, final Object arg1, final Object arg2,
                         @Bind final Node node,
                         @Cached(value = "createDispatch2(selector)", uncached = "noDispatch2()") final Dispatch2Node dispatchNode,

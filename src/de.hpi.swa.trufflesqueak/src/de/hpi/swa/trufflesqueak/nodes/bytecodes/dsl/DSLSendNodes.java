@@ -140,6 +140,11 @@ public final class DSLSendNodes {
         return !ArrayObject.isLongNilTag(array.getLong(index - 1));
     }
 
+    /** Whether the element at the one-based index (which is in bounds) of an array of booleans is not nil. */
+    public static boolean hasBooleanAt(final ArrayObject array, final long index) {
+        return array.getByte(index - 1) != ArrayObject.BOOLEAN_NIL_TAG;
+    }
+
     /** Number of layouts per instance variable access before it uses the generic nodes. */
     public static final int POINTERS_LAYOUT_LIMIT = 3;
 

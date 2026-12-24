@@ -141,6 +141,15 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static final boolean USE_FUSED_SENDS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-fused-sends");
     private static final boolean USE_VIRTUAL_SLOTS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-virtual-slots");
     private static final boolean USE_IF_REGIONS = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-if-regions");
+    /* Read at run time (also in native images), for experiments. */
+    private static Boolean useArrayOperations;
+
+    private static boolean useArrayOperations() {
+        if (useArrayOperations == null) {
+            useArrayOperations = !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-array-operations");
+        }
+        return useArrayOperations;
+    }
 
     /** For debugging: dump the bytecode of methods whose name contains the given string. */
     private static final String DUMP_FILTER = System.getProperty("trufflesqueak.bytecode-dsl.dump");
@@ -216,6 +225,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
      * These values are neither in their stack slots nor on the operand stack.
      */
     private ArrayList<Object> fusedOperands;
+    /** The stack slot of the (outermost) deferred expression that is being emitted, or -1. */
+    private int emittingSlot = -1;
     private BytecodeLabel[] stateLabels;
     private BytecodeLabel continueLabel;
     private int currentState;
@@ -746,6 +757,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         deferredTest = null;
         deferredSource = null;
         deferredRecipe = null;
+        emittingSlot = -1;
         operandStack = null;
         fusedOperands = null;
         stateLabels = null;
@@ -985,11 +997,18 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         } else {
             assert deferred[slot] == null;
             deferred[slot] = () -> {
+                final boolean isOutermost = emittingSlot < 0;
+                if (isOutermost) {
+                    emittingSlot = slot;
+                }
                 /* An expression pops its operands from the operand stack. */
                 final int depth = operandStack.size();
                 expression.run();
                 while (operandStack.size() > depth) {
                     operandStack.removeLast();
+                }
+                if (isOutermost) {
+                    emittingSlot = -1;
                 }
             };
         }
@@ -1086,9 +1105,14 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             return; // all values are in their stack slots
         }
         final ArrayList<Object> entries = new ArrayList<>();
-        for (int slot = 0; slot < limit; slot++) {
+        /*
+         * Only the deferred values below the expression that is being emitted exist when the
+         * operation executes. The slots above have been reused for values that are pushed later.
+         */
+        final int deferredLimit = emittingSlot >= 0 ? Math.min(emittingSlot, limit) : limit;
+        for (int slot = 0; slot < deferredLimit; slot++) {
             if (deferred[slot] != null) {
-                assert deferredRecipe[slot] != null : "Value must have been spilled or emitted";
+                assert deferredRecipe[slot] != null : "Value must have been spilled or emitted: slot " + slot + " below " + limit + " at pc " + pc + " in " + code;
                 entries.add(slot);
                 entries.add(deferredRecipe[slot]);
             }
@@ -1574,6 +1598,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
      */
     private void spillLargeVariadic(final Runnable[] operands, final int firstSlot) {
         if (operands.length > MAX_VARIADIC_OPERANDS_ON_STACK && !(isResumption || isGeneric)) {
+            /* The operands are evaluated now: everything below must be evaluated first. */
+            flush(firstSlot);
             for (int i = 0; i < operands.length; i++) {
                 final int slot = firstSlot + i;
                 b.beginStoreLocal(stack[slot]);
@@ -1811,18 +1837,28 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static boolean isSpecialOperation(final int specialIndex, final int numArgs) {
         return switch (specialIndex) {
             case SPECIAL_ADD, SPECIAL_SUBTRACT, SPECIAL_LESS_THAN, SPECIAL_GREATER_THAN, SPECIAL_LESS_OR_EQUAL, SPECIAL_GREATER_OR_EQUAL, SPECIAL_EQUAL, SPECIAL_NOT_EQUAL, SPECIAL_MULTIPLY, SPECIAL_DIV, //
-                SPECIAL_DIVIDE, SPECIAL_MOD, SPECIAL_BIT_SHIFT, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_AT, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
-            case SPECIAL_AT_PUT -> numArgs == 2;
+                SPECIAL_DIVIDE, SPECIAL_MOD, SPECIAL_BIT_SHIFT, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
+            case SPECIAL_AT -> useArrayOperations() && !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-at") && numArgs == 1;
+            case SPECIAL_AT_PUT -> useArrayOperations() && !Boolean.getBoolean("trufflesqueak.bytecode-dsl.no-at-put") && numArgs == 2;
             case SPECIAL_SIZE, SPECIAL_CLASS, SPECIAL_VALUE -> numArgs == 0;
             default -> false;
         };
     }
 
-    /** Whether the instruction may check for interrupts itself because it performs a real send. */
+    /**
+     * Whether the instruction counts as a send that makes an interrupt check in a loop unnecessary.
+     * This follows the legacy interpreters (see AbstractInterpreterNode#isFastPathedMessageSend and
+     * #maybeEnabledCheckForInterruptsInLoop), so that the same loops check for interrupts: an
+     * interrupt check is expensive in compiled code because it kills all memory locations.
+     */
     private static boolean isRealSend(final Instruction insn) {
         return switch (insn.kind) {
             case SqueakBytecodeIR.SEND, SqueakBytecodeIR.SEND_SUPER -> true;
-            case SqueakBytecodeIR.SEND_SPECIAL -> !isSpecialOperation(insn.a, insn.b);
+            case SqueakBytecodeIR.SEND_SPECIAL -> switch (insn.a) {
+                case SPECIAL_ADD, SPECIAL_SUBTRACT, SPECIAL_LESS_THAN, SPECIAL_GREATER_THAN, SPECIAL_LESS_OR_EQUAL, SPECIAL_GREATER_OR_EQUAL, SPECIAL_EQUAL, SPECIAL_NOT_EQUAL, SPECIAL_MULTIPLY, //
+                    SPECIAL_DIV, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_SIZE, SPECIAL_IDENTICAL, SPECIAL_CLASS, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE, SPECIAL_VALUE_WITH_ARG -> false;
+                default -> true;
+            };
             default -> false;
         };
     }

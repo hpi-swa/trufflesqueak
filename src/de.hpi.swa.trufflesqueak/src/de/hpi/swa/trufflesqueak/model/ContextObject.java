@@ -628,7 +628,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         final int numArgs = value.getNumArgs();
         final int numCopied = value.getNumCopied();
         final int expectedFrameArgumentSize = FrameAccess.expectedArgumentSize(numArgs);
-        final int oldArgsLength = oldFrame.getArguments().length;
+        /* Not the arguments length: frames can have additional arguments (see FrameAccess). */
+        final int oldArgsLength = FrameAccess.expectedArgumentSize(FrameAccess.getNumArguments(oldFrame));
         final Object[] arguments = Arrays.copyOf(oldFrame.getArguments(), expectedFrameArgumentSize + numCopied);
         if (oldArgsLength < expectedFrameArgumentSize) {
             /*
@@ -682,9 +683,13 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     @TruffleBoundary
     public Object atTemp(final int index) {
         final MaterializedFrame frame = getTruffleFrame();
-        final Object[] args = frame.getArguments();
-        if (FrameAccess.getArgumentStartIndex() + index < args.length) {
-            return args[FrameAccess.getArgumentStartIndex() + index];
+        /* Not derived from the arguments length: frames can have additional arguments (see FrameAccess). */
+        final int numArgs = FrameAccess.getNumArguments(frame);
+        if (index < numArgs && FrameAccess.BYTECODE_DSL) {
+            /* Arguments and copied values are usually only stored in the frame arguments. */
+            return NilObject.nullToNil(FrameAccess.getStackValue(frame, index));
+        } else if (index < numArgs) {
+            return frame.getArguments()[FrameAccess.getArgumentStartIndex() + index];
         } else if (index < FrameAccess.getStackPointer(frame)) {
             return NilObject.nullToNil(FrameAccess.getStackValue(frame, index));
         } else {
@@ -706,9 +711,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     @TruffleBoundary
     public void atTempPut(final int index, final Object value) {
         final MaterializedFrame frame = getOrCreateTruffleFrame();
-        final Object[] args = frame.getArguments();
-        if (FrameAccess.getArgumentStartIndex() + index < args.length) {
-            args[FrameAccess.getArgumentStartIndex() + index] = value;
+        if (!FrameAccess.BYTECODE_DSL && index < FrameAccess.getNumArguments(frame)) {
+            frame.getArguments()[FrameAccess.getArgumentStartIndex() + index] = value;
         }
         FrameAccess.setStackValue(frame, index, value);
     }

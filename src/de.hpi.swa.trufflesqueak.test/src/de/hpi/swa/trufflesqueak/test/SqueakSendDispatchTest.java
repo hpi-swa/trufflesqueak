@@ -15,12 +15,15 @@ import java.util.List;
 
 import org.junit.Test;
 
+import com.oracle.truffle.api.bytecode.Instruction;
 import com.oracle.truffle.api.nodes.NodeUtil;
 import com.oracle.truffle.api.nodes.RootNode;
 
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeRootNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
+import de.hpi.swa.trufflesqueak.util.FrameAccess;
 
 /**
  * Tests the inline caches of send sites: receiver classes that resolve to the same method share
@@ -34,6 +37,16 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
     /** Defines {@code Object>>sender} with a single send of {@code probe} to its argument. */
     private static void defineSender(final String sender, final String probe) {
         patchMethod("Object", sender + ":", sender + ": x ^ x " + probe);
+        if (FrameAccess.BYTECODE_DSL) {
+            /* Send nodes only exist in the cached tier of the Bytecode DSL interpreter. */
+            final CompiledCodeObject method = (CompiledCodeObject) evaluate("Object >> #" + sender + ":");
+            context.enter();
+            try {
+                ((SqueakBytecodeRootNode) method.getCallTarget().getRootNode()).getBytecodeNode().setUncachedThreshold(0);
+            } finally {
+                context.leave();
+            }
+        }
     }
 
     private static boolean sendToAll(final String sender, final String expectedResults) {
@@ -46,13 +59,24 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         try {
             final RootNode rootNode = method.getCallTarget().getRootNode();
             final List<Dispatch0Node> nodes = new ArrayList<>();
-            /* Send nodes are not regular children of the interpreter node. */
-            NodeUtil.findAllNodeInstances(rootNode, AbstractInterpreterNode.class).getFirst().visitDataNodes(n -> {
-                if (n instanceof final Dispatch0Node sendNode) {
-                    nodes.add(sendNode);
+            if (FrameAccess.BYTECODE_DSL) {
+                /* The nodes of operations are not regular children of the bytecode node. */
+                for (final Instruction instruction : ((SqueakBytecodeRootNode) rootNode).getBytecodeNode().getInstructionsAsList()) {
+                    for (final Instruction.Argument argument : instruction.getArguments()) {
+                        if (argument.getKind() == Instruction.Argument.Kind.NODE_PROFILE && argument.asCachedNode() != null) {
+                            nodes.addAll(NodeUtil.findAllNodeInstances(argument.asCachedNode(), Dispatch0Node.class));
+                        }
+                    }
                 }
-                return true;
-            });
+            } else {
+                /* Send nodes are not regular children of the interpreter node. */
+                NodeUtil.findAllNodeInstances(rootNode, AbstractInterpreterNode.class).getFirst().visitDataNodes(n -> {
+                    if (n instanceof final Dispatch0Node sendNode) {
+                        nodes.add(sendNode);
+                    }
+                    return true;
+                });
+            }
             return nodes.stream().filter(n -> n.getSelector().asStringUnsafe().equals(probe)).findFirst().orElseThrow();
         } finally {
             context.leave();

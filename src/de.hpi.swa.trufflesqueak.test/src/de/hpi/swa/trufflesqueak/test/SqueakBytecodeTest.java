@@ -18,6 +18,7 @@ import java.util.List;
 
 import org.junit.Test;
 import com.oracle.truffle.api.Truffle;
+import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
@@ -41,6 +42,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
+import de.hpi.swa.trufflesqueak.util.FrameAccess.DSLFrameInfo;
 
 @SuppressWarnings("static-method")
 public final class SqueakBytecodeTest extends AbstractSqueakTestCaseWithDummyImage {
@@ -826,12 +828,16 @@ public final class SqueakBytecodeTest extends AbstractSqueakTestCaseWithDummyIma
         assertSame(image.arrayClass, runMethod(method, NilObject.SINGLETON));
     }
 
+    private static Object codeOf(final FrameDescriptor frameDescriptor) {
+        return frameDescriptor.getInfo() instanceof final DSLFrameInfo info ? info.getCode() : frameDescriptor.getInfo();
+    }
+
     @Test
     public void testCopiedMethodHasItsOwnFrameDescriptor() {
         final CompiledCodeObject original = makeMethod(makeHeaderWord(0, 0, 2, false, false), new Object[0], 0x7C);
-        assertSame(original, original.getFrameDescriptor().getInfo());
+        assertSame(original, codeOf(original.getFrameDescriptor()));
         final CompiledCodeObject copy = new CompiledCodeObject(original); // as by shallowCopy
-        assertSame(copy, copy.getFrameDescriptor().getInfo());
+        assertSame(copy, codeOf(copy.getFrameDescriptor()));
     }
 
     @Test
