@@ -57,6 +57,7 @@ import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject.CompiledCodeHeaderUtils;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.EphemeronObject;
+import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -1424,11 +1425,19 @@ public final class SqueakImageContext {
         assert SqueakGuards.isFraction(fraction, inlineTarget);
         final Object numerator = readNode.execute(fraction, ObjectLayouts.FRACTION.NUMERATOR);
         final Object denominator = readNode.execute(fraction, ObjectLayouts.FRACTION.DENOMINATOR);
-        if (numerator instanceof final Long n && denominator instanceof final Long d) {
+        if (numerator instanceof final Long n && denominator instanceof final Long d && isExactDouble(n) && isExactDouble(d)) {
+            // Both conversions are exact, so that the quotient is rounded only once.
             return n / (double) d;
         }
-        // Let Smalltalk handle fractions containing LargeIntegers, including overflow in asFloat.
+        /*
+         * Let Smalltalk handle fractions containing LargeIntegers, including overflow in asFloat,
+         * and fractions whose numerator or denominator cannot be converted exactly.
+         */
         throw PrimitiveFailed.GENERIC_ERROR;
+    }
+
+    private static boolean isExactDouble(final long value) {
+        return -(1L << FloatObject.PRECISION) <= value && value <= 1L << FloatObject.PRECISION;
     }
 
     public NativeObject asByteArray(final byte[] bytes) {
