@@ -18,6 +18,7 @@ import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
+import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -102,11 +103,14 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
+    @ImportStatic(SqueakIOConstants.class)
     @SqueakPrimitive(indices = 94)
     protected abstract static class PrimGetNextEventNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization
-        protected final PointersObject doGetNext(final PointersObject eventSensor, final ArrayObject targetArray) {
+        @Specialization(guards = "arraySizeNode.execute(node, targetArray) == EVENT_SIZE", limit = "1")
+        protected final PointersObject doGetNext(final PointersObject eventSensor, final ArrayObject targetArray,
+                        @SuppressWarnings("unused") @Bind final Node node,
+                        @SuppressWarnings("unused") @Cached final ArrayObjectSizeNode arraySizeNode) {
             final SqueakDisplay display = getContext().getDisplay();
             if (display != null) {
                 final long[] event = display.getNextEvent();
