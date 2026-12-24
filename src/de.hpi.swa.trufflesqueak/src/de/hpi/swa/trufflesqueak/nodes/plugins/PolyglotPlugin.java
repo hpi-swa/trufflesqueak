@@ -969,7 +969,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveWriteArrayElement")
     protected abstract static class PrimWriteArrayElementNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = {"lib.isArrayElementWritable(object, index)"}, limit = "3")
+        @Specialization(guards = {"lib.isArrayElementWritable(object, to0(index))"}, limit = "3")
         protected static final Object doWrite(@SuppressWarnings("unused") final Object receiver, final Object object, final long index, final Object value,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
