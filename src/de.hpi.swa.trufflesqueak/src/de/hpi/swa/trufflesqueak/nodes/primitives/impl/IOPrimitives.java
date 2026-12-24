@@ -269,20 +269,22 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
                     storeStateInReceiver(pointersWriteNode, receiver, scanDestX, scanLastIndex);
                     return stopReason;
                 }
-                final long glyphIndex = (long) arrayReadNode.execute(node, scanMap, ascii);
-                if (glyphIndex < 0 || glyphIndex > maxGlyph) {
-                    throw PrimitiveFailed.andTransferToInterpreter();
+                if (!(arrayReadNode.execute(node, scanMap, ascii) instanceof final Long glyphIndex) || glyphIndex < 0 || glyphIndex > maxGlyph) {
+                    throw PrimitiveFailed.throwBadIndexInInterpreter();
                 }
-                final long sourceX1;
-                final long sourceX2;
-                sourceX1 = (long) arrayReadNode.execute(node, scanXTable, glyphIndex);
-                sourceX2 = (long) arrayReadNode.execute(node, scanXTable, glyphIndex + 1);
+                if (!(arrayReadNode.execute(node, scanXTable, glyphIndex) instanceof final Long sourceX1) ||
+                                !(arrayReadNode.execute(node, scanXTable, glyphIndex + 1) instanceof final Long sourceX2)) {
+                    throw PrimitiveFailed.throwBadIndexInInterpreter();
+                }
                 final long nextDestX = scanDestX + sourceX2 - sourceX1;
                 if (nextDestX > rightX) {
                     storeStateInReceiver(pointersWriteNode, receiver, scanDestX, scanLastIndex);
                     return arrayReadNode.execute(node, stops, CROSSED_X);
                 }
                 scanDestX = nextDestX + kernData;
+                if (nextDestX < 0 || scanDestX < 0) {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
                 scanLastIndex++;
             }
             storeStateInReceiver(pointersWriteNode, receiver, scanDestX, stopIndex);
@@ -296,7 +298,8 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         protected static final boolean hasCorrectSlots(final AbstractPointersObjectReadNode readNode, final ArrayObjectSizeNode arraySizeNode, final Node inlineTarget, final PointersObject receiver) {
-            return readNode.execute(receiver, CHARACTER_SCANNER.DEST_X) instanceof Long &&
+            return readNode.execute(receiver, CHARACTER_SCANNER.DEST_X) instanceof final Long scanDestX && scanDestX >= 0 &&
+                            readNode.execute(receiver, CHARACTER_SCANNER.LAST_INDEX) instanceof Long &&
                             readNode.execute(receiver, CHARACTER_SCANNER.XTABLE) instanceof ArrayObject &&
                             readNode.execute(receiver, CHARACTER_SCANNER.MAP) instanceof final ArrayObject scanMap && arraySizeNode.execute(inlineTarget, scanMap) == 256;
         }
