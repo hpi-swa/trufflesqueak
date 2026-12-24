@@ -6441,11 +6441,11 @@ public final class B2D {
         if (slotSizeOf(edgeOop) < ET_BALLOON_EDGE_DATA_SIZE) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        storeValue(ET_INDEX_INDEX, edgeOop, objectIndexOf(edge));
-        storeValue(ET_X_VALUE_INDEX, edgeOop, edgeXValueOf(edge));
-        storeValue(ET_Y_VALUE_INDEX, edgeOop, currentYGet());
-        storeValue(ET_Z_VALUE_INDEX, edgeOop, edgeZValueOf(edge));
-        storeValue(ET_LINES_INDEX, edgeOop, edgeNumLinesOf(edge));
+        storeValue(ET_INDEX_INDEX, edgeOop, (long) objectIndexOf(edge));
+        storeValue(ET_X_VALUE_INDEX, edgeOop, (long) edgeXValueOf(edge));
+        storeValue(ET_Y_VALUE_INDEX, edgeOop, (long) currentYGet());
+        storeValue(ET_Z_VALUE_INDEX, edgeOop, (long) edgeZValueOf(edge));
+        storeValue(ET_LINES_INDEX, edgeOop, (long) edgeNumLinesOf(edge));
         lastExportedEdgePut(edge);
     }
 
@@ -6466,10 +6466,10 @@ public final class B2D {
         if (slotSizeOf(fillOop) < FT_BALLOON_FILL_DATA_SIZE) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        storeValue(FT_INDEX_INDEX, fillOop, objectIndexOf(fillIndex));
-        storeValue(FT_MIN_X_INDEX, fillOop, leftX);
-        storeValue(FT_MAX_X_INDEX, fillOop, rightX);
-        storeValue(FT_Y_VALUE_INDEX, fillOop, currentYGet());
+        storeValue(FT_INDEX_INDEX, fillOop, (long) objectIndexOf(fillIndex));
+        storeValue(FT_MIN_X_INDEX, fillOop, (long) leftX);
+        storeValue(FT_MAX_X_INDEX, fillOop, (long) rightX);
+        storeValue(FT_Y_VALUE_INDEX, fillOop, (long) currentYGet());
     }
 
     /* BalloonEngineBase>>#storeRenderingState */
