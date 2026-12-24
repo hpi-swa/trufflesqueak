@@ -36,6 +36,7 @@ import de.hpi.swa.trufflesqueak.util.MiscUtils;
 public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWithDummyImage {
     private static final int OBJECT_AT = 68;
     private static final int OBJECT_AT_PUT = 69;
+    private static final int AT_PUT = 61;
     private static final int INST_VAR_AT = 73;
     private static final int INST_VAR_AT_PUT = 74;
     private static final int SHALLOW_COPY = 148;
@@ -64,6 +65,20 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
         assertEquals(5, method.getNumTemps());
         assertEquals(3, method.getNumLiterals());
         assertEquals(42L, runPrimitive(OBJECT_AT, method, 2L));
+    }
+
+    @Test
+    public void testAtPutChecksValuesStoredIntoMethodBytes() {
+        final CompiledCodeObject method = makeMethod(makeHeaderWord(0, 0, 2, false, false), new Object[0], 0x5C);
+        final long firstByteIndex = (1 + 2) * Long.BYTES + 1;
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(AT_PUT, method, firstByteIndex, 256L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(AT_PUT, method, firstByteIndex, -1L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(AT_PUT, method, firstByteIndex, 'a'));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(AT_PUT, method, firstByteIndex, 1.5));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(AT_PUT, method, firstByteIndex, NilObject.SINGLETON));
+        assertEquals(0x5C, method.getBytes()[0]);
+        assertEquals(255L, runPrimitive(AT_PUT, method, firstByteIndex, 255L));
+        assertEquals((byte) 255, method.getBytes()[0]);
     }
 
     @Test

@@ -93,6 +93,44 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testAtPutRejectsCharactersInBitsObjects() {
+        assertFails("(ByteArray new: 2) at: 1 put: $a");
+        assertFails("(ByteArray new: 2) basicAt: 1 put: $a");
+        assertFails("(ByteArray new: 2) instVarAt: 1 put: $a");
+        assertFails("thisContext object: (ByteArray new: 2) instVarAt: 1 put: $a");
+        assertFails("(ByteString new: 2) basicAt: 1 put: $a");
+        assertFails("(ByteString new: 2) instVarAt: 1 put: $a");
+        assertFails("(WideString new: 2) basicAt: 1 put: $a");
+        assertFails("(WideString new: 2) basicAt: 1 put: (Character value: 16r1F600)");
+        assertFails("(DoubleByteArray new: 2) at: 1 put: $a");
+        assertFails("(WordArray new: 2) at: 1 put: $a");
+        assertFails("(WordArray new: 2) at: 1 put: (Character value: 16r1F600)");
+        assertFails("(DoubleWordArray new: 2) at: 1 put: $a");
+        assertTrue("| a | a := ByteArray new: 2. [a at: 1 put: $a] on: Error do: [:e | ]. a = #[0 0]");
+        /* Strings still accept characters, and bits objects integers. */
+        assertTrue("((ByteString new: 2) at: 1 put: $a; yourself) first == $a");
+        assertTrue("((WideString new: 2) at: 1 put: (Character value: 16r1F600); yourself) first asInteger = 16r1F600");
+        assertTrue("((ByteString new: 2) basicAt: 1 put: 97; yourself) first == $a");
+        assertTrue("((ByteArray new: 2) at: 1 put: 255; yourself) first = 255");
+        assertTrue("((WordArray new: 2) at: 1 put: 16rFFFFFFFF; yourself) first = 16rFFFFFFFF");
+    }
+
+    @Test
+    public void testAtPutChecksWordsOfFloats() {
+        assertFails("(BoxedFloat64 basicNew: 2) basicAt: 1 put: -1");
+        assertFails("(BoxedFloat64 basicNew: 2) basicAt: 1 put: 16r100000000");
+        assertFails("(BoxedFloat64 basicNew: 2) basicAt: 1 put: $a");
+        assertFails("(BoxedFloat64 basicNew: 2) basicAt: 1 put: 1.5");
+        assertFails("(BoxedFloat64 basicNew: 2) basicAt: 1 put: nil");
+        assertFails("(BoxedFloat64 basicNew: 2) instVarAt: 1 put: -1");
+        assertFails("(BoxedFloat64 basicNew: 2) instVarAt: 2 put: 16r100000000");
+        assertFails("thisContext object: (BoxedFloat64 basicNew: 2) instVarAt: 2 put: 16r100000000");
+        assertTrue("| f | f := BoxedFloat64 basicNew: 2. f basicAt: 2 put: 7. [f basicAt: 2 put: 16r100000007] on: Error do: [:e | ]. (f basicAt: 2) = 7");
+        assertTrue("| f | f := BoxedFloat64 basicNew: 2. f basicAt: 1 put: 16r3FF80000. f = 1.5");
+        assertTrue("| f | f := BoxedFloat64 basicNew: 2. f basicAt: 1 put: 16rFFFFFFFF; basicAt: 2 put: 16rFFFFFFFF. f isNaN and: [(f basicAt: 1) = 16rFFFFFFFF]");
+    }
+
+    @Test
     public void testIndexOfCharacterThatIsNotAByte() {
         assertTrue("('abc' indexOf: (Character value: 97 + 256)) = 0");
         assertTrue("('abc' indexOf: (Character value: 98 + 65536)) = 0");
@@ -132,6 +170,14 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
                         h := m header bitXor: (1 bitShift: 29).
                         m objectAt: 1 put: h.
                         m header = h and: [m numLiterals = (Object >> #->) numLiterals and: [(m valueWithReceiver: 3 arguments: #(4)) = (3 -> 4)]]""");
+    }
+
+    @Test
+    public void testAtPutChecksValuesStoredIntoMethodBytes() {
+        assertFails("| m | m := (Object >> #->) copy. m basicAt: m initialPC put: 256");
+        assertFails("| m | m := (Object >> #->) copy. m basicAt: m initialPC put: -1");
+        assertFails("| m | m := (Object >> #->) copy. m basicAt: m initialPC put: $a");
+        assertTrue("| m | m := (Object >> #->) copy. m basicAt: m size put: 255. (m basicAt: m size) = 255");
     }
 
     @Test
