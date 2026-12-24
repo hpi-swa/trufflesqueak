@@ -339,4 +339,11 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         assertEquals(0L, ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(553, 1)).execute(null, 1.5));
         assertEquals(-1L, ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(553, 1)).execute(null, 0.5));
     }
+
+    @Test
+    public void testPrimLogNBoxesResultsThatAreNotSmallFloats() {
+        final Object result = ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(58, 1)).execute(null, FloatObject.valueOf(-Double.MIN_VALUE));
+        assertTrue(result instanceof final FloatObject f && f.isNaN());
+        assertEquals(Math.log(Double.MIN_VALUE), ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(58, 1)).execute(null, FloatObject.valueOf(Double.MIN_VALUE)));
+    }
 }

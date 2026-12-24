@@ -168,14 +168,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDotProductNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()", "aFloatVector.isIntType()", "receiver.getIntLength() == aFloatVector.getIntLength()"})
-        protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
+        protected static final Object doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = aFloatVector.getIntStorage();
             double result = 0;
             for (int i = 0; i < ints1.length; i++) {
                 result += (double) Float.intBitsToFloat(ints1[i]) * Float.intBitsToFloat(ints2[i]);
             }
-            return result;
+            return FloatObject.boxIfNecessary(result);
         }
     }
 
@@ -324,13 +324,13 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFloatArraySumNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final double doSum(final NativeObject receiver) {
+        protected static final Object doSum(final NativeObject receiver) {
             final int[] words = receiver.getIntStorage();
             double sum = 0;
             for (final int word : words) {
                 sum += Float.intBitsToFloat(word);
             }
-            return sum;
+            return FloatObject.boxIfNecessary(sum);
         }
     }
 }
