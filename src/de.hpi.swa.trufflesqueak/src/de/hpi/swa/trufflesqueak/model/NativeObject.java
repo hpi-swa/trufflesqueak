@@ -293,7 +293,16 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
     @TruffleBoundary
     public String asStringFromWideString() {
         final int[] ints = getIntStorage();
-        return new String(ints, 0, ints.length);
+        try {
+            return new String(ints, 0, ints.length);
+        } catch (final IllegalArgumentException e) {
+            /* Words of a WideString are not necessarily valid Unicode code points. */
+            final StringBuilder sb = new StringBuilder(ints.length);
+            for (final int codePoint : ints) {
+                sb.appendCodePoint(Character.isValidCodePoint(codePoint) ? codePoint : 0xFFFD);
+            }
+            return sb.toString();
+        }
     }
 
     @Override

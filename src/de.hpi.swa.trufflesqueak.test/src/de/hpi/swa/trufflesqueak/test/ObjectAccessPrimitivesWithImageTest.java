@@ -12,6 +12,7 @@ import org.junit.After;
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 @SuppressWarnings("static-method")
 public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTestCaseWithImage {
@@ -218,6 +219,18 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
         assertTrue("| f | f := BoxedFloat64 basicNew: 2. f basicAt: 2 put: 7. [f basicAt: 2 put: 16r100000007] on: Error do: [:e | ]. (f basicAt: 2) = 7");
         assertTrue("| f | f := BoxedFloat64 basicNew: 2. f basicAt: 1 put: 16r3FF80000. f = 1.5");
         assertTrue("| f | f := BoxedFloat64 basicNew: 2. f basicAt: 1 put: 16rFFFFFFFF; basicAt: 2 put: 16rFFFFFFFF. f isNaN and: [(f basicAt: 1) = 16rFFFFFFFF]");
+    }
+
+    @Test
+    public void testStringAtFailsForWordsThatAreNotCharacters() {
+        assertFails("| w | w := WideString new: 1. w basicAt: 1 put: 16r40000000. w at: 1");
+        assertFails("| w | w := WideString new: 1. w basicAt: 1 put: 16rFFFFFFFF. w at: 1");
+        assertTrue("| w | w := WideString new: 1. w basicAt: 1 put: 16r3FFFFFFF. (w at: 1) asInteger = 16r3FFFFFFF");
+        assertTrue("| w | w := WideString new: 1. w basicAt: 1 put: 16r1F600. (w at: 1) asInteger = 16r1F600");
+
+        final NativeObject wideString = (NativeObject) evaluate("(WideString new: 3) basicAt: 1 put: 16rFFFFFFFF; basicAt: 2 put: 65; basicAt: 3 put: 16r110000; yourself");
+        assertEquals("\uFFFDA\uFFFD", wideString.asStringFromWideString());
+        assertEquals("\uFFFDA\uFFFD", wideString.toString());
     }
 
     @Test
