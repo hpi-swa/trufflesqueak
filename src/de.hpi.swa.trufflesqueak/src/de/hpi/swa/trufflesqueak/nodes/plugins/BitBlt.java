@@ -18,7 +18,6 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
-import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -2695,13 +2694,14 @@ public final class BitBlt {
     /* BitBltSimulation>>#primitiveDrawLoop */
     @TruffleBoundary(transferToInterpreterOnException = false)
     public void primitiveDrawLoop(final PointersObject bbObj, final long xDelta, final long yDelta) {
+        assert copyBitsNumArguments == 0;
+        checkSmallInteger(xDelta);
+        checkSmallInteger(yDelta);
         if (!loadBitBltFromwarping(bbObj, false)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        if (!failed()) {
-            drawLoopXY(xDelta, yDelta);
-            showDisplayBits();
-        }
+        drawLoopXY(xDelta, yDelta);
+        showDisplayBits();
     }
 
     /*
@@ -2809,11 +2809,13 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#primitiveWarpBits */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public void primitiveWarpBits(final PointersObject bbObj, final int n, final AbstractSqueakObject sourceMap) {
+    public void primitiveWarpBits(final PointersObject bbObj, final long n, final Object sourceMap) {
+        assert copyBitsNumArguments == 0;
         if (!loadWarpBltFrom(bbObj)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        warpBits(n, sourceMap);
+        /* The loops run n * n times per pixel, so there is no point in supporting larger values. */
+        warpBits(toIntOrFail(n), sourceMap);
         assert !failed();
         showDisplayBits();
         assert !failed();
@@ -3610,7 +3612,7 @@ public final class BitBlt {
     }
 
     /* BitBltSimulation>>#warpBits */
-    private void warpBits(final int smoothingCount, final AbstractSqueakObject sourceMap) {
+    private void warpBits(final int smoothingCount, final Object sourceMap) {
         final boolean ns = noSource;
         noSource = true;
         clipRange();
@@ -3648,7 +3650,7 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#warpLoop */
-    private void warpLoop(final int smoothingCountValue, final AbstractSqueakObject sourceMapOopValue) {
+    private void warpLoop(final int smoothingCountValue, final Object sourceMapOopValue) {
         if (slotSizeOf(bitBltOop) < BB_WARP_BASE + 12) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
