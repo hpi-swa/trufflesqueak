@@ -533,7 +533,11 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         }
         final boolean canHavePrimitive = hasPrimitive() && bytes.length >= 3;
         final int oldPrimitiveIndex = canHavePrimitive ? primitiveIndex() : -1;
-        System.arraycopy(source.bytes, sourceIndex, bytes, destinationIndex, length);
+        if (source == this && sourceIndex < destinationIndex && destinationIndex - sourceIndex < length) {
+            ArrayUtils.copyAscending(bytes, sourceIndex, destinationIndex, length);
+        } else {
+            System.arraycopy(source.bytes, sourceIndex, bytes, destinationIndex, length);
+        }
         if (canHavePrimitive && oldPrimitiveIndex != primitiveIndex()) {
             invalidatePrimitiveNode();
         }
