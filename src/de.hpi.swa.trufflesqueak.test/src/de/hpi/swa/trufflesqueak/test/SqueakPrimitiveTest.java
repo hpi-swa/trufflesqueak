@@ -320,4 +320,13 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         assertEquals(0L, runPrimitive(13, Long.MIN_VALUE + 1, twoRaisedTo63));
         assertEquals(0L, runPrimitive(13, Long.MAX_VALUE, twoRaisedTo63));
     }
+
+    @Test
+    public void testPrimBitShiftFailsIfResultIsNotRepresentable() {
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(17, 1L, (long) Integer.MAX_VALUE));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(17, 1L, Long.MAX_VALUE));
+        assertEquals(0L, runPrimitive(17, 0L, Long.MAX_VALUE));
+        assertEquals(0L, runPrimitive(17, 1L, Long.MIN_VALUE));
+        assertEquals(-1L, runPrimitive(17, -1L, Long.MIN_VALUE));
+    }
 }

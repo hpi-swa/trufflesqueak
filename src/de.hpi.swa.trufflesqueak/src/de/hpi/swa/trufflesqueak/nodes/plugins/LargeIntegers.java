@@ -49,7 +49,6 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 import de.hpi.swa.trufflesqueak.nodes.primitives.impl.ArithmeticPrimitives.AbstractArithmeticPrimitiveNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
-import de.hpi.swa.trufflesqueak.util.MiscUtils;
 import de.hpi.swa.trufflesqueak.util.ReflectionUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
@@ -292,7 +291,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "image.isLargeInteger(lhs)")
         protected static final Object doLargeInteger(final NativeObject lhs, final long rhs,
                         @Bind final SqueakImageContext image) {
-            return shiftLeft(image, lhs, MiscUtils.toIntExact(rhs));
+            if (rhs > Integer.MAX_VALUE) {
+                throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
+            }
+            /* A magnitude cannot have more than Integer.MAX_VALUE bits, so smaller counts shift everything out. */
+            return shiftLeft(image, lhs, (int) Math.max(rhs, -Integer.MAX_VALUE));
         }
     }
 
@@ -975,10 +978,14 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     public static Object shiftLeft(final SqueakImageContext image, final NativeObject value, final int shiftCount) {
         final BigInteger integer = toBigInteger(image, value);
         final BigInteger result;
-        if (integer.signum() < 0 && shiftCount < 0) {
-            result = integer.abs().shiftLeft(shiftCount).negate();
-        } else {
-            result = integer.shiftLeft(shiftCount);
+        try {
+            if (integer.signum() < 0 && shiftCount < 0) {
+                result = integer.abs().shiftLeft(shiftCount).negate();
+            } else {
+                result = integer.shiftLeft(shiftCount);
+            }
+        } catch (final ArithmeticException e) {
+            throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
         }
         return normalize(image, result);
     }
@@ -986,7 +993,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     @TruffleBoundary
     public static Object shiftLeftPositive(final SqueakImageContext image, final long lhs, final int rhs) {
         assert rhs >= 0 : "This method must be used with a positive 'b' argument";
-        return normalize(image, BigInteger.valueOf(lhs).shiftLeft(rhs));
+        try {
+            return normalize(image, BigInteger.valueOf(lhs).shiftLeft(rhs));
+        } catch (final ArithmeticException e) {
+            throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
+        }
     }
 
     /*
