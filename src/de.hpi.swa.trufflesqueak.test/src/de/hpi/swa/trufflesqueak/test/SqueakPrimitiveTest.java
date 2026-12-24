@@ -25,6 +25,7 @@ import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
+import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS;
@@ -237,5 +238,31 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
                 }
             }
         }
+    }
+
+    @Test
+    public void testPrimCompareIntegersAndFloatsExactly() {
+        /* Header flags of Squeak images (bit 0x100 is not set) enable mixed comparisons. */
+        image.flags.initialize(1, 4, 0, 0);
+        assertTrue(image.flags.numericPrimsMixComparison());
+        /* 2^63 is larger than all SmallIntegers, although maxVal converted to a Float is 2^63. */
+        final double twoRaisedTo63 = 0x1p63;
+        final boolean[] maxValComparedTo = {true, false, true, false, false, true};
+        final boolean[] comparedToMaxVal = {false, true, false, true, false, true};
+        for (int i = 0; i < maxValComparedTo.length; i++) {
+            assertEquals("primitive " + (3 + i), maxValComparedTo[i], runPrimitive(3 + i, Long.MAX_VALUE, twoRaisedTo63));
+            assertEquals("primitive " + (43 + i), comparedToMaxVal[i], runPrimitive(43 + i, FloatObject.valueOf(twoRaisedTo63), Long.MAX_VALUE));
+            assertEquals("primitive " + (543 + i), comparedToMaxVal[i], runPrimitive(543 + i, twoRaisedTo63, Long.MAX_VALUE));
+        }
+        /* -2^63 is minVal. */
+        final boolean[] equal = {false, false, true, true, true, false};
+        for (int i = 0; i < equal.length; i++) {
+            assertEquals("primitive " + (3 + i), equal[i], runPrimitive(3 + i, Long.MIN_VALUE, -twoRaisedTo63));
+            assertEquals("primitive " + (543 + i), equal[i], runPrimitive(543 + i, -twoRaisedTo63, Long.MIN_VALUE));
+        }
+        /* Integers that cannot be represented as a Float are not equal to the closest Float. */
+        assertTrue((boolean) runPrimitive(4, (1L << 53) + 1, 0x1p53));
+        assertFalse((boolean) runPrimitive(7, (1L << 53) + 1, 0x1p53));
+        assertTrue((boolean) runPrimitive(543, 0x1p53, (1L << 53) + 1));
     }
 }
