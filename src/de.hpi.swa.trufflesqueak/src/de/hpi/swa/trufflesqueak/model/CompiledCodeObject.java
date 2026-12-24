@@ -54,6 +54,19 @@ import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHash {
     private static final String SOURCE_UNAVAILABLE_NAME = "<unavailable>";
     public static final String SOURCE_UNAVAILABLE_CONTENTS = "Source unavailable";
+    /*
+     * Stack lookups of a code object are counted per time window. The state is packed into an int:
+     * the tick at which the window started in the upper 24 bits and the number of lookups in the
+     * window in the lower 8 bits.
+     */
+    private static final int STACK_LOOKUP_MAX_PER_WINDOW = 128;
+    /** A tick is 2^27 ns (about 134ms). */
+    private static final int STACK_LOOKUP_TICK_SHIFT = 27;
+    /** A window is 8 ticks (about one second). */
+    private static final int STACK_LOOKUP_WINDOW_TICKS = 8;
+    private static final int STACK_LOOKUP_COUNT_BITS = 8;
+    private static final int STACK_LOOKUP_COUNT_MASK = (1 << STACK_LOOKUP_COUNT_BITS) - 1;
+    private static final int STACK_LOOKUP_TICK_MASK = (1 << Integer.SIZE - STACK_LOOKUP_COUNT_BITS) - 1;
 
     private static final DispatchPrimitiveNode UNINITIALIZED_PRIMITIVE_NODE = DispatchPrimitiveNode.createUninitializedMarker();
 
@@ -90,6 +103,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         /* Lookup assumptions that must be invalidated together with callTargetStable. */
         private DependentAssumptions dependentLookupAssumptions;
         private Assumption doesNotNeedThisContext;
+        private int stackLookupState;
         private RootCallTarget resumptionCallTarget;
     }
 
@@ -403,6 +417,42 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
             initializeDoesNotNeedThisContextAssumption();
         }
         return executionData.doesNotNeedThisContext;
+    }
+
+    /**
+     * A context of this code object did not have a frame when it was needed and the frame had to be
+     * looked up on the stack. If this happens frequently, let all future activations materialize
+     * their frame right away. Do not give up on the first lookups: a stack walk (e.g., for an error
+     * log, a debugger, or `thisContext sender sender`) touches all methods that happen to be on the
+     * stack, and materializing all of their future activations is much more expensive than some
+     * additional lookups. Lookups are counted per time window, so that occasional stack walks do not
+     * add up over the lifetime of a long-running image.
+     */
+    @TruffleBoundary
+    public void contextMaterializedFromFrames() {
+        final ExecutionData data = getExecutionData();
+        final int newState = recordStackLookup(data.stackLookupState, System.nanoTime());
+        data.stackLookupState = newState;
+        if (isStackLookupLimitReached(newState)) {
+            getDoesNotNeedThisContextAssumption().invalidate("frequent stack lookups");
+        }
+    }
+
+    /**
+     * Answers the stack lookup state after another lookup at the given time. The count restarts
+     * when the window has expired and when the limit has been reached.
+     */
+    public static int recordStackLookup(final int state, final long nanoTime) {
+        final int tick = (int) (nanoTime >>> STACK_LOOKUP_TICK_SHIFT) & STACK_LOOKUP_TICK_MASK;
+        final int windowStart = state >>> STACK_LOOKUP_COUNT_BITS;
+        final int count = state & STACK_LOOKUP_COUNT_MASK;
+        /* The difference is masked, so a window may also start before the ticks wrap around. */
+        final boolean isWindowOpen = count > 0 && count < STACK_LOOKUP_MAX_PER_WINDOW && (tick - windowStart & STACK_LOOKUP_TICK_MASK) < STACK_LOOKUP_WINDOW_TICKS;
+        return isWindowOpen ? state + 1 : tick << STACK_LOOKUP_COUNT_BITS | 1;
+    }
+
+    public static boolean isStackLookupLimitReached(final int state) {
+        return (state & STACK_LOOKUP_COUNT_MASK) >= STACK_LOOKUP_MAX_PER_WINDOW;
     }
 
     @TruffleBoundary
