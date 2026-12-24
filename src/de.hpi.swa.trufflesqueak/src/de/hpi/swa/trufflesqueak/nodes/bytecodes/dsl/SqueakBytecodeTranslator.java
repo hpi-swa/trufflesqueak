@@ -122,6 +122,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static final int SPECIAL_DIV = 13;
     private static final int SPECIAL_BIT_AND = 14;
     private static final int SPECIAL_BIT_OR = 15;
+    private static final int SPECIAL_AT = 16;
+    private static final int SPECIAL_AT_PUT = 17;
     private static final int SPECIAL_SIZE = 18;
     private static final int SPECIAL_IDENTICAL = 22;
     private static final int SPECIAL_CLASS = 23;
@@ -1181,7 +1183,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         }
         switch (insn.kind) {
             case SqueakBytecodeIR.PUSH_RECEIVER_VARIABLE -> push(sp, () -> b.emitPushReceiverVariable(insn.a));
-            case SqueakBytecodeIR.PUSH_LITERAL_VARIABLE -> pushSource(sp, SqueakBytecodeRootNode.SOURCE_LITERAL_VARIABLE | insn.a, () -> b.emitPushLiteralVariable(insn.a));
+            case SqueakBytecodeIR.PUSH_LITERAL_VARIABLE -> push(sp, () -> b.emitPushLiteralVariable(insn.a));
             case SqueakBytecodeIR.PUSH_LITERAL_CONSTANT -> {
                 final Object literal = code.getLiteral(insn.a);
                 if (literal instanceof Long || literal instanceof Double || literal instanceof Boolean || literal == NilObject.SINGLETON) {
@@ -1709,6 +1711,16 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     emitAll(operands);
                     b.endPrimBitOr();
                 }
+                case SPECIAL_AT -> {
+                    b.beginPrimAt(selector, pcAndSp);
+                    emitAll(operands);
+                    b.endPrimAt();
+                }
+                case SPECIAL_AT_PUT -> {
+                    b.beginPrimAtPut(selector, pcAndSp);
+                    emitAll(operands);
+                    b.endPrimAtPut();
+                }
                 case SPECIAL_SIZE -> {
                     b.beginPrimSize(selector, pcAndSp);
                     emitAll(operands);
@@ -1799,7 +1811,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     private static boolean isSpecialOperation(final int specialIndex, final int numArgs) {
         return switch (specialIndex) {
             case SPECIAL_ADD, SPECIAL_SUBTRACT, SPECIAL_LESS_THAN, SPECIAL_GREATER_THAN, SPECIAL_LESS_OR_EQUAL, SPECIAL_GREATER_OR_EQUAL, SPECIAL_EQUAL, SPECIAL_NOT_EQUAL, SPECIAL_MULTIPLY, SPECIAL_DIV, //
-                SPECIAL_DIVIDE, SPECIAL_MOD, SPECIAL_BIT_SHIFT, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
+                SPECIAL_DIVIDE, SPECIAL_MOD, SPECIAL_BIT_SHIFT, SPECIAL_BIT_AND, SPECIAL_BIT_OR, SPECIAL_AT, SPECIAL_IDENTICAL, SPECIAL_NOT_IDENTICAL, SPECIAL_VALUE_WITH_ARG -> numArgs == 1;
+            case SPECIAL_AT_PUT -> numArgs == 2;
             case SPECIAL_SIZE, SPECIAL_CLASS, SPECIAL_VALUE -> numArgs == 0;
             default -> false;
         };

@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl;
 
+import com.oracle.truffle.api.Assumption;
+import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -16,9 +18,12 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.AbstractStandardSendReturn;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.NonLocalReturn;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2Node.Dispatch2Node;
@@ -28,6 +33,7 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.Dispatch
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchDirectedSuperNaryNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchIndirectNaryNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNodeFactory.DispatchSuperNaryNodeGen;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchUtils;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchValueNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchValueNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchValueWithArgNode;
@@ -112,17 +118,62 @@ public final class DSLSendNodes {
         return DispatchDirectedSuperNaryNodeGen.create(selector);
     }
 
+
+    private static final Assumption[] NEVER_VALID = {Assumption.NEVER_VALID};
+
+    /**
+     * Returns the assumptions under which a send of the selector to instances of the class runs
+     * the given primitive. They are never valid if the class understands the selector differently.
+     */
+    public static Assumption[] primitiveAssumptions(final ClassObject lookupClass, final NativeObject selector, final int numArgs, final int primitiveIndex) {
+        final Assumption[] assumptions = DispatchUtils.createAssumptionsForPrimitive(lookupClass, selector, numArgs, primitiveIndex);
+        return assumptions != null ? assumptions : NEVER_VALID;
+    }
+
+    /** Whether the one-based index is within the given size. */
+    public static boolean isInBounds(final long index, final int size) {
+        return Long.compareUnsigned(index - 1, size) < 0;
+    }
+
+    /** Whether the element at the one-based index (which is in bounds) of an array of longs is not nil. */
+    public static boolean hasLongAt(final ArrayObject array, final long index) {
+        return !ArrayObject.isLongNilTag(array.getLong(index - 1));
+    }
+
     /** Number of layouts per instance variable access before it uses the generic nodes. */
     public static final int POINTERS_LAYOUT_LIMIT = 3;
 
-    /** Returns the receiver of the frame if it is a plain pointers object, otherwise null. */
-    public static PointersObject getPointersReceiver(final VirtualFrame frame) {
-        return FrameAccess.getReceiver(frame) instanceof final PointersObject pointers ? pointers : null;
+    /** Whether the object is a plain pointers object (guard of the instance variable operations). */
+    public static boolean isPointersObject(final Object object) {
+        return object instanceof PointersObject;
+    }
+
+    public static PointersObject asPointersObject(final Object object) {
+        return (PointersObject) object;
     }
 
     /*
      * Forwarding pointers
      */
+
+    private static final String[] READONLY_BINDING_CLASSES = {"ClassBinding", "ReadOnlyVariableBinding"};
+
+    /**
+     * Returns the value of the literal variable with the given index if its binding is read-only
+     * (see AbstractInterpreterNode#getLiteralVariableOrCreateLiteralNode), otherwise null.
+     */
+    public static Object readOnlyBindingValueOrNull(final SqueakBytecodeRootNode root, final int index) {
+        CompilerAsserts.neverPartOfCompilation();
+        final Object literal = root.getCode().getAndResolveLiteral(index);
+        if (literal instanceof final AbstractSqueakObjectWithClassAndHash binding && ArrayUtils.containsEqual(READONLY_BINDING_CLASSES, binding.getSqueakClassName())) {
+            return AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(SqueakObjectAt0Node.executeUncached(literal, ASSOCIATION.VALUE));
+        }
+        return null;
+    }
+
+    public static boolean isForwarded(final Object value) {
+        return value instanceof final AbstractSqueakObjectWithClassAndHash object && !object.isNotForwarded();
+    }
 
     /** Whether the value is an object that can be forwarded (guard of operations). */
     public static boolean isForwardable(final Object value) {

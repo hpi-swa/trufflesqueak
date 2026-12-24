@@ -92,13 +92,12 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess.DSLFrameInfo;
                 boxingEliminationTypes = {long.class, double.class, boolean.class}, //
                 enableBlockScoping = false, //
                 enableTailCallHandlers = true)
-@ImportStatic({DSLSendNodes.class, SlotLocation.class})
+@ImportStatic({DSLSendNodes.class, SlotLocation.class, ArrayObject.class, FrameAccess.class})
 public abstract class SqueakBytecodeRootNode extends RootNode implements BytecodeRootNode {
     /* Sources of fused operands (see loadSource): the kind in the upper bits, an index in the lower bits. */
     public static final int SOURCE_SHIFT = 24;
     public static final int SOURCE_ARGUMENT = 1 << SOURCE_SHIFT;
     public static final int SOURCE_TEMP = 2 << SOURCE_SHIFT;
-    public static final int SOURCE_LITERAL_VARIABLE = 3 << SOURCE_SHIFT;
     private static final int SOURCE_INDEX_MASK = (1 << SOURCE_SHIFT) - 1;
 
     /* Flags of EnterMethod. */
@@ -276,7 +275,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
     private static Object slotValue(final VirtualFrame frame, final int slot) {
         if (frame.isObject(slot)) {
-            return NilObject.nullToNil(frame.getObject(slot));
+            return frame.getObject(slot);
         } else if (frame.isLong(slot)) {
             return frame.getLong(slot);
         } else if (frame.isDouble(slot)) {
@@ -466,7 +465,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
         @Specialization(guards = {"frame.isObject(slot)", "!isForwardable(frame.getObject(slot))"})
         static Object doOther(final VirtualFrame frame, final int slot) {
-            return NilObject.nullToNil(frame.getObject(slot));
+            /* Slots with an object never hold null. */
+            return frame.getObject(slot);
         }
 
         @Specialization(guards = "frame.isLong(slot)")
@@ -528,49 +528,49 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushReceiverVariable {
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static Object doObject(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @Bind final Node node,
                         @Shared("followProfile") @Cached final InlinedConditionProfile followProfile) {
-            return DSLSendNodes.followForwarded(SlotLocation.readObject(receiver, isExtension, addressOrOffset), node, followProfile);
+            return DSLSendNodes.followForwarded(SlotLocation.readObject(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset), node, followProfile);
         }
 
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isLong()", "isSet(receiver, usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isLong()", "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static long doLong(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @SuppressWarnings("unused") @Cached("location.getUsedMask()") final int usedMask) {
-            return SlotLocation.readLong(receiver, isExtension, addressOrOffset);
+            return SlotLocation.readLong(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset);
         }
 
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isDouble()", "isSet(receiver, usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isDouble()", "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static double doDouble(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @SuppressWarnings("unused") @Cached("location.getUsedMask()") final int usedMask) {
-            return SlotLocation.readDouble(receiver, isExtension, addressOrOffset);
+            return SlotLocation.readDouble(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset);
         }
 
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isBool()", "isSet(receiver, usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isBool()", "isSet(asPointersObject(receiverObject), usedMask)"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static boolean doBoolean(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @SuppressWarnings("unused") @Cached("location.getUsedMask()") final int usedMask) {
-            return SlotLocation.readBoolean(receiver, isExtension, addressOrOffset);
+            return SlotLocation.readBoolean(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset);
         }
 
         @Specialization(replaces = {"doObject", "doLong", "doDouble", "doBoolean"})
@@ -595,8 +595,16 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushLiteralVariable {
-        @Specialization
-        static Object doPush(final int index,
+        /* The value of a read-only binding (e.g., of a class) is cached. */
+        @Specialization(guards = {"cachedValue != null", "!isForwarded(cachedValue)"}, limit = "1")
+        static Object doReadOnly(@SuppressWarnings("unused") final int index,
+                        @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
+                        @Cached("readOnlyBindingValueOrNull(root, index)") final Object cachedValue) {
+            return cachedValue;
+        }
+
+        @Specialization(replaces = "doReadOnly")
+        static Object doGeneric(final int index,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(inline = true) final SqueakObjectAt0Node at0Node) {
@@ -710,47 +718,47 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @Operation
     @ConstantOperand(type = int.class, name = "index")
     public static final class StoreReceiverVariable {
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isGeneric()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static void doObject(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final Object value,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset) {
-            SlotLocation.writeObject(receiver, isExtension, addressOrOffset, value);
+            SlotLocation.writeObject(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, value);
         }
 
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isLong()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isLong()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static void doLong(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final long value,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @Cached("location.getUsedMask()") final int usedMask) {
-            SlotLocation.writeLong(receiver, isExtension, addressOrOffset, usedMask, value);
+            SlotLocation.writeLong(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, usedMask, value);
         }
 
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isDouble()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isDouble()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static void doDouble(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final double value,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @Cached("location.getUsedMask()") final int usedMask) {
-            SlotLocation.writeDouble(receiver, isExtension, addressOrOffset, usedMask, value);
+            SlotLocation.writeDouble(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, usedMask, value);
         }
 
-        @Specialization(guards = {"receiver != null", "receiver.getLayout() == cachedLayout", "location.isBool()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
+        @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout", "location.isBool()"}, assumptions = "cachedLayout.getValidAssumption()", limit = "POINTERS_LAYOUT_LIMIT")
         static void doBoolean(@SuppressWarnings("unused") final VirtualFrame frame, @SuppressWarnings("unused") final int index, final boolean value,
-                        @Bind("getPointersReceiver(frame)") final PointersObject receiver,
-                        @SuppressWarnings("unused") @Cached("receiver.getLayout()") final ObjectLayout cachedLayout,
+                        @Bind("getReceiver(frame)") final Object receiverObject,
+                        @SuppressWarnings("unused") @Cached("asPointersObject(receiverObject).getLayout()") final ObjectLayout cachedLayout,
                         @SuppressWarnings("unused") @Cached("cachedLayout.getLocation(index)") final SlotLocation location,
                         @Cached("location.isExtension()") final boolean isExtension,
                         @Cached("location.getAddressOrOffset()") final long addressOrOffset,
                         @Cached("location.getUsedMask()") final int usedMask) {
-            SlotLocation.writeBoolean(receiver, isExtension, addressOrOffset, usedMask, value);
+            SlotLocation.writeBoolean(DSLSendNodes.asPointersObject(receiverObject), isExtension, addressOrOffset, usedMask, value);
         }
 
         /* Also handles values that the current location of the variable cannot store. */
@@ -812,23 +820,25 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
     /*
      * Some sends read their receiver (and argument) directly from a simple source (the receiver,
-     * an argument, a temporary, or a literal variable) instead of from the
+     * an argument, or a temporary) instead of from the
      * operand stack. This saves the instructions that push these values. The translator only uses
      * them if nothing can change the source between the original push and the send.
      */
-    private static Object loadSource(final VirtualFrame frame, final int source, final SqueakBytecodeRootNode root, final Node node, final SqueakObjectAt0Node at0Node,
-                    final InlinedConditionProfile followProfile) {
+    private static Object loadSource(final VirtualFrame frame, final int source, final Node node, final InlinedConditionProfile followProfile) {
         CompilerAsserts.partialEvaluationConstant(source);
         final int index = source & SOURCE_INDEX_MASK;
         final int kind = source >>> SOURCE_SHIFT;
         final Object value;
         if (kind == SOURCE_ARGUMENT >>> SOURCE_SHIFT) {
             value = frame.getArguments()[index];
-        } else if (kind == SOURCE_TEMP >>> SOURCE_SHIFT) {
-            value = slotValue(frame, index);
         } else {
-            assert kind == SOURCE_LITERAL_VARIABLE >>> SOURCE_SHIFT;
-            return readLiteralVariable(root, index, node, at0Node);
+            assert kind == SOURCE_TEMP >>> SOURCE_SHIFT;
+            if (CompilerDirectives.injectBranchProbability(CompilerDirectives.LIKELY_PROBABILITY, frame.isObject(index))) {
+                value = frame.getObject(index);
+            } else {
+                /* Receivers and arguments of sends are rarely unboxed or unset. */
+                return slotValue(frame, index);
+            }
         }
         return DSLSendNodes.followForwarded(value, node, followProfile);
     }
@@ -885,14 +895,12 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send0From {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource,
-                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch0(selector)", uncached = "noDispatch0()") final Dispatch0Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send0(frame, node, selector, receiver, dispatchNode, returnProfile, followProfile);
         }
@@ -905,14 +913,12 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send1From {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource, final Object arg1,
-                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile);
         }
@@ -926,16 +932,14 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send1From2 {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource, final int argumentSource,
-                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached final InlinedConditionProfile argumentProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
-            final Object arg1 = loadSource(frame, argumentSource, root, node, at0Node, argumentProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
+            final Object arg1 = loadSource(frame, argumentSource, node, argumentProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile);
         }
@@ -948,14 +952,12 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class Send2From {
         @Specialization
         static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int receiverSource, final Object arg1, final Object arg2,
-                        @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch2(selector)", uncached = "noDispatch2()") final Dispatch2Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return DSLSendNodes.send2(frame, node, selector, receiver, arg1, arg2, dispatchNode, returnProfile, followProfile);
         }
@@ -1008,12 +1010,11 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         static boolean doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch0(selector)", uncached = "noDispatch0()") final Dispatch0Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return testBoolean(frame, jumpPcAndSp, expected, DSLSendNodes.send0(frame, node, selector, receiver, dispatchNode, returnProfile, followProfile), root);
         }
@@ -1030,12 +1031,11 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         static boolean doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
             externalizePCAndSP(frame, pcAndSp);
             return testBoolean(frame, jumpPcAndSp, expected, DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile), root);
         }
@@ -1053,14 +1053,13 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         static boolean doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource, final int argumentSource,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
-                        @Cached(inline = true) final SqueakObjectAt0Node at0Node,
                         @Cached final InlinedConditionProfile receiverProfile,
                         @Cached final InlinedConditionProfile argumentProfile,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
                         @Cached final InlinedBranchProfile returnProfile,
                         @Cached final InlinedConditionProfile followProfile) {
-            final Object receiver = loadSource(frame, receiverSource, root, node, at0Node, receiverProfile);
-            final Object arg1 = loadSource(frame, argumentSource, root, node, at0Node, argumentProfile);
+            final Object receiver = loadSource(frame, receiverSource, node, receiverProfile);
+            final Object arg1 = loadSource(frame, argumentSource, node, argumentProfile);
             externalizePCAndSP(frame, pcAndSp);
             return testBoolean(frame, jumpPcAndSp, expected, DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile), root);
         }
@@ -1347,6 +1346,73 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
         static boolean isRightShift(final long rhs) {
             return -Long.SIZE < rhs && rhs < 0;
+        }
+    }
+
+    /**
+     * {@code at:} with fast paths for arrays. They are only used for classes whose {@code at:} is
+     * the basic primitive (the assumptions are the ones of a regular send).
+     */
+    @Operation
+    @ConstantOperand(type = NativeObject.class, name = "selector")
+    @ConstantOperand(type = int.class, name = "pcAndSp")
+    public static final class PrimAt {
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isObjectType()", "isInBounds(index, receiver.getObjectLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static Object doObjects(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions,
+                        @Bind final Node node,
+                        @Cached final InlinedConditionProfile followProfile) {
+            return DSLSendNodes.followForwarded(receiver.getObject(index - 1), node, followProfile);
+        }
+
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isLongType()", "isInBounds(index, receiver.getLongLength())", "hasLongAt(receiver, index)"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static long doLongs(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 1, 60)", dimensions = 1) final Assumption[] assumptions) {
+            return receiver.getLong(index - 1);
+        }
+
+        @Fallback
+        static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final Object receiver, final Object arg1,
+                        @Bind final Node node,
+                        @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
+                        @Cached final InlinedBranchProfile returnProfile,
+                        @Cached final InlinedConditionProfile followProfile) {
+            externalizePCAndSP(frame, pcAndSp);
+            return DSLSendNodes.send1(frame, node, selector, receiver, arg1, dispatchNode, returnProfile, followProfile);
+        }
+    }
+
+    /** {@code at:put:} with fast paths for arrays (see PrimAt). */
+    @Operation
+    @ConstantOperand(type = NativeObject.class, name = "selector")
+    @ConstantOperand(type = int.class, name = "pcAndSp")
+    public static final class PrimAtPut {
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isObjectType()", "isInBounds(index, receiver.getObjectLength())"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static Object doObjects(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index, final Object value,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 2, 61)", dimensions = 1) final Assumption[] assumptions) {
+            receiver.setObject(index - 1, value);
+            return value;
+        }
+
+        @Specialization(guards = {"receiver.getSqueakClass() == cachedClass", "receiver.isLongType()", "isInBounds(index, receiver.getLongLength())", "!isLongNilTag(value)"}, assumptions = "assumptions", limit = "1", excludeForUncached = true)
+        static long doLongs(@SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final ArrayObject receiver, final long index, final long value,
+                        @SuppressWarnings("unused") @Cached("receiver.getSqueakClass()") final ClassObject cachedClass,
+                        @SuppressWarnings("unused") @Cached(value = "primitiveAssumptions(cachedClass, selector, 2, 61)", dimensions = 1) final Assumption[] assumptions) {
+            receiver.setLong(index - 1, value);
+            return value;
+        }
+
+        @Fallback
+        static Object doSend(final VirtualFrame frame, final NativeObject selector, final int pcAndSp, final Object receiver, final Object arg1, final Object arg2,
+                        @Bind final Node node,
+                        @Cached(value = "createDispatch2(selector)", uncached = "noDispatch2()") final Dispatch2Node dispatchNode,
+                        @Cached final InlinedBranchProfile returnProfile,
+                        @Cached final InlinedConditionProfile followProfile) {
+            externalizePCAndSP(frame, pcAndSp);
+            return DSLSendNodes.send2(frame, node, selector, receiver, arg1, arg2, dispatchNode, returnProfile, followProfile);
         }
     }
 
