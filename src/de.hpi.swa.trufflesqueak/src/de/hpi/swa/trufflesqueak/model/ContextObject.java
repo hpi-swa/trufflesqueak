@@ -480,12 +480,24 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public Object getInstructionPointer(final InlinedConditionProfile nilProfile, final Node node) {
-        final int pc = FrameAccess.getInstructionPointer(getTruffleFrame());
+        final int pc = getInstructionPointer(node);
         if (nilProfile.profile(node, pc < NIL_PC_THRESHOLD)) {
             return NilObject.SINGLETON;
         } else {
             return getCodeObject().getInitialPC() + (long) pc; // Must be a long.
         }
+    }
+
+    /**
+     * The pc and the sp of a running frame of the Bytecode DSL interpreter are found through its
+     * location. The node locates the frame if it is the one that the node executes in.
+     */
+    private int getInstructionPointer(final Node node) {
+        return FrameAccess.getInstructionPointer(getTruffleFrame(), node);
+    }
+
+    public int getStackPointer(final Node node) {
+        return FrameAccess.getStackPointer(getTruffleFrame(), node);
     }
 
     public int getInstructionPointerForBytecodeLoop() {
@@ -684,11 +696,11 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     public Object atTemp(final int index) {
         final MaterializedFrame frame = getTruffleFrame();
         /* Not derived from the arguments length: frames can have additional arguments (see FrameAccess). */
+        if (FrameAccess.BYTECODE_DSL) {
+            return FrameAccess.getDSLStackValueOrNil(frame, index);
+        }
         final int numArgs = FrameAccess.getNumArguments(frame);
-        if (index < numArgs && FrameAccess.BYTECODE_DSL) {
-            /* Arguments and copied values are usually only stored in the frame arguments. */
-            return NilObject.nullToNil(FrameAccess.getStackValue(frame, index));
-        } else if (index < numArgs) {
+        if (index < numArgs) {
             return frame.getArguments()[FrameAccess.getArgumentStartIndex() + index];
         } else if (index < FrameAccess.getStackPointer(frame)) {
             return NilObject.nullToNil(FrameAccess.getStackValue(frame, index));

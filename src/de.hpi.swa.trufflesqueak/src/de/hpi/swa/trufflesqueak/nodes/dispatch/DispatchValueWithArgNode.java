@@ -42,7 +42,7 @@ public abstract class DispatchValueWithArgNode extends AbstractNode {
                     @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
         final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 1, cachedNumCopied);
         FrameAccess.fillClosureTemplateWith(closureArgs, arg1);
-        return directCallNode.call(closureArgs);
+        return DispatchUtils.callDirect(directCallNode, closureArgs);
     }
 
     @ReportPolymorphism.Megamorphic

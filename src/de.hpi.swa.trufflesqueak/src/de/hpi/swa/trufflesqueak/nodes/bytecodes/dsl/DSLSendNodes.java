@@ -140,8 +140,29 @@ public final class DSLSendNodes {
         return root.getImage().arrayClass;
     }
 
+    public static ClassObject byteStringClass(final SqueakBytecodeRootNode root) {
+        return root.getImage().byteStringClass;
+    }
+
+    public static ClassObject byteArrayClass(final SqueakBytecodeRootNode root) {
+        return root.getImage().byteArrayClass;
+    }
+
+    public static boolean isByteString(final SqueakBytecodeRootNode root, final NativeObject object) {
+        return object.hasSqueakClass(root.getImage().byteStringClass);
+    }
+
+    public static boolean isByteArray(final SqueakBytecodeRootNode root, final NativeObject object) {
+        return object.hasSqueakClass(root.getImage().byteArrayClass);
+    }
+
     public static boolean isArray(final SqueakBytecodeRootNode root, final ArrayObject object) {
         return object.getSqueakClass() == root.getImage().arrayClass;
+    }
+
+    /** Whether the integer converts to a double without loss (like the float primitives require). */
+    public static boolean isExactDouble(final long value) {
+        return (long) (double) value == value && value != Long.MAX_VALUE;
     }
 
     /** Whether the one-based index is within the given size. */
@@ -242,7 +263,7 @@ public final class DSLSendNodes {
             return returnException.getReturnValue();
         } else {
             if (returnException instanceof NonLocalReturn) {
-                FrameAccess.terminateFrame(frame);
+                FrameAccess.terminateRunningDSLFrame(frame);
             }
             throw returnException;
         }

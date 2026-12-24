@@ -552,7 +552,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
                         @Cached("create(method)") final HandlePrimitiveFailedNode handlePrimitiveFailedNode,
                         @Cached("create(method.getCallTarget())") final DirectCallNode callNode) {
             handlePrimitiveFailedNode.execute(node, pf);
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arguments));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newWith(frame, null, receiver, arguments));
         }
     }
 
@@ -573,7 +573,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arguments));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newWith(frame, null, receiver, arguments));
         }
     }
 
@@ -596,7 +596,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
             final PointersObject message = createMessageNode.execute(selector, receiver, arguments);
-            return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }
 
@@ -619,7 +619,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
-            return callNode.call(FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arguments), receiver));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arguments), receiver));
         }
     }
 

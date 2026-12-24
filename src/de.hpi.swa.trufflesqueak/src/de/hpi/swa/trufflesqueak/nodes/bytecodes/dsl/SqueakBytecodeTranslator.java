@@ -205,6 +205,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
      * temporary is spilled before the temporary is stored to.
      */
     private Object[] deferredRecipe;
+    /** See noteObservable. */
+    private int observableState = -1;
     /** Per pc stored by an operation: slots and recipes of values that are not in the frame. */
     private HashMap<Integer, Object[]> virtualSlots;
     /**
@@ -950,6 +952,8 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 b.beginStoreLocal(resumePendingLocal);
                 b.emitLoadConstant(false);
                 b.endStoreLocal();
+                /* From here on, the frame is running: its state is derived from its location. */
+                b.emitResumeDone();
             }
             b.emitBranch(entry.label);
         } else {
@@ -988,6 +992,11 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
      */
 
     private void push(final int slot, final Runnable expression) {
+        if (isGeneric && observableState >= 0) {
+            /* Frames of the generic translation always store their state (see noteObservable). */
+            b.emitSetState(observableState);
+        }
+        observableState = -1;
         if (isResumption || isGeneric) {
             b.beginStoreLocal(stack[slot]);
             expression.run();
@@ -1078,6 +1087,15 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 b.endStoreLocal();
             }
         }
+    }
+
+    /**
+     * Called before the push of an operation during which the frame can be observed, with the pc
+     * and sp of the frame during the operation. Structured roots find them through the constant
+     * operand of the instruction; the generic translation has to store them.
+     */
+    private void noteObservable(final int pc, final int sp) {
+        observableState = pcAndSp(pc, sp);
     }
 
     /**
@@ -1370,6 +1388,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     spill(sp);
                     final Runnable[] receiverAndArguments = take(receiverSlot, numArgs + 1);
                     final Runnable lookupClass = take(classSlot);
+                    noteObservable(insn.nextPC, receiverSlot);
                     push(receiverSlot, () -> {
                         registerVirtualSlots(insn.nextPC, receiverSlot);
                         b.beginDirectedSuperSend(selector, pcAndSp(insn.nextPC, receiverSlot));
@@ -1382,6 +1401,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                     noteSendAbove(receiverSlot);
                     final Runnable[] receiverAndArguments = take(receiverSlot, numArgs + 1);
                     spillLargeVariadic(receiverAndArguments, receiverSlot);
+                    noteObservable(insn.nextPC, receiverSlot);
                     push(receiverSlot, () -> {
                         registerVirtualSlots(insn.nextPC, receiverSlot);
                         b.beginSuperSend(selector, pcAndSp(insn.nextPC, receiverSlot));
@@ -1546,6 +1566,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
                 fusedOperands.removeLast();
             }
         };
+        noteObservable(nextPC, receiverSlot);
         push(receiverSlot, () -> {
             beginFused.run();
             switch (numArgs) {
@@ -1665,6 +1686,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             noteSendAbove(receiverSlot);
         }
         final Runnable[] operands = take(receiverSlot, numArgs + 1);
+        noteObservable(insn.nextPC, receiverSlot);
         push(receiverSlot, () -> {
             if (isSend) {
                 registerVirtualSlots(insn.nextPC, receiverSlot);

@@ -24,6 +24,7 @@ import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectCopyIntoObjectArrayNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchUtils;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode.AbstractPrimitiveWithFrameNode;
@@ -51,7 +52,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 0, cachedNumCopied);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic
@@ -74,7 +75,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 1, cachedNumCopied);
             FrameAccess.fillClosureTemplateWith(closureArgs, arg1);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic
@@ -98,7 +99,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 2, cachedNumCopied);
             FrameAccess.fillClosureTemplateWith(closureArgs, arg1, arg2);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic
@@ -124,7 +125,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 3, cachedNumCopied);
             FrameAccess.fillClosureTemplateWith(closureArgs, arg1, arg2, arg3);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic
@@ -148,7 +149,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 4, cachedNumCopied);
             FrameAccess.fillClosureTemplateWith(closureArgs, arg1, arg2, arg3, arg4);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic
@@ -173,7 +174,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 5, cachedNumCopied);
             FrameAccess.fillClosureTemplateWith(closureArgs, arg1, arg2, arg3, arg4, arg5);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic
@@ -204,7 +205,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), cachedNumArgs, cachedNumCopied);
             copyIntoNode.execute(closureArgs, argArray);
-            return directCallNode.call(closureArgs);
+            return DispatchUtils.callDirect(directCallNode, closureArgs);
         }
 
         @ReportPolymorphism.Megamorphic

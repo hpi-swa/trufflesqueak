@@ -55,8 +55,8 @@ public final class ContextObjectNodes {
 
         // --- Stack Pointer ---
         @Specialization(guards = {"index == STACKPOINTER", "context.hasTruffleFrame()"})
-        protected static final long doStackPointer(final ContextObject context, @SuppressWarnings("unused") final long index) {
-            return context.getStackPointer();
+        protected static final long doStackPointer(final Node node, final ContextObject context, @SuppressWarnings("unused") final long index) {
+            return context.getStackPointer(node);
         }
 
         // --- Method ---

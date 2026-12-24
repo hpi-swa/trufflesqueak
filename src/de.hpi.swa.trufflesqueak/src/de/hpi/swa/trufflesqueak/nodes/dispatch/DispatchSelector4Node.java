@@ -247,7 +247,7 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
                         @Cached("create(method)") final HandlePrimitiveFailedNode handlePrimitiveFailedNode,
                         @Cached("create(method.getCallTarget())") final DirectCallNode callNode) {
             handlePrimitiveFailedNode.execute(node, pf);
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3, arg4));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3, arg4));
         }
     }
 
@@ -261,7 +261,7 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
-            return callNode.call(FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3, arg4));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newWith(frame, null, receiver, arg1, arg2, arg3, arg4));
         }
     }
 
@@ -279,7 +279,7 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
             final PointersObject message = createMessageNode.execute(selector, receiver, new Object[]{arg1, arg2, arg3, arg4});
-            return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }
 
@@ -297,7 +297,7 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
-            return callNode.call(FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arg1, arg2, arg3, arg4), receiver));
+            return DispatchUtils.callDirect(callNode, FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(arg1, arg2, arg3, arg4), receiver));
         }
     }
 

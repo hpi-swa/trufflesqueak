@@ -13,6 +13,7 @@ import java.util.logging.Level;
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.nodes.DirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInterface;
 
@@ -25,8 +26,10 @@ import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectReadNode;
+import de.hpi.swa.trufflesqueak.nodes.bytecodes.dsl.SqueakBytecodeRootNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
+import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
@@ -57,6 +60,17 @@ public final class DispatchUtils {
             lookupClass = lookupClass.getSuperclassOrNull();
         }
         return null; // Signals a doesNotUnderstand.
+    }
+
+    /**
+     * Calls a method or a block directly. In Bytecode DSL mode, the type of the root node is known:
+     * passing it lets the host compiler optimize the call boundary in the interpreter.
+     */
+    public static Object callDirect(final DirectCallNode callNode, final Object[] arguments) {
+        if (FrameAccess.BYTECODE_DSL) {
+            return callNode.call(SqueakBytecodeRootNodeGen.class, -1, arguments);
+        }
+        return callNode.call(arguments);
     }
 
     /**
