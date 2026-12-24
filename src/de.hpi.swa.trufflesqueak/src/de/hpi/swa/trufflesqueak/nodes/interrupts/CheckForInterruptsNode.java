@@ -63,6 +63,9 @@ public abstract class CheckForInterruptsNode extends AbstractNode {
                 final Object[] semaphores = externalObjects.getObjectStorage();
                 Integer semaIndex;
                 while ((semaIndex = istate.nextSemaphoreToSignal()) != null) {
+                    if (semaIndex < 1 || semaIndex > semaphores.length) {
+                        continue; // ignore invalid indices like the OpenSmalltalkVM
+                    }
                     final PointersObject result = signalNode.executeSignal(semaphores[semaIndex - 1], nextActiveProcess, nextActiveProcessYields);
                     if (result != nextActiveProcess) {
                         nextActiveProcessYields = true;
@@ -106,6 +109,9 @@ public abstract class CheckForInterruptsNode extends AbstractNode {
                 final Object[] semaphores = externalObjects.getObjectStorage();
                 Integer semaIndex;
                 while ((semaIndex = istate.nextSemaphoreToSignal()) != null) {
+                    if (semaIndex < 1 || semaIndex > semaphores.length) {
+                        continue; // ignore invalid indices like the OpenSmalltalkVM
+                    }
                     final PointersObject result = SignalSemaphoreForInterruptNode.executeUncached(image, semaphores[semaIndex - 1], nextActiveProcess, nextActiveProcessYields);
                     if (result != nextActiveProcess) {
                         nextActiveProcessYields = true;
