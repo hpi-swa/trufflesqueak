@@ -20,12 +20,49 @@ import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
+import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 
 @GenerateInline
 @GenerateCached(true)
 public abstract class SqueakObjectIdentityNode extends AbstractNode {
 
     public abstract boolean execute(Node node, Object left, Object right);
+
+    /**
+     * Identity of two Squeak objects outside of nodes. Immediates are boxed in Java and must be
+     * compared by value. Foreign objects are compared by reference.
+     */
+    public static boolean isIdentical(final Object left, final Object right) {
+        if (left == right) {
+            return true;
+        } else if (left instanceof final Long l) {
+            return right instanceof final Long r && l.longValue() == r.longValue();
+        } else if (left instanceof final Double l) {
+            return right instanceof final Double r && Double.doubleToRawLongBits(l) == Double.doubleToRawLongBits(r);
+        } else if (left instanceof final Character l) {
+            return right instanceof final Character r && l.charValue() == r.charValue();
+        } else if (left instanceof final Boolean l) {
+            return right instanceof final Boolean r && l.booleanValue() == r.booleanValue();
+        } else if (left instanceof final CharacterObject l) {
+            return right instanceof final CharacterObject r && l.getValue() == r.getValue();
+        } else {
+            return false;
+        }
+    }
+
+    /** Whether one of the objects is identical to the element (see {@link #isIdentical}). */
+    public static boolean containsIdentical(final Object[] objects, final Object element) {
+        if (element instanceof Long || element instanceof Double || element instanceof Character || element instanceof Boolean || element instanceof CharacterObject) {
+            for (final Object object : objects) {
+                if (isIdentical(element, object)) {
+                    return true;
+                }
+            }
+            return false;
+        } else {
+            return ArrayUtils.contains(objects, element);
+        }
+    }
 
     @SuppressWarnings("unused")
     @Specialization(guards = "left == right")

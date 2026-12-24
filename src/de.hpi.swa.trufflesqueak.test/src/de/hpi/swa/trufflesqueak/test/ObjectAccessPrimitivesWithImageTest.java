@@ -230,6 +230,36 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testObjectPointsTo() {
+        assertTrue("(Array with: 1000 with: #a) instVarsInclude: 1000");
+        assertTrue("(Array with: (1 bitShift: 62) with: #a) instVarsInclude: (1 bitShift: 62)");
+        assertTrue("(Array with: 1.5 with: #a) instVarsInclude: 1.5");
+        assertTrue("(Array with: (Character value: 100000) with: #a) instVarsInclude: (Character value: 100000)");
+        assertTrue("(1000 -> 2000) instVarsInclude: 2000");
+        assertTrue("('abc' -> 1000) instVarsInclude: 1000");
+        assertTrue("((WeakArray new: 2) at: 1 put: 1000; yourself) instVarsInclude: 1000");
+        assertTrue("(#[1 2 3] instVarsInclude: 1) not");
+        assertTrue("('abc' instVarsInclude: 97) not");
+        assertTrue("((WordArray with: 5) instVarsInclude: 5) not");
+        assertTrue("(3 instVarsInclude: 3) not");
+        assertTrue("(Object new instVarsInclude: nil) not");
+        assertTrue("[:x | x] instVarsInclude: 1");
+        assertTrue("[:x | x] instVarsInclude: thisContext");
+        assertTrue("([:x | x] instVarsInclude: 2) not");
+        assertTrue("(Object instVarsInclude: Object superclass) and: [(Object instVarsInclude: Object format) and: [(Object instVarsInclude: 99) not]]");
+        assertTrue("| m | m := Compiler evaluate: '[^ {1000000000000. 3.75e300. #sym}] method'. (m instVarsInclude: 1000000000000) and: [(m instVarsInclude: 3.75e300) and: [m instVarsInclude: #sym]]");
+        assertTrue("| m | m := Compiler evaluate: '[^ {1000000000000. 3.75e300. #sym}] method'. (m instVarsInclude: m header) and: [(m instVarsInclude: 77) not]");
+        assertTrue("| o | o := Object new. (thisContext instVarsInclude: thisContext sender) and: [(thisContext instVarsInclude: 12345678) not]");
+        assertTrue("| a | a := Array with: 7 with: nil. (a instVarsInclude: nil) and: [(a instVarsInclude: 7) and: [(a instVarsInclude: 8) not]]");
+    }
+
+    @Test
+    public void testInboundPointers() {
+        assertTrue("Object new inboundPointers isEmpty");
+        assertTrue("| o a | o := Object new. a := Array with: o. (o inboundPointersExcluding: #()) includes: a");
+    }
+
+    @Test
     public void testSlotAccessOfImmediates() {
         assertFails("thisContext object: 3 instVarAt: 1");
         assertFails("thisContext object: $a instVarAt: 1");

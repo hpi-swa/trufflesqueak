@@ -16,6 +16,7 @@ import java.util.Arrays;
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
@@ -39,6 +40,7 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
     private static final int AT_PUT = 61;
     private static final int INST_VAR_AT = 73;
     private static final int INST_VAR_AT_PUT = 74;
+    private static final int OBJECT_POINTS_TO = 132;
     private static final int SHALLOW_COPY = 148;
     private static final int COPY_OBJECT = 168;
     private static final int SLOT_AT = 173;
@@ -154,6 +156,80 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
     }
 
     @Test
+    public void testObjectPointsToComparesImmediatesByValue() {
+        final NativeObject symbol = newSymbol();
+        final PointersObject object = new PointersObject(createFreshTestClass());
+        /* Store other values first to end up with immediates in object locations. */
+        for (int i = 0; i < 6; i++) {
+            AbstractPointersObjectWriteNode.executeUncached(object, i, symbol);
+        }
+        AbstractPointersObjectWriteNode.executeUncached(object, 0, boxed(1000L));
+        AbstractPointersObjectWriteNode.executeUncached(object, 1, 2.5);
+        AbstractPointersObjectWriteNode.executeUncached(object, 2, 'c');
+        AbstractPointersObjectWriteNode.executeUncached(object, 3, BooleanObject.TRUE);
+        AbstractPointersObjectWriteNode.executeUncached(object, 4, 2000L);
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, boxed(1000L)));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, boxed(2000L)));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, 2.5));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, 'c'));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, BooleanObject.TRUE));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, symbol));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, object, NilObject.SINGLETON));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, object, boxed(1001L)));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, object, 0L));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, object, 3.5));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, object, 'd'));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, object, BooleanObject.FALSE));
+
+        final ArrayObject array = image.asArrayOfObjects(boxed(1000L), symbol, 2.5, 'c');
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, array, boxed(1000L)));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, array, 2.5));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, array, 'c'));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, array, symbol));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, array, boxed(1001L)));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, array, NilObject.SINGLETON));
+
+        final long header = makeHeaderWord(0, 0, 4, false, false);
+        final CompiledCodeObject method = makeMethod(header, new Object[]{boxed(1000000L), 3.75}, 0x5C);
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, method, boxed(1000000L)));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, method, 3.75));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, method, nilClassBinding));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, method, boxed(1000001L)));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, method, symbol));
+    }
+
+    @Test
+    public void testObjectPointsToDoesNotFindNilTagsOfArrays() {
+        final ArrayObject longs = image.asArrayOfLongs(1L, ArrayObject.LONG_NIL_TAG, 3L);
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, longs, 3L));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, longs, NilObject.SINGLETON));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, longs, ArrayObject.LONG_NIL_TAG));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, longs, 2L));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, image.asArrayOfLongs(1L, 2L), NilObject.SINGLETON));
+
+        final ArrayObject doubles = ArrayObject.createWithStorage(image.arrayClass, new double[]{1.5, ArrayObject.DOUBLE_NIL_TAG});
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, doubles, 1.5));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, doubles, NilObject.SINGLETON));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, doubles, ArrayObject.DOUBLE_NIL_TAG));
+
+        final ArrayObject chars = ArrayObject.createWithStorage(image.arrayClass, new char[]{'a', ArrayObject.CHAR_NIL_TAG});
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, chars, 'a'));
+        assertEquals(BooleanObject.TRUE, runPrimitive(OBJECT_POINTS_TO, chars, NilObject.SINGLETON));
+        assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, chars, ArrayObject.CHAR_NIL_TAG));
+    }
+
+    @Test
+    public void testObjectPointsToOfObjectsWithoutPointers() {
+        for (final Object receiver : new Object[]{3L, 'a', 1.5, BooleanObject.TRUE, NilObject.SINGLETON, image.asByteArray(new byte[]{1, 2, 3}), image.asByteString("abc")}) {
+            assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, receiver, 3L));
+            assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, receiver, 1L));
+            assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, receiver, 97L));
+            assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, receiver, 'a'));
+            assertEquals(BooleanObject.FALSE, runPrimitive(OBJECT_POINTS_TO, receiver, NilObject.SINGLETON));
+        }
+    }
+
+    @Test
     public void testIndexOfAsciiInStringDoesNotTruncateValue() {
         final Primitive3 indexOfAscii = (Primitive3) new MiscPrimitivePlugin().getFactories().stream().filter(factory -> Arrays.asList(
                         factory.getNodeClass().getAnnotation(SqueakPrimitive.class).names()).contains("primitiveIndexOfAsciiInString")).findFirst().orElseThrow().createNode();
@@ -167,6 +243,11 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
         assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L - 256, string, 1L));
         assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 0xE9L - 256, string, 1L));
         assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L + (1L << 32), string, 1L));
+    }
+
+    private static Long boxed(final long value) {
+        /* A new box each time: immediates must not be compared by the identity of their boxes. */
+        return Long.valueOf(value);
     }
 
     private static NativeObject newSymbol() {
