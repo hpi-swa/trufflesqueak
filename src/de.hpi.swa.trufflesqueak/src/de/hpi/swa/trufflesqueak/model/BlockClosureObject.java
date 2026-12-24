@@ -51,7 +51,9 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         if (hasBlockClosureClass) {
             setIsABlockClosure();
         }
-        copiedValues = extraSize == 0 ? ArrayUtils.EMPTY_ARRAY : new Object[extraSize];
+        /* All slots of a new closure are nil: it has neither a block nor a number of arguments yet. */
+        receiver = NilObject.SINGLETON;
+        copiedValues = extraSize == 0 ? ArrayUtils.EMPTY_ARRAY : ArrayUtils.withAll(extraSize, NilObject.SINGLETON);
     }
 
     public BlockClosureObject(final boolean hasBlockClosureClass, final CompiledCodeObject block, final int numArgs, final Object[] copied, final Object receiver, final ContextObject outerContext) {
@@ -116,13 +118,31 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
         return block;
     }
 
+    /** The block is {@code null} until the start pc or method of a new closure has been set. */
+    public CompiledCodeObject getCompiledBlockOrNull() {
+        return block;
+    }
+
+    public boolean hasCompiledBlock() {
+        return block != null;
+    }
+
     public long getStartPC() {
         return block.getOuterMethodStartPC();
     }
 
+    /** Answers -1 until the number of arguments of a new closure has been set. */
     public int getNumArgs() {
-        assert numArgs != -1;
         return numArgs;
+    }
+
+    public boolean hasNumArgs() {
+        return numArgs != -1;
+    }
+
+    /** A closure cannot be activated before its code and its number of arguments have been set. */
+    public boolean isInitialized() {
+        return hasCompiledBlock() && hasNumArgs();
     }
 
     public Object getCopiedValue(final int index) {
@@ -223,7 +243,7 @@ public final class BlockClosureObject extends AbstractSqueakObjectWithHash {
     @Override
     public String toString() {
         CompilerAsserts.neverPartOfCompilation();
-        return "a " + getSqueakClass().getClassName() + " @" + Integer.toHexString(hashCode()) + " (with " + (numArgs == -1 && block == null ? "no block" : getNumArgs() + " args") + " and " +
+        return "a " + getSqueakClass().getClassName() + " @" + Integer.toHexString(hashCode()) + " (with " + (numArgs == -1 ? "unknown" : numArgs) + " args and " +
                         copiedValues.length + " copied values in " + outerContext + ")";
     }
 

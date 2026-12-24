@@ -93,6 +93,87 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testNewClosuresHaveNilSlots() {
+        assertTrue("""
+                        | c |
+                        c := BlockClosure basicNew: 2.
+                        {c basicSize = 2. (c instVarAt: 1) isNil. (c instVarAt: 2) isNil. (c instVarAt: 3) isNil. (c basicAt: 1) isNil. (c basicAt: 2) isNil.
+                            c numArgs isNil. c outerContext isNil. c startpc isNil. c printString notEmpty. c instVarsInclude: nil. (c instVarsInclude: 0) not.
+                            c copy numArgs isNil. (c copy basicAt: 2) isNil} allSatisfy: [:each | each == true]""");
+        assertTrue("""
+                        | c |
+                        c := FullBlockClosure basicNew: 2.
+                        {c basicSize = 2. (c instVarAt: 1) isNil. (c instVarAt: 2) isNil. (c instVarAt: 3) isNil. (c instVarAt: 4) isNil. (c basicAt: 1) isNil.
+                            (c basicAt: 2) isNil. c numArgs isNil. c outerContext isNil. c receiver isNil. c method isNil. c printString notEmpty.
+                            c instVarsInclude: nil. (c instVarsInclude: 0) not. c copy numArgs isNil. (c copy basicAt: 2) isNil} allSatisfy: [:each | each == true]""");
+        assertTrue("| c | c := BlockClosure basicNew: 1. c basicAt: 1 put: 42. c instVarAt: 3 put: nil. c instVarAt: 2 put: nil. (c basicAt: 1) = 42 and: [c numArgs isNil]");
+    }
+
+    @Test
+    public void testNewClosuresCannotBeEvaluated() {
+        for (final String closureClass : new String[]{"BlockClosure", "FullBlockClosure"}) {
+            assertFails("(" + closureClass + " basicNew: 0) value");
+            assertFails("(" + closureClass + " basicNew: 2) value");
+            assertFails("(" + closureClass + " basicNew: 0) value: 1");
+            assertFails("(" + closureClass + " basicNew: 0) value: 1 value: 2");
+            assertFails("(" + closureClass + " basicNew: 0) value: 1 value: 2 value: 3");
+            assertFails("(" + closureClass + " basicNew: 0) value: 1 value: 2 value: 3 value: 4");
+            assertFails("(" + closureClass + " basicNew: 0) value: 1 value: 2 value: 3 value: 4 value: 5");
+            assertFails("(" + closureClass + " basicNew: 0) valueWithArguments: #()");
+            assertFails("(" + closureClass + " basicNew: 0) valueWithArguments: #(1)");
+            assertFails("(" + closureClass + " basicNew: 0) valueNoContextSwitch");
+            assertFails("(" + closureClass + " basicNew: 0) valueNoContextSwitch: 1");
+            assertFails("(" + closureClass + " basicNew: 0) ensure: []");
+            assertFails("(" + closureClass + " basicNew: 0) on: ZeroDivide do: [:e | ]");
+        }
+        /* A closure that has been evaluated before must not be confused with a new one. */
+        assertTrue("""
+                        | blocks |
+                        blocks := {[3]. FullBlockClosure basicNew: 0. [4]. BlockClosure basicNew: 0}.
+                        (blocks collect: [:each | [each value] on: Error do: [:e | #failed]]) = #(3 #failed 4 #failed)""");
+        assertTrue("""
+                        | blocks |
+                        blocks := {[:x | x + 1]. FullBlockClosure basicNew: 0. [:x | x + 2]. BlockClosure basicNew: 0}.
+                        (blocks collect: [:each | [each value: 1] on: Error do: [:e | #failed]]) = #(2 #failed 3 #failed)""");
+    }
+
+    @Test
+    public void testNewClosuresCanBeInitialized() {
+        assertTrue("""
+                        | b c |
+                        b := [:x | x + 1].
+                        c := b class basicNew: b basicSize.
+                        1 to: b class instSize + b basicSize do: [:i | c instVarAt: i put: (b instVarAt: i)].
+                        (c value: 41) = 42 and: [c numArgs = 1 and: [c outerContext == b outerContext]]""");
+        assertTrue("""
+                        | b c |
+                        b := [:x | x + 1].
+                        c := b class basicNew: b basicSize.
+                        b class instSize + b basicSize to: 1 by: -1 do: [:i | c instVarAt: i put: (b instVarAt: i)].
+                        (c value: 41) = 42""");
+        assertTrue("""
+                        | b c ctx |
+                        c := FullBlockClosure basicNew: 0.
+                        ctx := thisContext copy.
+                        ctx instVarAt: 5 put: c.
+                        (ctx instVarAt: 5) == c""");
+    }
+
+    @Test
+    public void testStoresOfUnsupportedValuesIntoClosuresFail() {
+        assertFails("[:x | x] copy instVarAt: 3 put: #bad");
+        assertFails("[:x | x] copy instVarAt: 3 put: nil");
+        assertFails("[:x | x] copy instVarAt: 3 put: -1");
+        assertFails("[:x | x] copy instVarAt: 3 put: (1 bitShift: 32)");
+        assertFails("[:x | x] copy instVarAt: 2 put: 'bad'");
+        assertFails("[:x | x] copy instVarAt: 2 put: nil");
+        assertFails("[:x | x] copy instVarAt: 1 put: 3");
+        assertFails("thisContext object: [:x | x] copy instVarAt: 3 put: #bad");
+        assertFails("(BlockClosure basicNew: 0) instVarAt: 2 put: 30");
+        assertTrue("| c | c := [:x | x] copy. [c instVarAt: 3 put: #bad] on: Error do: [:e | ]. c numArgs = 1 and: [(c value: 3) = 3]");
+    }
+
+    @Test
     public void testStoresOfUnsupportedValuesIntoClassesFail() {
         assertFails("Object newSubclass instVarAt: 1 put: 3");
         assertFails("Object newSubclass instVarAt: 2 put: 3");
