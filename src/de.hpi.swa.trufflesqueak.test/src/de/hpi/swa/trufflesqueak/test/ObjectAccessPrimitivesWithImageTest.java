@@ -24,6 +24,48 @@ public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTes
     }
 
     @Test
+    public void testBecomeWithItself() {
+        assertTrue("| a b | a := 'abc' copy. b := Array with: a. a become: a. b first == a and: [a = 'abc']");
+        assertTrue("| a | a := Array with: 'abc' copy with: Object new. (a elementsExchangeIdentityWith: a) == a");
+    }
+
+    @Test
+    public void testBecomeFailsForImmediates() {
+        assertFails("3 become: 4");
+        assertFails("'abc' copy become: 4");
+        assertFails("3 become: 'abc' copy");
+        assertFails("nil become: 'abc' copy");
+        assertFails("'abc' copy become: nil");
+        assertFails("true become: false");
+        assertFails("$a become: $b");
+        assertFails("1.5 become: 2.5");
+        assertFails("(2 raisedTo: 1023) asFloat become: 'abc' copy");
+        assertFails("(Array with: 'x' copy with: 3) elementsExchangeIdentityWith: (Array with: 'y' copy with: 4)");
+        /* Objects before a pair that cannot be exchanged must not be exchanged either. */
+        assertTrue("""
+                        | a b |
+                        a := 'abc' copy.
+                        b := 'defg' copy.
+                        [(Array with: a with: 3) elementsExchangeIdentityWith: (Array with: b with: Object new)] on: Error do: [:e | ].
+                        a = 'abc' and: [b = 'defg']""");
+    }
+
+    @Test
+    public void testBecomeOfFloatObjects() {
+        assertTrue("""
+                        | f1 f2 v1 v2 a |
+                        f1 := BoxedFloat64 basicNew: 2.
+                        f1 basicAt: 1 put: 16r7FE00000.
+                        f2 := BoxedFloat64 basicNew: 2.
+                        f2 basicAt: 1 put: 16r7FD00000.
+                        v1 := f1 + 0.
+                        v2 := f2 + 0.
+                        a := Array with: f1 with: f2.
+                        f1 become: f2.
+                        v1 ~= v2 and: [f1 = v2 and: [f2 = v1 and: [a first = v2 and: [a second = v1]]]]""");
+    }
+
+    @Test
     public void testBecomeForwardFailsForImmediateSources() {
         assertFails("3 becomeForward: 'abc'");
         assertFails("3 becomeForward: 4");

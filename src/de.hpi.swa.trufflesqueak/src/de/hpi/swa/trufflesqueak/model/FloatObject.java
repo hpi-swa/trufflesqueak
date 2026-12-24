@@ -109,6 +109,12 @@ public final class FloatObject extends AbstractSqueakObjectWithHash {
         }
     }
 
+    public void become(final FloatObject other) {
+        final double otherValue = other.doubleValue;
+        other.doubleValue = doubleValue;
+        doubleValue = otherValue;
+    }
+
     public long getHigh() {
         return Integer.toUnsignedLong((int) (Double.doubleToRawLongBits(doubleValue) >> 32));
     }
