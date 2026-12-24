@@ -689,6 +689,7 @@ public final class SqueakImageContext {
 
     /** A lookup assumption together with the lookup result it stands for. */
     private record LookupAssumption(Assumption assumption, WeakReference<Object> lookupResult, WeakReference<CompiledCodeObject> calledMethod) {
+
         private static final Object NOT_FOUND = new Object();
 
         LookupAssumption(final Assumption assumption, final Object lookupResult, final CompiledCodeObject calledMethod) {
@@ -1133,6 +1134,7 @@ public final class SqueakImageContext {
         if (options.printResourceSummary()) {
             MiscUtils.printResourceSummary();
         }
+        interrupt.shutdown();
         squeakSocketContext.close();
     }
 
