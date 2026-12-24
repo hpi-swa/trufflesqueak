@@ -64,16 +64,16 @@ public class Matrix2x3Plugin extends AbstractPrimitiveFactoryHolder {
             return floats;
         }
 
-        protected final double loadArgumentPointX(final PointersObject point, final AbstractPointersObjectReadNode readNode, final InlinedBranchProfile errorProfile, final Node node) {
+        protected final double loadArgumentPointX(final Object point, final AbstractPointersObjectReadNode readNode, final InlinedBranchProfile errorProfile, final Node node) {
             return loadArgumentPointAt(point, POINT.X, readNode, errorProfile, node);
         }
 
-        protected final double loadArgumentPointY(final PointersObject point, final AbstractPointersObjectReadNode readNode, final InlinedBranchProfile errorProfile, final Node node) {
+        protected final double loadArgumentPointY(final Object point, final AbstractPointersObjectReadNode readNode, final InlinedBranchProfile errorProfile, final Node node) {
             return loadArgumentPointAt(point, POINT.Y, readNode, errorProfile, node);
         }
 
-        private double loadArgumentPointAt(final PointersObject point, final long index, final AbstractPointersObjectReadNode readNode, final InlinedBranchProfile errorProfile, final Node node) {
-            if (isPoint(point)) {
+        private double loadArgumentPointAt(final Object object, final long index, final AbstractPointersObjectReadNode readNode, final InlinedBranchProfile errorProfile, final Node node) {
+            if (object instanceof final PointersObject point && isPoint(point)) {
                 final Object value = readNode.execute(point, index);
                 if (value instanceof final Long longValue) {
                     return longValue;
@@ -190,7 +190,7 @@ public class Matrix2x3Plugin extends AbstractPrimitiveFactoryHolder {
             final float[] m = loadMatrixAsFloat(receiver);
 
             /* Load top-left point */
-            final PointersObject originPoint = readPointNode.executePointers(srcRect, 0);
+            final Object originPoint = readPointNode.execute(srcRect, 0);
             final double originX = loadArgumentPointX(originPoint, readNode, errorProfile, node);
             final double originY = loadArgumentPointY(originPoint, readNode, errorProfile, node);
             final double[] result1 = matrix2x3InvertPoint(m, originX, originY, errorProfile, node);
@@ -200,7 +200,7 @@ public class Matrix2x3Plugin extends AbstractPrimitiveFactoryHolder {
             double maxY = minY;
 
             /* Load bottom-right point */
-            final PointersObject cornerPoint = readPointNode.executePointers(srcRect, 1);
+            final Object cornerPoint = readPointNode.execute(srcRect, 1);
             final double cornerX = loadArgumentPointX(cornerPoint, readNode, errorProfile, node);
             final double cornerY = loadArgumentPointY(cornerPoint, readNode, errorProfile, node);
             final double[] result2 = matrix2x3InvertPoint(m, cornerX, cornerY, errorProfile, node);
@@ -276,7 +276,7 @@ public class Matrix2x3Plugin extends AbstractPrimitiveFactoryHolder {
             final float[] m = loadMatrixAsFloat(receiver);
 
             /* Load top-left point */
-            final PointersObject point0 = readPointNode.executePointers(srcRect, 0);
+            final Object point0 = readPointNode.execute(srcRect, 0);
             final double originX = loadArgumentPointX(point0, readNode, errorProfile, node);
             final double originY = loadArgumentPointY(point0, readNode, errorProfile, node);
             double minX = matrix2x3TransformPointX(m, originX, originY);
@@ -285,7 +285,7 @@ public class Matrix2x3Plugin extends AbstractPrimitiveFactoryHolder {
             double maxY = minY;
 
             /* Load bottom-right point */
-            final PointersObject point1 = readPointNode.executePointers(srcRect, 1);
+            final Object point1 = readPointNode.execute(srcRect, 1);
             final double cornerX = loadArgumentPointX(point1, readNode, errorProfile, node);
             final double cornerY = loadArgumentPointY(point1, readNode, errorProfile, node);
             final double m23ResultX1 = matrix2x3TransformPointX(m, cornerX, cornerY);
