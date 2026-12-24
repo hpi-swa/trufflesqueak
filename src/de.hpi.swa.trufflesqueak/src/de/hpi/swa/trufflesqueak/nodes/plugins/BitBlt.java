@@ -4108,7 +4108,7 @@ public final class BitBlt {
     }
 
     private long dstLongAt(final long index) {
-        assert index >>> 2 < endOfDestination;
+        assert 0 <= index && index + Integer.BYTES <= endOfDestination : "Read outside of destination";
         return Integer.toUnsignedLong(UnsafeUtils.getIntAt(destBits, destBitsBaseOffset + (index >>> 2) * Integer.BYTES));
     }
 
@@ -4124,6 +4124,7 @@ public final class BitBlt {
     }
 
     private void dstLongAtput(final long index, final long value) {
+        assert 0 <= index && index + Integer.BYTES <= endOfDestination : "Write outside of destination";
         UnsafeUtils.putIntAt(destBits, destBitsBaseOffset + (index >>> 2) * Integer.BYTES, (int) value);
     }
 
@@ -4132,12 +4133,7 @@ public final class BitBlt {
     }
 
     private long srcLongAt(final long index) {
-        /**
-         * BitBlt sometimes tries to read past the end or before the start of {@link sourceBits}
-         * sometimes. An example is #testPivelValueAt (confirmed by SqueakJS's BitBltPlugin) or
-         * `PolygonMorph arrowPrototype`.
-         */
-        assert 0 <= index && index <= endOfSource;
+        assert 0 <= index && index + Integer.BYTES <= endOfSource : "Read outside of source";
         return Integer.toUnsignedLong(UnsafeUtils.getIntAt(sourceBits, sourceBitsBaseOffset + (index >>> 2) * Integer.BYTES));
     }
 }
