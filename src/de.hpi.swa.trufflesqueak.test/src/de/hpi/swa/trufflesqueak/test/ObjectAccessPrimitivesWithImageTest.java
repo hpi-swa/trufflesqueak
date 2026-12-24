@@ -16,6 +16,15 @@ import de.hpi.swa.trufflesqueak.model.BooleanObject;
 public final class ObjectAccessPrimitivesWithImageTest extends AbstractSqueakTestCaseWithImage {
 
     @Test
+    public void testIndexOfCharacterThatIsNotAByte() {
+        assertTrue("('abc' indexOf: (Character value: 97 + 256)) = 0");
+        assertTrue("('abc' indexOf: (Character value: 98 + 65536)) = 0");
+        assertTrue("('abc' indexOf: $b) = 2");
+        assertTrue("(String indexOfAscii: 97 + 256 inString: 'abc' startingAt: 1) = 0");
+        assertTrue("(String indexOfAscii: 99 inString: 'abc' startingAt: 1) = 3");
+    }
+
+    @Test
     public void testObjectAtPutOfMethodHeader() {
         assertFails("| m | m := (Object >> #->) copy. m objectAt: 1 put: m header + 1");
         assertFails("| m | m := (Object >> #->) copy. m objectAt: 1 put: 0");

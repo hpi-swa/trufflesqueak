@@ -9,11 +9,17 @@ package de.hpi.swa.trufflesqueak.test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
+import java.util.Arrays;
+
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePlugin;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
+import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 
 @SuppressWarnings("static-method")
 public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWithDummyImage {
@@ -41,5 +47,21 @@ public final class ObjectAccessPrimitivesTest extends AbstractSqueakTestCaseWith
         assertEquals(5, method.getNumTemps());
         assertEquals(3, method.getNumLiterals());
         assertEquals(42L, runPrimitive(OBJECT_AT, method, 2L));
+    }
+
+    @Test
+    public void testIndexOfAsciiInStringDoesNotTruncateValue() {
+        final Primitive3 indexOfAscii = (Primitive3) new MiscPrimitivePlugin().getFactories().stream().filter(factory -> Arrays.asList(
+                        factory.getNodeClass().getAnnotation(SqueakPrimitive.class).names()).contains("primitiveIndexOfAsciiInString")).findFirst().orElseThrow().createNode();
+        final NativeObject string = image.asByteString(new byte[]{'a', 'b', 'c', (byte) 0xE9});
+        assertEquals(1L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L, string, 1L));
+        assertEquals(3L, indexOfAscii.execute(null, NilObject.SINGLETON, 99L, string, 2L));
+        assertEquals(4L, indexOfAscii.execute(null, NilObject.SINGLETON, 0xE9L, string, 1L));
+        assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L, string, 2L));
+        /* Values that only match after truncating them to a byte. */
+        assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L + 256, string, 1L));
+        assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L - 256, string, 1L));
+        assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 0xE9L - 256, string, 1L));
+        assertEquals(0L, indexOfAscii.execute(null, NilObject.SINGLETON, 97L + (1L << 32), string, 1L));
     }
 }
