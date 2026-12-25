@@ -9,6 +9,11 @@ on:
       - 'docs/**'
       - gu-catalog.properties
   workflow_dispatch:
+    inputs:
+      full-pgo:
+        description: 'Collect fresh PGO profiles and run benchmarks'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -213,11 +218,39 @@ jobs:
       matrix:
         os: [ubuntu-22.04]
         type: [native]
+    outputs:
+      full: ${{ steps.mode.outputs.full }}
     name: instrument ${{ matrix.os }}
     timeout-minutes: 45
     runs-on: ubuntu-22.04
     steps:
     - *checkout_repo_submodules
+    - name: Select PGO mode
+      id: mode
+      run: echo "full=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref_name, 'perf/') || inputs.full-pgo == true }}" >> "$GITHUB_OUTPUT"
+    - name: Look up cached PGO profiles
+      id: restore
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: trufflesqueak-*.iprof
+        key: pgo-profiles-${{ env.GRAALVM_VERSION }}-${{ github.sha }}
+        restore-keys: pgo-profiles-${{ env.GRAALVM_VERSION }}-
+        enableCrossOsArchive: true
+        lookup-only: true
+      if: ${{ steps.mode.outputs.full != 'true' }}
+    - name: Report PGO mode
+      env:
+        FULL: ${{ steps.mode.outputs.full }}
+        MATCHED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
+      run: |
+        if [[ "${FULL}" == "true" ]]; then
+          echo "Collecting fresh PGO profiles and running benchmarks." >> "$GITHUB_STEP_SUMMARY"
+        elif [[ -n "${MATCHED_KEY}" ]]; then
+          echo "Reusing PGO profiles \`${MATCHED_KEY}\` and skipping benchmarks. Use a \`perf/\` branch for performance-relevant changes." >> "$GITHUB_STEP_SUMMARY"
+          echo "REUSE_PGO_PROFILES=true" >> "$GITHUB_ENV"
+        else
+          echo "No cached PGO profiles found: collecting fresh ones, but skipping benchmarks." >> "$GITHUB_STEP_SUMMARY"
+        fi
     - *setup_graalvm
     - *enable_bootstrap_graalvm
     - *setup_python
@@ -226,28 +259,35 @@ jobs:
       run: |
         export NATIVE_IMAGE_OPTIONS="${NATIVE_IMAGE_OPTIONS} --pgo-instrument -H:+UnlockExperimentalVMOptions -H:+ProfilingLCOV -H:-UnlockExperimentalVMOptions"
         mx.trufflesqueak/utils.sh build-standalone ${{ matrix.type }}
-    - *run_system_reporter
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
+    - name: Run SystemReporter on instrumented TruffleSqueak standalone
+      run: |
+        trufflesqueak --download-image trufflesqueak --code "(String streamContents: [:s | SystemReporter basicNew reportImage: s; reportVM: s; reportVMParameters: s]) withUnixLineEndings"
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - *start_xvfb
     - name: Run Cuis 7.3 tests on instrumented TruffleSqueak standalone
       run: |
         trufflesqueak --download-image cuis-7.3-test --engine.Mode=default --vm.XX:ProfilesDumpFile=${{ env.PGO_FILE_CUIS }} --vm.XX:ProfilesLCOVFile=${{ env.PGO_LCOV_FILE_CUIS }} -- -s src/image-tests/runCuisTests.st
       timeout-minutes: 10
-      if: ${{ matrix.os == 'ubuntu-22.04' }}
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - name: Run Squeak/Smalltalk tests on instrumented TruffleSqueak standalone
       shell: bash
       run: |
         trufflesqueak --download-image trufflesqueak-test --engine.Mode=default --vm.XX:ProfilesDumpFile=${{ env.PGO_FILE_SQUEAK }} --vm.XX:ProfilesLCOVFile=${{ env.PGO_LCOV_FILE_SQUEAK }} -- $(pwd)/src/image-tests/runSqueakTests.st
       timeout-minutes: 30
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - name: Report code coverage
       env:
         CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
       run: bash <(curl -Ls https://coverage.codacy.com/get.sh) report -r ${{ env.PGO_LCOV_FILE_CUIS }} -r ${{ env.PGO_LCOV_FILE_SQUEAK }}
-      if: ${{ env.CODACY_PROJECT_TOKEN != '' }}
-    - name: Upload PGO profiles
-      uses: actions/upload-artifact@v7.0.2
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' && env.CODACY_PROJECT_TOKEN != '' }}
+    - name: Cache PGO profiles
+      uses: actions/cache/save@v6.1.0
       with:
-        name: trufflesqueak-profiles
         path: trufflesqueak-*.iprof
+        key: pgo-profiles-${{ env.GRAALVM_VERSION }}-${{ github.sha }}
+        enableCrossOsArchive: true
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
 
   build-native-standalone:
     needs: build-instrumented
@@ -288,11 +328,14 @@ jobs:
     - *enable_bootstrap_graalvm
     - *setup_python
     - *setup_dependencies
-    - name: Download PGO profiles
-      uses: actions/download-artifact@v8.0.2
+    - name: Restore PGO profiles
+      uses: actions/cache/restore@v6.1.0
       with:
-        name: trufflesqueak-profiles
-      if: ${{ matrix.type == 'native' }}
+        path: trufflesqueak-*.iprof
+        key: pgo-profiles-${{ env.GRAALVM_VERSION }}-${{ github.sha }}
+        restore-keys: pgo-profiles-${{ env.GRAALVM_VERSION }}-
+        enableCrossOsArchive: true
+        fail-on-cache-miss: true
     - name: Free resources on macOS
       run: |
         echo "Disabling Spotlight indexing..."
@@ -354,7 +397,8 @@ jobs:
     - *upload_graal_dumps
 
   run-benchmarks:
-    needs: build-native-standalone
+    needs: [ build-instrumented, build-native-standalone ]
+    if: ${{ needs.build-instrumented.outputs.full == 'true' }}
     defaults:
       run:
         # Unlike the default shell (`bash -e {0}`), an explicit `bash` enables `pipefail`, so

@@ -99,6 +99,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 - Check new or changed node and primitive code with a native build. Only Native Image reports "Blocklisted methods are reachable for runtime compilation", which a missing `@TruffleBoundary` can cause.
 - Native Image reports one violation per blocklisted method, not one per call site. After fixing the reported site, audit the other sites reachable from specializations before rebuilding.
 - Smalltalk-side tests live on the `image` branch (`src/image`). A new test method needs an entry in the class's `methodProperties.json`.
+- Name the branch `perf/<topic>` for performance-relevant changes. Only `main`, tags, and `perf/` branches collect fresh PGO profiles and run the benchmarks in CI; other branches reuse the profiles of `main`. When in doubt, use `perf/`.
 
 ## Benchmarking
 
