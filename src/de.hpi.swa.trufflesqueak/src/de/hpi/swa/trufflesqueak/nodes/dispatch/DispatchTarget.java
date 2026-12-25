@@ -53,7 +53,12 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
          */
         UNRESOLVED_FALLBACK,
         /** The lookup found a non-method object, {@code method} is its {@code run:with:in:}. */
-        OBJECT_AS_METHOD
+        OBJECT_AS_METHOD,
+        /**
+         * The lookup found a non-method object that does not understand {@code run:with:in:};
+         * {@code method} is the fallback method for {@code run:with:in:} on that object.
+         */
+        OBJECT_AS_METHOD_FALLBACK
     }
 
     private static final DispatchTarget BAD_ARGUMENTS = new DispatchTarget(Kind.BAD_ARGUMENTS, null, null, null);
@@ -97,13 +102,13 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
             return forDispatchFailure(selector, lookupClass, expectedNumArgs, allowShortcuts);
         } else {
             final ClassObject lookupResultClass = SqueakObjectClassNode.executeUncached(lookupResult);
-            final Object runWithInLookupResult = LookupMethodNode.executeUncached(lookupResultClass, SqueakImageContext.getSlow().runWithInSelector);
+            final NativeObject runWithInSelector = SqueakImageContext.getSlow().runWithInSelector;
+            final Object runWithInLookupResult = LookupMethodNode.executeUncached(lookupResultClass, runWithInSelector);
             if (runWithInLookupResult instanceof final CompiledCodeObject runWithInMethod) {
                 return new DispatchTarget(Kind.OBJECT_AS_METHOD, runWithInMethod, lookupResult, null);
             } else {
-                assert runWithInLookupResult == null : "runWithInLookupResult should not be another Object";
-                /* Unresolved fallbacks look up again, which would find the object used as method again. */
-                return forDispatchFailure(selector, lookupResultClass, expectedNumArgs, allowShortcuts && expectedNumArgs != ANY_NUM_ARGS);
+                final DispatchFailureResult failure = lookupResultClass.resolveDispatchFailure(runWithInSelector, 3);
+                return new DispatchTarget(Kind.OBJECT_AS_METHOD_FALLBACK, failure.fallbackMethod(), lookupResult, null);
             }
         }
     }

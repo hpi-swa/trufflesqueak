@@ -196,6 +196,7 @@ public final class DispatchSelector0Node extends AbstractDispatchSelectorNode {
                 case SHORTCUT_FALLBACK -> new DispatchDirectShortcutFallback0Node(assumptions, selector, target.method());
                 case UNRESOLVED_FALLBACK -> throw SqueakException.create("The number of arguments is known");
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod0Node(assumptions, selector, target.method(), target.targetObject());
+                case OBJECT_AS_METHOD_FALLBACK -> new DispatchDirectObjectAsMethodFallback0Node(assumptions, selector, target.targetObject());
             };
         }
 
@@ -334,6 +335,23 @@ public final class DispatchSelector0Node extends AbstractDispatchSelectorNode {
         }
     }
 
+    static final class DispatchDirectObjectAsMethodFallback0Node extends DispatchDirect0Node {
+        private final NativeObject selector;
+        private final Object targetObject;
+        @Child private DispatchObjectAsMethodFallbackNode fallbackNode = DispatchObjectAsMethodFallbackNodeGen.create();
+
+        DispatchDirectObjectAsMethodFallback0Node(final Assumption[] assumptions, final NativeObject selector, final Object targetObject) {
+            super(assumptions);
+            this.selector = selector;
+            this.targetObject = targetObject;
+        }
+
+        @Override
+        public Object execute(final VirtualFrame frame, final Object receiver) {
+            return fallbackNode.execute(frame, selector, receiver, ArrayUtils.EMPTY_ARRAY, targetObject);
+        }
+    }
+
     @GenerateInline(false)
     public abstract static class DispatchIndirect0Node extends AbstractNode {
         public abstract Object execute(VirtualFrame frame, boolean canPrimFail, NativeObject selector, Object receiver);
@@ -360,9 +378,13 @@ public final class DispatchSelector0Node extends AbstractDispatchSelectorNode {
                             @Cached final ResolveMethodNode methodNode,
                             @Cached final TryPrimitive0Node tryPrimitiveNode,
                             @Cached final CreateFrameArgumentsForIndirectCall0Node argumentsNode,
-                            @Cached final IndirectCallNode callNode) {
+                            @Cached final IndirectCallNode callNode,
+                            @Cached final DispatchObjectAsMethodFallbackNode oamFallbackNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), 0, canPrimFail, selector, receiverClass, lookupResult);
+                if (method == null) {
+                    return oamFallbackNode.execute(frame, selector, receiver, ArrayUtils.EMPTY_ARRAY, lookupResult);
+                }
                 /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
                 final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver) : null;
                 if (result != null) {

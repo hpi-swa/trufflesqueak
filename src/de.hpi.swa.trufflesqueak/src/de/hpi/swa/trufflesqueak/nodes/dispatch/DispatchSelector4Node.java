@@ -187,6 +187,7 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
                 case MESSAGE_FALLBACK -> new DispatchDirectMessageFallback4Node(assumptions, selector, target.method(), target.lookupClasses());
                 case SHORTCUT_FALLBACK, UNRESOLVED_FALLBACK -> throw SqueakException.create("DNU shortcuts are not supported for 4 arguments");
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod4Node(assumptions, selector, target.method(), target.targetObject());
+                case OBJECT_AS_METHOD_FALLBACK -> new DispatchDirectObjectAsMethodFallback4Node(assumptions, selector, target.targetObject());
             };
         }
 
@@ -307,6 +308,23 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
         }
     }
 
+    static final class DispatchDirectObjectAsMethodFallback4Node extends DispatchDirect4Node {
+        private final NativeObject selector;
+        private final Object targetObject;
+        @Child private DispatchObjectAsMethodFallbackNode fallbackNode = DispatchObjectAsMethodFallbackNodeGen.create();
+
+        DispatchDirectObjectAsMethodFallback4Node(final Assumption[] assumptions, final NativeObject selector, final Object targetObject) {
+            super(assumptions);
+            this.selector = selector;
+            this.targetObject = targetObject;
+        }
+
+        @Override
+        public Object execute(final VirtualFrame frame, final Object receiver, final Object arg1, final Object arg2, final Object arg3, final Object arg4) {
+            return fallbackNode.execute(frame, selector, receiver, new Object[]{arg1, arg2, arg3, arg4}, targetObject);
+        }
+    }
+
     @GenerateInline(false)
     public abstract static class DispatchIndirect4Node extends AbstractNode {
         public abstract Object execute(VirtualFrame frame, boolean canPrimFail, NativeObject selector, Object receiver, Object arg1, Object arg2, Object arg3, Object arg4);
@@ -336,9 +354,13 @@ public final class DispatchSelector4Node extends AbstractDispatchSelectorNode {
                             @Cached final ResolveMethodNode methodNode,
                             @Cached final TryPrimitive4Node tryPrimitiveNode,
                             @Cached final CreateFrameArgumentsForIndirectCall4Node argumentsNode,
-                            @Cached final IndirectCallNode callNode) {
+                            @Cached final IndirectCallNode callNode,
+                            @Cached final DispatchObjectAsMethodFallbackNode oamFallbackNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), 4, canPrimFail, selector, receiverClass, lookupResult);
+                if (method == null) {
+                    return oamFallbackNode.execute(frame, selector, receiver, new Object[]{arg1, arg2, arg3, arg4}, lookupResult);
+                }
                 /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
                 final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver, arg1, arg2, arg3, arg4) : null;
                 if (result != null) {
