@@ -33,12 +33,10 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     private static final double HUGE = 1.0e300;
 
     private static Object wrap(final double result) {
-        if (Double.isFinite(result)) {
-            return result;
-        } else if (Double.isNaN(result)) {
+        if (Double.isNaN(result)) {
             throw PrimitiveFailed.GENERIC_ERROR;
         } else {
-            return FloatObject.valueOf(result);
+            return FloatObject.boxIfNecessary(result); // infinite or subnormal
         }
     }
 

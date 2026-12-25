@@ -6,7 +6,6 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
-import java.util.Arrays;
 import java.util.List;
 
 import com.oracle.truffle.api.dsl.Bind;
@@ -96,12 +95,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
         protected static final FloatObject doFloat(final NativeObject receiver, final long index, final FloatObject value) {
-            return FloatObject.valueOf(doDouble(receiver, index, value.getValue()));
+            doDouble(receiver, index, value.getValue());
+            return value;
         }
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
-        protected static final double doFloat(final NativeObject receiver, final long index, final long value) {
-            return doDouble(receiver, index, value);
+        protected static final long doFloat(final NativeObject receiver, final long index, final long value) {
+            doDouble(receiver, index, value);
+            return value; // answer the argument
         }
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())", "isFraction(value, node)"})
@@ -168,14 +169,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDotProductNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()", "aFloatVector.isIntType()", "receiver.getIntLength() == aFloatVector.getIntLength()"})
-        protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
+        protected static final Object doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = aFloatVector.getIntStorage();
             double result = 0;
             for (int i = 0; i < ints1.length; i++) {
                 result += (double) Float.intBitsToFloat(ints1[i]) * Float.intBitsToFloat(ints2[i]);
             }
-            return result;
+            return FloatObject.boxIfNecessary(result);
         }
     }
 
@@ -185,7 +186,18 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "other.isIntType()"})
         protected static final boolean doEqual(final NativeObject receiver, final NativeObject other) {
-            return BooleanObject.wrap(Arrays.equals(receiver.getIntStorage(), other.getIntStorage()));
+            final int[] words1 = receiver.getIntStorage();
+            final int[] words2 = other.getIntStorage();
+            if (words1.length != words2.length) {
+                return BooleanObject.FALSE;
+            }
+            /* Compare float values (e.g. 0.0 = -0.0 and NaN ~= NaN), not their bits. */
+            for (int i = 0; i < words1.length; i++) {
+                if (Float.intBitsToFloat(words1[i]) != Float.intBitsToFloat(words2[i])) {
+                    return BooleanObject.FALSE;
+                }
+            }
+            return BooleanObject.TRUE;
         }
 
         /*
@@ -324,13 +336,13 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFloatArraySumNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final double doSum(final NativeObject receiver) {
+        protected static final Object doSum(final NativeObject receiver) {
             final int[] words = receiver.getIntStorage();
             double sum = 0;
             for (final int word : words) {
                 sum += Float.intBitsToFloat(word);
             }
-            return sum;
+            return FloatObject.boxIfNecessary(sum);
         }
     }
 }

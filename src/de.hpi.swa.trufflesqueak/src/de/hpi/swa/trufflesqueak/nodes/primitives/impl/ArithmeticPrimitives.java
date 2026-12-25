@@ -127,7 +127,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return doLong(lhs, (long) rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(lhs, rhs) < 0);
             } else {
                 return BooleanObject.wrap(lhs < rhs);
             }
@@ -153,7 +153,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return doLong(lhs, (long) rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(lhs, rhs) > 0);
             } else {
                 return BooleanObject.wrap(lhs > rhs);
             }
@@ -179,7 +179,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return doLong(lhs, (long) rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(lhs, rhs) <= 0);
             } else {
                 return BooleanObject.wrap(lhs <= rhs);
             }
@@ -205,7 +205,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return doLong(lhs, (long) rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(lhs, rhs) >= 0);
             } else {
                 return BooleanObject.wrap(lhs >= rhs);
             }
@@ -232,7 +232,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return doLong(lhs, (long) rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(lhs, rhs) == 0);
             } else {
                 return BooleanObject.FALSE;
             }
@@ -265,7 +265,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return doLong(lhs, (long) rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(lhs, rhs) != 0);
             } else {
                 return BooleanObject.TRUE;
             }
@@ -430,7 +430,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"image.isLargeInteger(rhs)"})
-        public static final long doLongLargeInteger(final long lhs, final NativeObject rhs,
+        public static final Object doLongLargeInteger(final long lhs, final NativeObject rhs,
                         @Bind final SqueakImageContext image,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) {
@@ -460,14 +460,14 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"image.isLargeInteger(rhs)"})
-        protected static final long doLongLargeInteger(final long lhs, final NativeObject rhs,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image,
+        protected static final Object doLongLargeInteger(final long lhs, final NativeObject rhs,
+                        @Bind final SqueakImageContext image,
                         @Bind final Node node,
                         @Exclusive @Cached final InlinedConditionProfile isZeroProfile) {
             if (isZeroProfile.profile(node, isZero(rhs))) {
                 throw PrimitiveFailed.BAD_ARGUMENT;
             } else {
-                return LargeIntegers.divide(lhs, rhs);
+                return LargeIntegers.divide(image, lhs, rhs);
             }
         }
     }
@@ -480,7 +480,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return receiver & arg;
         }
 
-        @Specialization(guards = {"image.isLargeInteger(arg)"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"image.isLargePositiveInteger(arg)"}, rewriteOn = ArithmeticException.class)
         public static final long doLongLargeQuick(final long receiver, final NativeObject arg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(receiver, LargeIntegers.longValueExact(arg));
@@ -501,7 +501,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return receiver | arg;
         }
 
-        @Specialization(guards = {"image.isLargeInteger(arg)"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"image.isLargePositiveInteger(arg)"}, rewriteOn = ArithmeticException.class)
         public static final long doLongLargeQuick(final long receiver, final NativeObject arg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(receiver, LargeIntegers.longValueExact(arg));
@@ -522,7 +522,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             return receiver ^ arg;
         }
 
-        @Specialization(guards = {"image.isLargeInteger(arg)"}, rewriteOn = ArithmeticException.class)
+        @Specialization(guards = {"image.isLargePositiveInteger(arg)"}, rewriteOn = ArithmeticException.class)
         protected static final long doLongLargeQuick(final long receiver, final NativeObject arg,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(receiver, LargeIntegers.longValueExact(arg));
@@ -732,10 +732,10 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 27)
     public abstract static class PrimEqualLargeIntegersNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "image.isLargeInteger(lhs)")
-        public static final boolean doLargeIntegerLong(final NativeObject lhs, @SuppressWarnings("unused") final long rhs,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
-            assert !LargeIntegers.fitsIntoLong(lhs) : "non-reduced large integer!";
-            return BooleanObject.FALSE;
+        public static final boolean doLargeIntegerLong(final NativeObject lhs, final long rhs,
+                        @Bind final SqueakImageContext image) {
+            /* The large integer may not be normalized. */
+            return BooleanObject.wrap(LargeIntegers.compareTo(image, lhs, rhs) == 0);
         }
 
         @Specialization(guards = {"image.isLargeInteger(lhs)", "image.isLargeInteger(rhs)"})
@@ -762,10 +762,10 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 28)
     public abstract static class PrimNotEqualLargeIntegersNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "image.isLargeInteger(lhs)")
-        public static final boolean doLargeIntegerLong(final NativeObject lhs, @SuppressWarnings("unused") final long rhs,
-                        @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
-            assert !LargeIntegers.fitsIntoLong(lhs) : "non-reduced large integer!";
-            return BooleanObject.TRUE;
+        public static final boolean doLargeIntegerLong(final NativeObject lhs, final long rhs,
+                        @Bind final SqueakImageContext image) {
+            /* The large integer may not be normalized. */
+            return BooleanObject.wrap(LargeIntegers.compareTo(image, lhs, rhs) != 0);
         }
 
         @Specialization(guards = {"image.isLargeInteger(lhs)", "image.isLargeInteger(rhs)"})
@@ -987,7 +987,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isExactProfile) {
             final double lhs = lhsObject.getValue();
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs < rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) > 0);
             } else {
                 return BooleanObject.wrap(lhs < rhs);
             }
@@ -1013,7 +1013,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isExactProfile) {
             final double lhs = lhsObject.getValue();
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs > rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) < 0);
             } else {
                 return BooleanObject.wrap(lhs > rhs);
             }
@@ -1039,7 +1039,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isExactProfile) {
             final double lhs = lhsObject.getValue();
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs <= rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) >= 0);
             } else {
                 return BooleanObject.wrap(lhs <= rhs);
             }
@@ -1065,7 +1065,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isExactProfile) {
             final double lhs = lhsObject.getValue();
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs >= rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) <= 0);
             } else {
                 return BooleanObject.wrap(lhs >= rhs);
             }
@@ -1091,7 +1091,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isExactProfile) {
             final double lhs = lhsObject.getValue();
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs == rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) == 0);
             } else {
                 return BooleanObject.FALSE;
             }
@@ -1117,7 +1117,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isExactProfile) {
             final double lhs = lhsObject.getValue();
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs != rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) != 0);
             } else {
                 return BooleanObject.TRUE;
             }
@@ -1195,7 +1195,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final InlinedBranchProfile subnormalFloatProfile) {
             if (isZeroProfile.profile(node, receiver.isZero())) {
-                return 0L;
+                return -1L; // like frexp(3)
             } else {
                 return exponentNonZero(receiver.getValue(), subnormalFloatProfile, node);
             }
@@ -1291,7 +1291,8 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             if (isZeroProfile.profile(node, receiver.isZero())) {
                 return FloatObject.valueOf(Double.NEGATIVE_INFINITY);
             } else if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return MathUtils.log(receiver.getValue());
+                /* The receiver can be negative (NaN) or subnormal. */
+                return FloatObject.boxIfNecessary(MathUtils.log(receiver.getValue()));
             } else if (isPositiveInfinityProfile.profile(node, receiver.isPositiveInfinity())) {
                 return new FloatObject(receiver);
             } else if (isNegativeInfinityOrNaNProfile.profile(node, receiver.isNegativeInfinity() || receiver.isNaN())) {
@@ -1330,7 +1331,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
         public static final int HASH_MULTIPLY_CONSTANT = 1664525;
         public static final int HASH_MULTIPLY_MASK = 0xFFFFFFF;
 
-        @Specialization(guards = "image.isLargeInteger(receiver)")
+        @Specialization(guards = "image.isLargePositiveInteger(receiver)")
         protected static final long doLargeInteger(final NativeObject receiver,
                         @SuppressWarnings("unused") @Bind final SqueakImageContext image) {
             return doLong(LargeIntegers.longValue(receiver));
@@ -1419,7 +1420,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs < rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) > 0);
             } else {
                 return doDouble(lhs, rhs);
             }
@@ -1444,7 +1445,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs > rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) < 0);
             } else {
                 return doDouble(lhs, rhs);
             }
@@ -1469,7 +1470,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs <= rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) >= 0);
             } else {
                 return doDouble(lhs, rhs);
             }
@@ -1494,7 +1495,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs >= rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) <= 0);
             } else {
                 return doDouble(lhs, rhs);
             }
@@ -1519,7 +1520,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs == rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) == 0);
             } else {
                 return BooleanObject.FALSE;
             }
@@ -1544,7 +1545,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isExactProfile) {
             if (isExactProfile.profile(node, lhs == rhs)) {
-                return BooleanObject.wrap((long) lhs != rhs);
+                return BooleanObject.wrap(MathUtils.compareWithEqualDouble(rhs, lhs) != 0);
             } else {
                 return BooleanObject.TRUE;
             }
@@ -1682,7 +1683,7 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedConditionProfile isZeroProfile,
                         @Cached final InlinedBranchProfile subnormalFloatProfile) {
             if (isZeroProfile.profile(node, SqueakGuards.isZero(receiver))) {
-                return 0L;
+                return -1L; // like frexp(3)
             } else {
                 return exponentNonZero(receiver, subnormalFloatProfile, node);
             }

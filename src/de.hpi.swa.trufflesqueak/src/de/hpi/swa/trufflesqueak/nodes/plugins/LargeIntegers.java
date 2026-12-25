@@ -10,6 +10,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -47,7 +48,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2WithFallbac
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 import de.hpi.swa.trufflesqueak.nodes.primitives.impl.ArithmeticPrimitives.AbstractArithmeticPrimitiveNode;
-import de.hpi.swa.trufflesqueak.util.MiscUtils;
+import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.ReflectionUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
@@ -290,7 +291,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "image.isLargeInteger(lhs)")
         protected static final Object doLargeInteger(final NativeObject lhs, final long rhs,
                         @Bind final SqueakImageContext image) {
-            return shiftLeft(image, lhs, MiscUtils.toIntExact(rhs));
+            if (rhs > Integer.MAX_VALUE) {
+                throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
+            }
+            /* A magnitude cannot have more than Integer.MAX_VALUE bits, so smaller counts shift everything out. */
+            return shiftLeft(image, lhs, (int) Math.max(rhs, -Integer.MAX_VALUE));
         }
     }
 
@@ -807,9 +812,18 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         return normalize(image, lhs.divide(rhs));
     }
 
-    public static long divide(@SuppressWarnings("unused") final long lhs, final NativeObject rhs) {
-        assert !fitsIntoLong(rhs) : "non-reduced large integer!";
-        return 0L;
+    public static Object divide(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
+        if (lhs == Long.MIN_VALUE || fitsIntoLong(rhs)) {
+            /* The magnitude of rhs may not be larger than the one of lhs (e.g. if rhs is not normalized). */
+            return divideSlow(image, lhs, rhs);
+        } else {
+            return 0L;
+        }
+    }
+
+    @TruffleBoundary
+    private static Object divideSlow(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
+        return divide(image, BigInteger.valueOf(lhs), toBigInteger(image, rhs));
     }
 
     @TruffleBoundary
@@ -832,13 +846,20 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         }
     }
 
-    public static long floorDivide(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
-        assert !fitsIntoLong(rhs) : "non-reduced large integer!";
-        if (lhs != 0 && lhs < 0 ^ image.isLargeNegativeInteger(rhs)) {
+    public static Object floorDivide(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
+        if (lhs == Long.MIN_VALUE || fitsIntoLong(rhs)) {
+            /* The magnitude of rhs may not be larger than the one of lhs (e.g. if rhs is not normalized). */
+            return floorDivideSlow(image, lhs, rhs);
+        } else if (lhs != 0 && lhs < 0 ^ image.isLargeNegativeInteger(rhs)) {
             return -1L;
         } else {
             return 0L;
         }
+    }
+
+    @TruffleBoundary
+    private static Object floorDivideSlow(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
+        return normalize(image, floorDivide(BigInteger.valueOf(lhs), toBigInteger(image, rhs)));
     }
 
     @TruffleBoundary
@@ -883,10 +904,14 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     }
 
     public static int compareTo(final SqueakImageContext image, final NativeObject lhs, final long rhs) {
-        if (fitsIntoInt(lhs)) {
-            return Long.compare(longValue(lhs), rhs);
+        if (fitsIntoLong(lhs)) { // not normalized
+            final long magnitude = longValue(lhs);
+            return Long.compare(image.isLargeNegativeInteger(lhs) ? -magnitude : magnitude, rhs);
+        } else if (image.isLargeNegativeInteger(lhs)) {
+            /* Only a large negative integer that is not normalized can be equal to Long.MIN_VALUE. */
+            return rhs == Long.MIN_VALUE && lessThanOneShiftedBy64(lhs) && longValue(lhs) == Long.MIN_VALUE ? 0 : -1;
         } else {
-            return image.isLargeNegativeInteger(lhs) ? -1 : 1;
+            return 1;
         }
     }
 
@@ -953,10 +978,14 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     public static Object shiftLeft(final SqueakImageContext image, final NativeObject value, final int shiftCount) {
         final BigInteger integer = toBigInteger(image, value);
         final BigInteger result;
-        if (integer.signum() < 0 && shiftCount < 0) {
-            result = integer.abs().shiftLeft(shiftCount).negate();
-        } else {
-            result = integer.shiftLeft(shiftCount);
+        try {
+            if (integer.signum() < 0 && shiftCount < 0) {
+                result = integer.abs().shiftLeft(shiftCount).negate();
+            } else {
+                result = integer.shiftLeft(shiftCount);
+            }
+        } catch (final ArithmeticException e) {
+            throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
         }
         return normalize(image, result);
     }
@@ -964,7 +993,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     @TruffleBoundary
     public static Object shiftLeftPositive(final SqueakImageContext image, final long lhs, final int rhs) {
         assert rhs >= 0 : "This method must be used with a positive 'b' argument";
-        return normalize(image, BigInteger.valueOf(lhs).shiftLeft(rhs));
+        try {
+            return normalize(image, BigInteger.valueOf(lhs).shiftLeft(rhs));
+        } catch (final ArithmeticException e) {
+            throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
+        }
     }
 
     /*
@@ -984,21 +1017,40 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     }
 
     public static boolean fitsIntoInt(final NativeObject value) {
-        /* Optimized version of 'highBitOfLargeInt(value) < Integer.SIZE'. */
-        final byte[] bytes = value.getByteStorage();
-        final int bytesLength = bytes.length;
-        return bytesLength < Integer.BYTES || (bytesLength == Integer.BYTES && (bytes[3] & 128) == 0);
+        return magnitudeFitsInto(value.getByteStorage(), Integer.BYTES);
     }
 
     public static boolean fitsIntoLong(final NativeObject value) {
-        /* Optimized version of 'highBitOfLargeInt(value) < Long.SIZE'. */
-        final byte[] bytes = value.getByteStorage();
+        return magnitudeFitsInto(value.getByteStorage(), Long.BYTES);
+    }
+
+    /** Optimized version of 'highBitOfLargeInt(value) < numBytes * Byte.SIZE'. */
+    private static boolean magnitudeFitsInto(final byte[] bytes, final int numBytes) {
         final int bytesLength = bytes.length;
-        return bytesLength < Long.BYTES || (bytesLength == Long.BYTES && (bytes[7] & 128) == 0);
+        if (bytesLength < numBytes) {
+            return true;
+        } else if (bytes[bytesLength - 1] != 0) { // normalized
+            return bytesLength == numBytes && bytes[numBytes - 1] > 0;
+        } else {
+            return magnitudeWithLeadingZerosFitsInto(bytes, numBytes);
+        }
+    }
+
+    /** Large integers created by the image are not necessarily normalized. */
+    private static boolean magnitudeWithLeadingZerosFitsInto(final byte[] bytes, final int numBytes) {
+        for (int i = bytes.length - 1; i >= numBytes; i--) {
+            if (bytes[i] != 0) {
+                return false;
+            }
+        }
+        return bytes[numBytes - 1] >= 0;
     }
 
     public static boolean isZero(final NativeObject value) {
-        return value.getByteLength() == 0;
+        final byte[] bytes = value.getByteStorage();
+        final int bytesLength = bytes.length;
+        /* The most significant byte of a normalized large integer is not zero. */
+        return bytesLength == 0 || bytes[bytesLength - 1] == 0 && ArrayUtils.isAllZero(bytes);
     }
 
     public static boolean isZeroOrPositive(final SqueakImageContext image, final NativeObject value) {
@@ -1120,16 +1172,8 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     }
 
     public static int intValue(final SqueakImageContext image, final NativeObject value) {
-        final byte[] bytes = value.getByteStorage();
         final int signum = image.largePositiveIntegerClass == value.getSqueakClass() ? 1 : -1;
-        assert bytes.length > 0 : "Large integer with zero-length bytes not expected";
-        int result = 0;
-        int shift = 0;
-        for (final byte b : bytes) {
-            result |= (b & 0xFF) << shift;
-            shift += 8;
-        }
-        return signum * result;
+        return signum * (int) cDigitOfAt(value.getByteStorage(), 0);
     }
 
     public static int intValueExact(final SqueakImageContext image, final NativeObject value) {
@@ -1142,7 +1186,6 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
 
     public static long longValue(final NativeObject value) {
         final byte[] bytes = value.getByteStorage();
-        assert bytes.length > 0 : "Large integer with zero-length bytes not expected";
         final int digitLen = (bytes.length + 3) / 4;
         final long firstInt = cDigitOfAt(bytes, 0);
         if (digitLen > 1) {
@@ -1193,7 +1236,16 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         return toBigInteger(magnitude, image.isLargeNegativeInteger(value) ? -1 : 1);
     }
 
-    private static BigInteger toBigInteger(final int[] magnitude, final int signum) {
+    private static BigInteger toBigInteger(final int[] magnitudeWithLeadingZeros, final int signum) {
+        int[] magnitude = magnitudeWithLeadingZeros;
+        if (magnitude.length > 0 && magnitude[0] == 0) {
+            /* Not normalized, but BigInteger does not expect any leading zeros. */
+            int numLeadingZeros = 1;
+            while (numLeadingZeros < magnitude.length && magnitude[numLeadingZeros] == 0) {
+                numLeadingZeros++;
+            }
+            magnitude = Arrays.copyOfRange(magnitude, numLeadingZeros, magnitude.length);
+        }
         try {
             return (BigInteger) BIG_INTEGER_INT_ARRAY_INT_CTOR.newInstance(magnitude, signum);
         } catch (InstantiationException e) {

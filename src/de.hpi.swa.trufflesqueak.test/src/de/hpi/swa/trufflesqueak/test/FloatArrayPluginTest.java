@@ -10,6 +10,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import java.util.Arrays;
 import java.util.Random;
@@ -17,11 +18,13 @@ import java.util.Random;
 import org.junit.Test;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
+import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.plugins.FloatArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 
 @SuppressWarnings("static-method")
@@ -67,6 +70,37 @@ public final class FloatArrayPluginTest extends AbstractSqueakTestCaseWithDummyI
         }
         assertArrayEquals(new float[]{0.6f, 0.8f}, normalized(3.0e30f, 4.0e30f), 1.0e-7f);
         assertSame(PrimitiveFailed.BAD_RECEIVER, assertThrows(PrimitiveFailed.class, () -> primitive.execute(null, floatArray(0.0f, 0.0f))));
+    }
+
+    @Test
+    public void testSumAndDotProductBoxResultsThatAreNotSmallFloats() {
+        final Primitive0 sum = (Primitive0) newPrimitive("primitiveSum");
+        assertEquals(3.5, sum.execute(null, floatArray(1.0f, 2.5f)));
+        assertTrue(sum.execute(null, floatArray(1.0f, Float.NaN)) instanceof final FloatObject f && f.isNaN());
+        assertTrue(sum.execute(null, floatArray(1.0f, Float.POSITIVE_INFINITY)) instanceof final FloatObject f && f.isPositiveInfinity());
+        final Primitive1 dotProduct = (Primitive1) newPrimitive("primitiveDotProduct");
+        assertTrue(dotProduct.execute(null, floatArray(1.0f, Float.NaN), floatArray(1.0f, 1.0f)) instanceof final FloatObject f && f.isNaN());
+        assertTrue(dotProduct.execute(null, floatArray(Float.NEGATIVE_INFINITY), floatArray(2.0f)) instanceof final FloatObject f && f.isNegativeInfinity());
+    }
+
+    @Test
+    public void testEqualComparesFloatValues() {
+        final Primitive1 equal = (Primitive1) newPrimitive("primitiveEqual");
+        assertEquals(true, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f, 2.5f)));
+        assertEquals(true, equal.execute(null, floatArray(0.0f, 2.5f), floatArray(-0.0f, 2.5f)));
+        assertEquals(false, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f, 2.0f)));
+        assertEquals(false, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f)));
+        assertEquals(false, equal.execute(null, floatArray(Float.NaN), floatArray(Float.NaN)));
+    }
+
+    @Test
+    public void testAtPutAnswersArgument() {
+        final Primitive2 atPut = (Primitive2) newPrimitive("primitiveAtPut");
+        final NativeObject receiver = floatArray(0.0f, 0.0f);
+        assertEquals(3L, atPut.execute(null, receiver, 1L, 3L));
+        final FloatObject nan = FloatObject.valueOf(Double.NaN);
+        assertSame(nan, atPut.execute(null, receiver, 2L, nan));
+        assertArrayEquals(toBits(3.0f, Float.NaN), receiver.getIntStorage());
     }
 
     /* Mirrors FloatArrayPlugin>>primitiveNormalize of the OpenSmalltalk VM. */

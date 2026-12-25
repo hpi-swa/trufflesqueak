@@ -21,6 +21,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -42,8 +43,8 @@ public final class SqueakFFIPrims extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveFFIDoubleAt")
     protected abstract static class PrimFFIDoubleAtNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 8)"})
-        protected static final double doFloatAtPut(final NativeObject byteArray, final long byteOffsetLong) {
-            return VarHandleUtils.getDoubleFromBytes(byteArray.getByteStorage(), (int) byteOffsetLong - 1);
+        protected static final Object doDoubleAt(final NativeObject byteArray, final long byteOffsetLong) {
+            return FloatObject.boxIfNecessary(VarHandleUtils.getDoubleFromBytes(byteArray.getByteStorage(), (int) byteOffsetLong - 1));
         }
     }
 
@@ -52,8 +53,20 @@ public final class SqueakFFIPrims extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveFFIDoubleAtPut")
     protected abstract static class PrimFFIDoubleAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 8)"})
-        protected static final double doFloatAtPut(final NativeObject byteArray, final long byteOffsetLong, final double value) {
+        protected static final double doDoubleAtPut(final NativeObject byteArray, final long byteOffsetLong, final double value) {
             VarHandleUtils.putDoubleIntoBytes(byteArray.getByteStorage(), (int) byteOffsetLong - 1, value);
+            return value;
+        }
+
+        @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 8)"})
+        protected static final FloatObject doDoubleAtPut(final NativeObject byteArray, final long byteOffsetLong, final FloatObject value) {
+            doDoubleAtPut(byteArray, byteOffsetLong, value.getValue());
+            return value;
+        }
+
+        @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 8)"})
+        protected static final long doDoubleAtPut(final NativeObject byteArray, final long byteOffsetLong, final long value) {
+            doDoubleAtPut(byteArray, byteOffsetLong, (double) value);
             return value;
         }
     }
@@ -63,8 +76,8 @@ public final class SqueakFFIPrims extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveFFIFloatAt")
     protected abstract static class PrimFFIFloatAtNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 4)"})
-        protected static final double doFloatAtPut(final NativeObject byteArray, final long byteOffsetLong) {
-            return VarHandleUtils.getFloatFromBytes(byteArray.getByteStorage(), (int) byteOffsetLong - 1);
+        protected static final Object doFloatAt(final NativeObject byteArray, final long byteOffsetLong) {
+            return FloatObject.boxIfNecessary(VarHandleUtils.getFloatFromBytes(byteArray.getByteStorage(), (int) byteOffsetLong - 1));
         }
     }
 
@@ -75,6 +88,18 @@ public final class SqueakFFIPrims extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 4)"})
         protected static final double doFloatAtPut(final NativeObject byteArray, final long byteOffsetLong, final double value) {
             VarHandleUtils.putFloatIntoBytes(byteArray.getByteStorage(), (int) byteOffsetLong - 1, (float) value);
+            return value;
+        }
+
+        @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 4)"})
+        protected static final FloatObject doFloatAtPut(final NativeObject byteArray, final long byteOffsetLong, final FloatObject value) {
+            doFloatAtPut(byteArray, byteOffsetLong, value.getValue());
+            return value;
+        }
+
+        @Specialization(guards = {"byteArray.isByteType()", "inByteBounds(byteOffsetLong, byteArray.getByteLength(), 4)"})
+        protected static final long doFloatAtPut(final NativeObject byteArray, final long byteOffsetLong, final long value) {
+            doFloatAtPut(byteArray, byteOffsetLong, (double) value);
             return value;
         }
     }
