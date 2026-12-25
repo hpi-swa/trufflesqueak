@@ -282,6 +282,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                 case SHORTCUT_FALLBACK -> throw SqueakException.create("The number of arguments is only known on execute");
                 case UNRESOLVED_FALLBACK -> new DispatchDirectUnresolvedFallbackNaryNode(assumptions, selector);
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethodNaryNode(assumptions, selector, target.method(), target.targetObject());
+                case OBJECT_AS_METHOD_FALLBACK -> new DispatchDirectObjectAsMethodFallbackNaryNode(assumptions, selector, target.targetObject());
                 case BAD_ARGUMENTS -> throw SqueakException.create("Number of arguments is checked on execute");
             };
         }
@@ -669,6 +670,28 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
         }
     }
 
+    static final class DispatchDirectObjectAsMethodFallbackNaryNode extends DispatchDirectNaryNode {
+        private final NativeObject selector;
+        private final Object targetObject;
+        @Child private DispatchObjectAsMethodFallbackNode fallbackNode = DispatchObjectAsMethodFallbackNodeGen.create();
+
+        DispatchDirectObjectAsMethodFallbackNaryNode(final Assumption[] assumptions, final NativeObject selector, final Object targetObject) {
+            super(assumptions);
+            this.selector = selector;
+            this.targetObject = targetObject;
+        }
+
+        @Override
+        public void checkNumArguments(final Object[] arguments) {
+            // nothing to do
+        }
+
+        @Override
+        public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
+            return fallbackNode.execute(frame, selector, receiver, arguments, targetObject);
+        }
+    }
+
     /**
      * Calls the fallback method of a failed lookup that started in an explicitly given class
      * (megamorphic super sends). The message records that class, so DNU shortcuts are not used.
@@ -720,9 +743,13 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                             @Cached final ResolveMethodNode methodNode,
                             @Cached final TryPrimitiveNaryNode tryPrimitiveNode,
                             @Cached final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                            @Cached final IndirectCallNode callNode) {
+                            @Cached final IndirectCallNode callNode,
+                            @Cached final DispatchObjectAsMethodFallbackNode oamFallbackNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), arguments.length, canPrimFail, selector, receiverClass, lookupResult);
+                if (method == null) {
+                    return oamFallbackNode.execute(frame, selector, receiver, arguments, lookupResult);
+                }
                 /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
                 final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver, arguments) : null;
                 if (result != null) {

@@ -78,9 +78,9 @@ public abstract class ResolveMethodNode extends AbstractNode {
         } else {
             /*
              * Target object doesn't understand run:with:in: (or it resolved to another non-method
-             * object), so we fall back to unified DNU.
+             * object); the caller delegates to DispatchObjectAsMethodFallbackNode.
              */
-            return doDispatchFailure(image, 3, false, image.runWithInSelector, targetObjectClass, null);
+            return null;
         }
     }
 }

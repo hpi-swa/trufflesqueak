@@ -8,15 +8,16 @@ package de.hpi.swa.trufflesqueak.test;
 
 import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.RECEIVERS;
 import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.defineSender;
-import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSendNode;
+import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSend0Node;
+import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSend1Node;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
-
 import org.junit.Test;
+
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 
 /**
  * Tests sends whose lookup fails: the messages passed to {@code doesNotUnderstand:} and
@@ -29,12 +30,12 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
 
     /** A class whose instances understand the shortcut selectors and answer their arguments. */
     private static final String SHORTCUT_CLASS = String.join(" ",
-                    "a := Object newSubclass.",
-                    "a compileSilently: 'tsDnu0: selector ^ {selector}'.",
-                    "a compileSilently: 'tsDnu1: arg1 selector: selector ^ {arg1. selector}'.",
-                    "a compileSilently: 'tsDnu2: arg1 and: arg2 selector: selector ^ {arg1. arg2. selector}'.",
-                    "a compileSilently: 'tsDnu3: arg1 and: arg2 and: arg3 selector: selector ^ {arg1. arg2. arg3. selector}'.",
-                    "a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.");
+            "a := Object newSubclass.",
+            "a compileSilently: 'tsDnu0: selector ^ {selector}'.",
+            "a compileSilently: 'tsDnu1: arg1 selector: selector ^ {arg1. selector}'.",
+            "a compileSilently: 'tsDnu2: arg1 and: arg2 selector: selector ^ {arg1. arg2. selector}'.",
+            "a compileSilently: 'tsDnu3: arg1 and: arg2 and: arg3 selector: selector ^ {arg1. arg2. arg3. selector}'.",
+            "a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.");
 
     private static void assertEvaluatesToTrue(final String... lines) {
         assertTrue((boolean) evaluate(String.join(" ", lines)));
@@ -46,7 +47,16 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
      */
     private static void makeMegamorphic(final String sender, final String probe) {
         evaluate(RECEIVERS + " do: [:x | [Object new " + sender + ": x] on: MessageNotUnderstood do: [:e | e return: nil]]");
-        assertTrue(findSendNode(sender, probe).isMegamorphicLookup());
+        assertTrue(findSend0Node(sender, probe).isMegamorphicLookup());
+    }
+
+    /**
+     * Same as {@link #makeMegamorphic}, for a sender whose probe takes one argument
+     * ({@link de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node}).
+     */
+    private static void makeMegamorphic1(final String sender, final String probe) {
+        evaluate(RECEIVERS + " do: [:x | [Object new " + sender + ": x] on: MessageNotUnderstood do: [:e | e return: nil]]");
+        assertTrue(findSend1Node(sender, probe).isMegamorphicLookup());
     }
 
     /** The lookup class of a message is the class of the receiver, also at a shared send site. */
@@ -54,10 +64,10 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     public void testLookupClassOfDoesNotUnderstand() {
         defineSender("tsSendDNUProbe", "tsDNUProbe");
         final String script = String.join(" ",
-                        "| a b |",
-                        "a := Object newSubclass. a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage lookupClass'.",
-                        "b := a newSubclass.",
-                        "({a new. b new. a new. b new} collect: [:x | Object new tsSendDNUProbe: x]) = {a. b. a. b}");
+                "| a b |",
+                "a := Object newSubclass. a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage lookupClass'.",
+                "b := a newSubclass.",
+                "({a new. b new. a new. b new} collect: [:x | Object new tsSendDNUProbe: x]) = {a. b. a. b}");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendDNUProbe", "tsDNUProbe");
         assertEvaluatesToTrue(script);
@@ -67,12 +77,12 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     @Test
     public void testLookupClassOfSuperSend() {
         assertEvaluatesToTrue(
-                        "| base leaf |",
-                        "base := Object newSubclass. base compileSilently: 'doesNotUnderstand: aMessage ^ aMessage lookupClass'.",
-                        "leaf := base newSubclass.",
-                        "leaf compileSilently: 'tsSuperSend ^ super tsMissingInSuper'.",
-                        "leaf compileSilently: 'tsSelfSend ^ self tsMissingInSelf'.",
-                        "(1 to: 3) allSatisfy: [:i | leaf new tsSuperSend == base and: [leaf new tsSelfSend == leaf]]");
+                "| base leaf |",
+                "base := Object newSubclass. base compileSilently: 'doesNotUnderstand: aMessage ^ aMessage lookupClass'.",
+                "leaf := base newSubclass.",
+                "leaf compileSilently: 'tsSuperSend ^ super tsMissingInSuper'.",
+                "leaf compileSilently: 'tsSelfSend ^ self tsMissingInSelf'.",
+                "(1 to: 3) allSatisfy: [:i | leaf new tsSuperSend == base and: [leaf new tsSelfSend == leaf]]");
     }
 
     /** A nil method dictionary sends {@code cannotInterpret:} to the receiver. */
@@ -80,15 +90,15 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     public void testCannotInterpret() {
         defineSender("tsSendCIProbe", "tsCIProbe");
         final String script = String.join(" ",
-                        "| base leaf leafDict messages |",
-                        "base := Object newSubclass. base compileSilently: 'cannotInterpret: aMessage ^ aMessage'.",
-                        "base compileSilently: 'tsCIProbe ^ 42'.",
-                        "leaf := base newSubclass. leafDict := leaf methodDict.",
-                        "(Object new tsSendCIProbe: leaf basicNew) = 42 ifFalse: [^ false].",
-                        "[leaf methodDict: nil. messages := (1 to: 3) collect: [:i | Object new tsSendCIProbe: leaf basicNew]]",
-                        "    ensure: [leaf methodDict: leafDict].",
-                        "(messages allSatisfy: [:m | m selector == #tsCIProbe and: [m lookupClass == leaf and: [m arguments isEmpty]]])",
-                        "    and: [(Object new tsSendCIProbe: leaf basicNew) = 42]");
+                "| base leaf leafDict messages |",
+                "base := Object newSubclass. base compileSilently: 'cannotInterpret: aMessage ^ aMessage'.",
+                "base compileSilently: 'tsCIProbe ^ 42'.",
+                "leaf := base newSubclass. leafDict := leaf methodDict.",
+                "(Object new tsSendCIProbe: leaf basicNew) = 42 ifFalse: [^ false].",
+                "[leaf methodDict: nil. messages := (1 to: 3) collect: [:i | Object new tsSendCIProbe: leaf basicNew]]",
+                "    ensure: [leaf methodDict: leafDict].",
+                "(messages allSatisfy: [:m | m selector == #tsCIProbe and: [m lookupClass == leaf and: [m arguments isEmpty]]])",
+                "    and: [(Object new tsSendCIProbe: leaf basicNew) = 42]");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendCIProbe", "tsCIProbe");
         assertEvaluatesToTrue(script);
@@ -103,17 +113,17 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     public void testNestedCannotInterpret() {
         defineSender("tsSendNestedCIProbe", "tsNestedCIProbe");
         final String script = String.join(" ",
-                        "| base middle leaf middleDict leafDict messages |",
-                        "base := Object newSubclass. base compileSilently: 'cannotInterpret: aMessage ^ aMessage'.",
-                        "middle := base newSubclass. leaf := middle newSubclass.",
-                        "middleDict := middle methodDict. leafDict := leaf methodDict.",
-                        "[middle methodDict: nil. leaf methodDict: nil.",
-                        "    messages := (1 to: 3) collect: [:i | Object new tsSendNestedCIProbe: leaf basicNew]]",
-                        "    ensure: [middle methodDict: middleDict. leaf methodDict: leafDict].",
-                        "messages allSatisfy: [:m | | inner |",
-                        "    inner := m arguments first.",
-                        "    m selector == #cannotInterpret: and: [m lookupClass == middle and: [m arguments size = 1",
-                        "        and: [inner selector == #tsNestedCIProbe and: [inner lookupClass == leaf and: [inner arguments isEmpty]]]]]]");
+                "| base middle leaf middleDict leafDict messages |",
+                "base := Object newSubclass. base compileSilently: 'cannotInterpret: aMessage ^ aMessage'.",
+                "middle := base newSubclass. leaf := middle newSubclass.",
+                "middleDict := middle methodDict. leafDict := leaf methodDict.",
+                "[middle methodDict: nil. leaf methodDict: nil.",
+                "    messages := (1 to: 3) collect: [:i | Object new tsSendNestedCIProbe: leaf basicNew]]",
+                "    ensure: [middle methodDict: middleDict. leaf methodDict: leafDict].",
+                "messages allSatisfy: [:m | | inner |",
+                "    inner := m arguments first.",
+                "    m selector == #cannotInterpret: and: [m lookupClass == middle and: [m arguments size = 1",
+                "        and: [inner selector == #tsNestedCIProbe and: [inner lookupClass == leaf and: [inner arguments isEmpty]]]]]]");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendNestedCIProbe", "tsNestedCIProbe");
         assertEvaluatesToTrue(script);
@@ -127,16 +137,16 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     public void testCannotInterpretNotUnderstood() {
         defineSender("tsSendCIMissingProbe", "tsCIMissingProbe");
         final String script = String.join(" ",
-                        "| root leaf leafDict messages |",
-                        "root := Object newSubclass. root compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.",
-                        "leaf := root newSubclass. leafDict := leaf methodDict.",
-                        "[root superclass: nil. leaf methodDict: nil.",
-                        "    messages := (1 to: 3) collect: [:i | Object new tsSendCIMissingProbe: leaf basicNew]]",
-                        "    ensure: [leaf methodDict: leafDict. root superclass: Object].",
-                        "messages allSatisfy: [:m | | inner |",
-                        "    inner := m arguments first.",
-                        "    m selector == #cannotInterpret: and: [m lookupClass == root and: [m arguments size = 1",
-                        "        and: [inner selector == #tsCIMissingProbe and: [inner lookupClass == leaf and: [inner arguments isEmpty]]]]]]");
+                "| root leaf leafDict messages |",
+                "root := Object newSubclass. root compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.",
+                "leaf := root newSubclass. leafDict := leaf methodDict.",
+                "[root superclass: nil. leaf methodDict: nil.",
+                "    messages := (1 to: 3) collect: [:i | Object new tsSendCIMissingProbe: leaf basicNew]]",
+                "    ensure: [leaf methodDict: leafDict. root superclass: Object].",
+                "messages allSatisfy: [:m | | inner |",
+                "    inner := m arguments first.",
+                "    m selector == #cannotInterpret: and: [m lookupClass == root and: [m arguments size = 1",
+                "        and: [inner selector == #tsCIMissingProbe and: [inner lookupClass == leaf and: [inner arguments isEmpty]]]]]]");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendCIMissingProbe", "tsCIMissingProbe");
         assertEvaluatesToTrue(script);
@@ -148,7 +158,7 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
 
     private static void defineShortcutPrimitive() {
         patchMethod("Object class", "tsSetDNUShortcuts:",
-                        "tsSetDNUShortcuts: anArray <primitive: ''primitiveSetDNUShortcutSelectors'' module: ''TruffleSqueakPlugin''> ^ self primitiveFailed");
+                "tsSetDNUShortcuts: anArray <primitive: ''primitiveSetDNUShortcutSelectors'' module: ''TruffleSqueakPlugin''> ^ self primitiveFailed");
     }
 
     /** Evaluates the script with the given shortcuts and removes them afterwards. */
@@ -166,13 +176,13 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         patchMethod("Object", "tsSendShortcut3:", "tsSendShortcut3: x ^ x tsShortcut3: 1 with: 2 with: 3");
         patchMethod("Object", "tsSendShortcut4:", "tsSendShortcut4: x ^ x tsShortcut4: 1 with: 2 with: 3 with: 4");
         final String script = String.join(" ",
-                        "| a sender results |",
-                        SHORTCUT_CLASS,
-                        "sender := Object new.",
-                        withShortcuts(SHORTCUTS, "results := (1 to: 3) collect: [:i | {sender tsSendShortcut0: a new. sender tsSendShortcut1: a new. sender tsSendShortcut2: a new." +
-                                        " sender tsSendShortcut3: a new. sender tsSendShortcut4: a new}]"),
-                        "results allSatisfy: [:r | (r first: 4) = #(#(#tsShortcut0) #(1 #tsShortcut1:) #(1 2 #tsShortcut2:with:) #(1 2 3 #tsShortcut3:with:with:))",
-                        "    and: [r last selector == #tsShortcut4:with:with:with: and: [r last arguments = #(1 2 3 4) and: [r last lookupClass == a]]]]");
+                "| a sender results |",
+                SHORTCUT_CLASS,
+                "sender := Object new.",
+                withShortcuts(SHORTCUTS, "results := (1 to: 3) collect: [:i | {sender tsSendShortcut0: a new. sender tsSendShortcut1: a new. sender tsSendShortcut2: a new." +
+                        " sender tsSendShortcut3: a new. sender tsSendShortcut4: a new}]"),
+                "results allSatisfy: [:r | (r first: 4) = #(#(#tsShortcut0) #(1 #tsShortcut1:) #(1 2 #tsShortcut2:with:) #(1 2 3 #tsShortcut3:with:with:))",
+                "    and: [r last selector == #tsShortcut4:with:with:with: and: [r last arguments = #(1 2 3 4) and: [r last lookupClass == a]]]]");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendShortcut0", "tsShortcut0");
         assertEvaluatesToTrue(script);
@@ -187,14 +197,14 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         defineShortcutPrimitive();
         patchMethod("Object", "tsPerformShortcut:with:", "tsPerformShortcut: x with: arguments ^ x perform: #tsPerformShortcutProbe withArguments: arguments");
         assertEvaluatesToTrue(
-                        "| a sender results last |",
-                        SHORTCUT_CLASS,
-                        "sender := Object new.",
-                        withShortcuts(SHORTCUTS, "results := (1 to: 3) collect: [:i | #(#() #(1) #(1 2) #(1 2 3) #(1 2 3 4)) collect: [:arguments | sender tsPerformShortcut: a new with: arguments]]"),
-                        "last := sender tsPerformShortcut: a new with: #(1).",
-                        "(results allSatisfy: [:r | (r first: 4) = #(#(#tsPerformShortcutProbe) #(1 #tsPerformShortcutProbe) #(1 2 #tsPerformShortcutProbe) #(1 2 3 #tsPerformShortcutProbe))",
-                        "    and: [r last selector == #tsPerformShortcutProbe and: [r last arguments = #(1 2 3 4)]]])",
-                        "    and: [last selector == #tsPerformShortcutProbe and: [last arguments = #(1)]]");
+                "| a sender results last |",
+                SHORTCUT_CLASS,
+                "sender := Object new.",
+                withShortcuts(SHORTCUTS, "results := (1 to: 3) collect: [:i | #(#() #(1) #(1 2) #(1 2 3) #(1 2 3 4)) collect: [:arguments | sender tsPerformShortcut: a new with: arguments]]"),
+                "last := sender tsPerformShortcut: a new with: #(1).",
+                "(results allSatisfy: [:r | (r first: 4) = #(#(#tsPerformShortcutProbe) #(1 #tsPerformShortcutProbe) #(1 2 #tsPerformShortcutProbe) #(1 2 3 #tsPerformShortcutProbe))",
+                "    and: [r last selector == #tsPerformShortcutProbe and: [r last arguments = #(1 2 3 4)]]])",
+                "    and: [last selector == #tsPerformShortcutProbe and: [last arguments = #(1)]]");
     }
 
     /** Send sites follow the configuration of the shortcuts. */
@@ -203,13 +213,13 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         defineShortcutPrimitive();
         defineSender("tsSendToggleProbe", "tsToggleProbe");
         final String script = String.join(" ",
-                        "| a sender before during after |",
-                        SHORTCUT_CLASS,
-                        "sender := Object new.",
-                        "before := sender tsSendToggleProbe: a new.",
-                        withShortcuts(SHORTCUTS, "during := sender tsSendToggleProbe: a new"),
-                        "after := sender tsSendToggleProbe: a new.",
-                        "before selector == #tsToggleProbe and: [during = #(#tsToggleProbe) and: [after selector == #tsToggleProbe]]");
+                "| a sender before during after |",
+                SHORTCUT_CLASS,
+                "sender := Object new.",
+                "before := sender tsSendToggleProbe: a new.",
+                withShortcuts(SHORTCUTS, "during := sender tsSendToggleProbe: a new"),
+                "after := sender tsSendToggleProbe: a new.",
+                "before selector == #tsToggleProbe and: [during = #(#tsToggleProbe) and: [after selector == #tsToggleProbe]]");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendToggleProbe", "tsToggleProbe");
         assertEvaluatesToTrue(script);
@@ -224,16 +234,16 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         defineShortcutPrimitive();
         defineSender("tsSendLateProbe", "tsLateProbe");
         final String script = String.join(" ",
-                        "| a sender before during after |",
-                        "a := Object newSubclass. a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.",
-                        "sender := Object new.",
-                        withShortcuts(SHORTCUTS, String.join(" ",
-                                        "before := sender tsSendLateProbe: a new.",
-                                        "a compileSilently: 'tsDnu0: selector ^ {selector}'.",
-                                        "during := sender tsSendLateProbe: a new.",
-                                        "a removeSelectorSilently: #tsDnu0:.",
-                                        "after := sender tsSendLateProbe: a new")),
-                        "before selector == #tsLateProbe and: [during = #(#tsLateProbe) and: [after selector == #tsLateProbe]]");
+                "| a sender before during after |",
+                "a := Object newSubclass. a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.",
+                "sender := Object new.",
+                withShortcuts(SHORTCUTS, String.join(" ",
+                        "before := sender tsSendLateProbe: a new.",
+                        "a compileSilently: 'tsDnu0: selector ^ {selector}'.",
+                        "during := sender tsSendLateProbe: a new.",
+                        "a removeSelectorSilently: #tsDnu0:.",
+                        "after := sender tsSendLateProbe: a new")),
+                "before selector == #tsLateProbe and: [during = #(#tsLateProbe) and: [after selector == #tsLateProbe]]");
         assertEvaluatesToTrue(script);
         makeMegamorphic("tsSendLateProbe", "tsLateProbe");
         assertEvaluatesToTrue(script);
@@ -247,15 +257,15 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     public void testShortcutsAreNotUsedForSuperSends() {
         defineShortcutPrimitive();
         assertEvaluatesToTrue(
-                        "| a leaf results |",
-                        SHORTCUT_CLASS,
-                        "leaf := a newSubclass.",
-                        "leaf compileSilently: 'tsSuperSend ^ super tsMissingInSuper'.",
-                        "leaf compileSilently: 'tsSelfSend ^ self tsMissingInSelf'.",
-                        withShortcuts(SHORTCUTS,
-                                        "results := (1 to: 3) collect: [:i | {leaf new tsSuperSend. leaf new tsSelfSend. leaf new perform: #tsMissingInSuper withArguments: #() inSuperclass: a}]"),
-                        "results allSatisfy: [:r | r first selector == #tsMissingInSuper and: [r first lookupClass == a",
-                        "    and: [r second = #(#tsMissingInSelf) and: [r third selector == #tsMissingInSuper and: [r third lookupClass == a]]]]]");
+                "| a leaf results |",
+                SHORTCUT_CLASS,
+                "leaf := a newSubclass.",
+                "leaf compileSilently: 'tsSuperSend ^ super tsMissingInSuper'.",
+                "leaf compileSilently: 'tsSelfSend ^ self tsMissingInSelf'.",
+                withShortcuts(SHORTCUTS,
+                        "results := (1 to: 3) collect: [:i | {leaf new tsSuperSend. leaf new tsSelfSend. leaf new perform: #tsMissingInSuper withArguments: #() inSuperclass: a}]"),
+                "results allSatisfy: [:r | r first selector == #tsMissingInSuper and: [r first lookupClass == a",
+                "    and: [r second = #(#tsMissingInSelf) and: [r third selector == #tsMissingInSuper and: [r third lookupClass == a]]]]]");
     }
 
     /**
@@ -267,17 +277,17 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         defineShortcutPrimitive();
         defineSender("tsSendSharedLookupProbe", "tsSharedLookupProbe");
         evaluate(String.join(" ",
-                        "| a leaf |",
-                        SHORTCUT_CLASS,
-                        "leaf := a newSubclass.",
-                        "leaf compileSilently: 'tsSuperSend ^ super tsSharedLookupProbe'.",
-                        "Smalltalk at: #TsSharedLookupBase put: a. Smalltalk at: #TsSharedLookupLeaf put: leaf"));
+                "| a leaf |",
+                SHORTCUT_CLASS,
+                "leaf := a newSubclass.",
+                "leaf compileSilently: 'tsSuperSend ^ super tsSharedLookupProbe'.",
+                "Smalltalk at: #TsSharedLookupBase put: a. Smalltalk at: #TsSharedLookupLeaf put: leaf"));
         try {
             evaluate("Object tsSetDNUShortcuts: " + SHORTCUTS);
             final String script = "(Object new tsSendSharedLookupProbe: TsSharedLookupBase new) = #(#tsSharedLookupProbe) and: [TsSharedLookupLeaf new tsSuperSend lookupClass == TsSharedLookupBase]";
             for (int i = 0; i < 3; i++) {
                 assertEvaluatesToTrue(script);
-                assertEquals(0, findSendNode("tsSendSharedLookupProbe", "tsSharedLookupProbe").getNumOutdatedClasses());
+                assertEquals(0, findSend0Node("tsSendSharedLookupProbe", "tsSharedLookupProbe").getNumOutdatedClasses());
             }
         } finally {
             evaluate("Object tsSetDNUShortcuts: #(). Smalltalk globals removeKey: #TsSharedLookupBase; removeKey: #TsSharedLookupLeaf");
@@ -290,10 +300,10 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         defineShortcutPrimitive();
         defineSender("tsSendMisconfiguredProbe", "tsMisconfiguredProbe");
         assertEvaluatesToTrue(
-                        "| a result |",
-                        SHORTCUT_CLASS,
-                        withShortcuts("#(#tsDnu1:selector:)", "result := Object new tsSendMisconfiguredProbe: a new"),
-                        "result selector == #tsMisconfiguredProbe");
+                "| a result |",
+                SHORTCUT_CLASS,
+                withShortcuts("#(#tsDnu1:selector:)", "result := Object new tsSendMisconfiguredProbe: a new"),
+                "result selector == #tsMisconfiguredProbe");
     }
 
     /** The primitive only accepts up to four symbols or nils. */
@@ -302,16 +312,16 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         defineShortcutPrimitive();
         defineSender("tsSendPartialProbe", "tsPartialProbe");
         assertEvaluatesToTrue(
-                        "| failed |",
-                        "failed := [:shortcuts | [Object tsSetDNUShortcuts: shortcuts. false] on: Error do: [:e | e return: true]].",
-                        "[(failed value: #(1)) and: [(failed value: #(#a #b #c #d #e)) and: [(failed value: 3) and: [(failed value: {'tsDnu0:'})]]]]",
-                        "    ensure: [Object tsSetDNUShortcuts: #()]");
+                "| failed |",
+                "failed := [:shortcuts | [Object tsSetDNUShortcuts: shortcuts. false] on: Error do: [:e | e return: true]].",
+                "[(failed value: #(1)) and: [(failed value: #(#a #b #c #d #e)) and: [(failed value: 3) and: [(failed value: {'tsDnu0:'})]]]]",
+                "    ensure: [Object tsSetDNUShortcuts: #()]");
         /* A nil entry means that there is no shortcut for that number of arguments. */
         assertEvaluatesToTrue(
-                        "| a result |",
-                        SHORTCUT_CLASS,
-                        withShortcuts("{nil. #tsDnu1:selector:}", "result := Object new tsSendPartialProbe: a new"),
-                        "result selector == #tsPartialProbe");
+                "| a result |",
+                SHORTCUT_CLASS,
+                withShortcuts("{nil. #tsDnu1:selector:}", "result := Object new tsSendPartialProbe: a new"),
+                "result selector == #tsPartialProbe");
     }
 
     private static void assertShortcutsState(final boolean expectedPresent) {
@@ -360,5 +370,259 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         } finally {
             context.leave();
         }
+    }
+
+    /**
+     * An object used as a method whose class does not understand {@code run:with:in:} receives
+     * {@code doesNotUnderstand:} for {@code run:with:in:} with the outer selector, arguments, and
+     * receiver (not the outer receiver's {@code doesNotUnderstand:}).
+     */
+    @Test
+    public void testObjectAsMethodWithoutRunWithIn() {
+        defineSender("tsSendOamProbe", "tsOamProbe");
+        patchMethod("Object", "tsSendOam1Probe:", "tsSendOam1Probe: x ^ x tsOam1Probe: 42");
+        final String script = String.join(" ",
+                "| oamClass recvClass oam recv results0 results1 |",
+                "oamClass := Object newSubclass.",
+                "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ {self. aMessage selector. aMessage arguments. aMessage lookupClass}'.",
+                "recvClass := Object newSubclass.",
+                "recvClass compileSilently: 'doesNotUnderstand: aMessage ^ #wrongReceiver'.",
+                "oam := oamClass new. recv := recvClass new.",
+                "[recvClass methodDict at: #tsOamProbe put: oam; at: #tsOam1Probe: put: oam.",
+                "    #tsOamProbe flushCache. #tsOam1Probe: flushCache.",
+                "    results0 := (1 to: 3) collect: [:i | Object new tsSendOamProbe: recv].",
+                "    results1 := (1 to: 3) collect: [:i | Object new tsSendOam1Probe: recv]]",
+                "    ensure: [recvClass methodDict removeKey: #tsOamProbe ifAbsent: []; removeKey: #tsOam1Probe: ifAbsent: [].",
+                "        #tsOamProbe flushCache. #tsOam1Probe: flushCache].",
+                "(results0 allSatisfy: [:r | r first == oam and: [r second == #run:with:in:",
+                "        and: [r third = {#tsOamProbe. #(). recv} and: [r fourth == oamClass]]]])",
+                "    and: [results1 allSatisfy: [:r | r first == oam and: [r second == #run:with:in:",
+                "        and: [r third = {#tsOam1Probe:. #(42). recv} and: [r fourth == oamClass]]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamProbe", "tsOamProbe");
+        makeMegamorphic1("tsSendOam1Probe", "tsOam1Probe:");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * With DNU shortcuts configured, an object used as a method without {@code run:with:in:} uses
+     * the arity-3 shortcut on the object-as-method itself (not the outer send's arity or receiver).
+     */
+    @Test
+    public void testObjectAsMethodWithoutRunWithInUsesArity3Shortcut() {
+        defineShortcutPrimitive();
+        defineSender("tsSendOamShortcutProbe", "tsOamShortcutProbe");
+        final String script = String.join(" ",
+                "| oamClass recvClass oam recv results |",
+                "oamClass := Object newSubclass.",
+                "oamClass compileSilently: 'tsDnu0: selector ^ #wrongArity'.",
+                "oamClass compileSilently: 'tsDnu3: arg1 and: arg2 and: arg3 selector: selector ^ {self. arg1. arg2. arg3. selector}'.",
+                "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ #unexpectedDNU'.",
+                "recvClass := Object newSubclass.",
+                "recvClass compileSilently: 'tsDnu0: selector ^ #wrongReceiver'.",
+                "recvClass compileSilently: 'doesNotUnderstand: aMessage ^ #wrongReceiver'.",
+                "oam := oamClass new. recv := recvClass new.",
+                withShortcuts(SHORTCUTS, String.join(" ",
+                        "[recvClass methodDict at: #tsOamShortcutProbe put: oam. #tsOamShortcutProbe flushCache.",
+                        "    results := (1 to: 3) collect: [:i | Object new tsSendOamShortcutProbe: recv]]",
+                        "    ensure: [recvClass methodDict removeKey: #tsOamShortcutProbe ifAbsent: []. #tsOamShortcutProbe flushCache]")),
+                "results allSatisfy: [:r | r = {oam. #tsOamShortcutProbe. #(). recv. #run:with:in:}]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamShortcutProbe", "tsOamShortcutProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * If the class of an object used as a method has a nil method dictionary, {@code cannotInterpret:}
+     * is sent to that object for {@code run:with:in:}.
+     */
+    @Test
+    public void testObjectAsMethodWithoutRunWithInCannotInterpret() {
+        defineSender("tsSendOamCIProbe", "tsOamCIProbe");
+        final String script = String.join(" ",
+                "| oamBase oamClass oamDict recvClass oam recv results |",
+                "oamBase := Object newSubclass. oamBase compileSilently: 'cannotInterpret: aMessage ^ {self. aMessage}'.",
+                "oamClass := oamBase newSubclass. oamDict := oamClass methodDict.",
+                "recvClass := Object newSubclass.",
+                "oam := oamClass new. recv := recvClass new.",
+                "[oamClass methodDict: nil. recvClass methodDict at: #tsOamCIProbe put: oam. #tsOamCIProbe flushCache.",
+                "    results := (1 to: 3) collect: [:i | Object new tsSendOamCIProbe: recv]]",
+                "    ensure: [oamClass methodDict: oamDict. recvClass methodDict removeKey: #tsOamCIProbe ifAbsent: []. #tsOamCIProbe flushCache].",
+                "results allSatisfy: [:r | | msg | msg := r second.",
+                "    r first == oam and: [msg selector == #run:with:in: and: [msg lookupClass == oamClass",
+                "        and: [msg arguments = {#tsOamCIProbe. #(). recv}]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamCIProbe", "tsOamCIProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * If both the class and superclass of an object used as a method have nil method dictionaries,
+     * {@code cannotInterpret:} wraps the {@code run:with:in:} message in a second
+     * {@code cannotInterpret:} message recording the superclass as lookup class.
+     */
+    @Test
+    public void testObjectAsMethodWithoutRunWithInNestedCannotInterpret() {
+        defineSender("tsSendOamNestedCIProbe", "tsOamNestedCIProbe");
+        final String script = String.join(" ",
+                "| oamBase oamMiddle oamClass middleDict leafDict recvClass oam recv results |",
+                "oamBase := Object newSubclass. oamBase compileSilently: 'cannotInterpret: aMessage ^ {self. aMessage}'.",
+                "oamMiddle := oamBase newSubclass. oamClass := oamMiddle newSubclass.",
+                "middleDict := oamMiddle methodDict. leafDict := oamClass methodDict.",
+                "recvClass := Object newSubclass.",
+                "oam := oamClass basicNew. recv := recvClass new.",
+                "[oamMiddle methodDict: nil. oamClass methodDict: nil.",
+                "    recvClass methodDict at: #tsOamNestedCIProbe put: oam. #tsOamNestedCIProbe flushCache.",
+                "    results := (1 to: 3) collect: [:i | Object new tsSendOamNestedCIProbe: recv]]",
+                "    ensure: [oamMiddle methodDict: middleDict. oamClass methodDict: leafDict.",
+                "        recvClass methodDict removeKey: #tsOamNestedCIProbe ifAbsent: []. #tsOamNestedCIProbe flushCache].",
+                "results allSatisfy: [:r | | msg inner |",
+                "    msg := r second. inner := msg arguments first.",
+                "    r first == oam and: [msg selector == #cannotInterpret: and: [msg lookupClass == oamMiddle and: [msg arguments size = 1",
+                "        and: [inner selector == #run:with:in: and: [inner lookupClass == oamClass",
+                "            and: [inner arguments = {#tsOamNestedCIProbe. #(). recv}]]]]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamNestedCIProbe", "tsOamNestedCIProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * If the class of an object used as a method has a nil method dictionary and does not
+     * understand {@code cannotInterpret:}, the {@code run:with:in:} message is wrapped in a
+     * {@code cannotInterpret:} message and sent via {@code doesNotUnderstand:}.
+     */
+    @Test
+    public void testObjectAsMethodWithoutRunWithInCannotInterpretNotUnderstood() {
+        defineSender("tsSendOamCIMissingProbe", "tsOamCIMissingProbe");
+        final String script = String.join(" ",
+                "| oamRoot oamClass oamDict recvClass oam recv results |",
+                "oamRoot := Object newSubclass. oamRoot compileSilently: 'doesNotUnderstand: aMessage ^ {self. aMessage}'.",
+                "oamClass := oamRoot newSubclass. oamDict := oamClass methodDict.",
+                "recvClass := Object newSubclass.",
+                "oam := oamClass basicNew. recv := recvClass new.",
+                "[oamRoot superclass: nil. oamClass methodDict: nil.",
+                "    recvClass methodDict at: #tsOamCIMissingProbe put: oam. #tsOamCIMissingProbe flushCache.",
+                "    results := (1 to: 3) collect: [:i | Object new tsSendOamCIMissingProbe: recv]]",
+                "    ensure: [oamClass methodDict: oamDict. oamRoot superclass: Object.",
+                "        recvClass methodDict removeKey: #tsOamCIMissingProbe ifAbsent: []. #tsOamCIMissingProbe flushCache].",
+                "results allSatisfy: [:r | | msg inner |",
+                "    msg := r second. inner := msg arguments first.",
+                "    r first == oam and: [msg selector == #cannotInterpret: and: [msg lookupClass == oamRoot and: [msg arguments size = 1",
+                "        and: [inner selector == #run:with:in: and: [inner lookupClass == oamClass",
+                "            and: [inner arguments = {#tsOamCIMissingProbe. #(). recv}]]]]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamCIMissingProbe", "tsOamCIMissingProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * Adding {@code run:with:in:} to the class of an object used as a method invalidates a
+     * cached fallback target, and removing it switches back to the fallback.
+     */
+    @Test
+    public void testObjectAsMethodRunWithInAddedAndRemoved() {
+        defineSender("tsSendOamToggleProbe", "tsOamToggleProbe");
+        final String script = String.join(" ",
+                "| oamClass recvClass oam recv before during after |",
+                "oamClass := Object newSubclass.",
+                "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ {self. aMessage selector. aMessage arguments. aMessage lookupClass}'.",
+                "recvClass := Object newSubclass.",
+                "recvClass compileSilently: 'doesNotUnderstand: aMessage ^ #wrongReceiver'.",
+                "oam := oamClass new. recv := recvClass new.",
+                "[recvClass methodDict at: #tsOamToggleProbe put: oam. #tsOamToggleProbe flushCache.",
+                "    before := (1 to: 3) collect: [:i | Object new tsSendOamToggleProbe: recv].",
+                "    oamClass compileSilently: 'run: aSelector with: arguments in: aReceiver ^ {#ran. self. aSelector. arguments. aReceiver}'.",
+                "    during := (1 to: 3) collect: [:i | Object new tsSendOamToggleProbe: recv].",
+                "    oamClass removeSelectorSilently: #run:with:in:.",
+                "    after := (1 to: 3) collect: [:i | Object new tsSendOamToggleProbe: recv]]",
+                "    ensure: [oamClass removeSelectorSilently: #run:with:in:.",
+                "        recvClass methodDict removeKey: #tsOamToggleProbe ifAbsent: []. #tsOamToggleProbe flushCache].",
+                "(before allSatisfy: [:r | r first == oam and: [r second == #run:with:in:",
+                "        and: [r third = {#tsOamToggleProbe. #(). recv} and: [r fourth == oamClass]]]])",
+                "    and: [(during allSatisfy: [:r | r = {#ran. oam. #tsOamToggleProbe. #(). recv}])",
+                "    and: [after allSatisfy: [:r | r first == oam and: [r second == #run:with:in:",
+                "        and: [r third = {#tsOamToggleProbe. #(). recv} and: [r fourth == oamClass]]]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamToggleProbe", "tsOamToggleProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * If {@code run:with:in:} resolves to a non-method object on an object used as a method,
+     * dispatch falls back to {@code doesNotUnderstand:} for {@code run:with:in:} on the outer
+     * object-as-method instead of recursing into the non-method object.
+     */
+    @Test
+    public void testObjectAsMethodWithNonMethodRunWithIn() {
+        defineSender("tsSendOamNonMethodProbe", "tsOamNonMethodProbe");
+        final String script = String.join(" ",
+                "| oamClass nonMethodClass recvClass oam nonMethod recv results |",
+                "oamClass := Object newSubclass.",
+                "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ {self. aMessage selector. aMessage arguments. aMessage lookupClass}'.",
+                "nonMethodClass := Object newSubclass.",
+                "nonMethodClass compileSilently: 'doesNotUnderstand: aMessage ^ #wrongNonMethod'.",
+                "recvClass := Object newSubclass.",
+                "recvClass compileSilently: 'doesNotUnderstand: aMessage ^ #wrongReceiver'.",
+                "oam := oamClass new. nonMethod := nonMethodClass new. recv := recvClass new.",
+                "[oamClass methodDict at: #run:with:in: put: nonMethod.",
+                "    recvClass methodDict at: #tsOamNonMethodProbe put: oam.",
+                "    #run:with:in: flushCache. #tsOamNonMethodProbe flushCache.",
+                "    results := (1 to: 3) collect: [:i | Object new tsSendOamNonMethodProbe: recv]]",
+                "    ensure: [oamClass methodDict removeKey: #run:with:in: ifAbsent: [].",
+                "        recvClass methodDict removeKey: #tsOamNonMethodProbe ifAbsent: [].",
+                "        #run:with:in: flushCache. #tsOamNonMethodProbe flushCache].",
+                "results allSatisfy: [:r | r first == oam and: [r second == #run:with:in:",
+                "    and: [r third = {#tsOamNonMethodProbe. #(). recv} and: [r fourth == oamClass]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamNonMethodProbe", "tsOamNonMethodProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * Builds a script exercising 5 selectors (exceeding {@code PERFORM_SELECTOR_CACHE_LIMIT = 4})
+     * across 4 receiver subclasses (exceeding {@code DirectedSuperDispatchNaryPrimNode}'s cache
+     * limit of 3) over two passes, hitting cached, indirect, and generic perform paths.
+     */
+    private static String performOamScript(final String senderPrefix) {
+        return String.join(" ",
+                "| oamClass oam classes selectors sender results |",
+                "oamClass := Object newSubclass.",
+                "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ {self. aMessage selector. aMessage arguments. aMessage lookupClass}'.",
+                "oam := oamClass new.",
+                "classes := (1 to: 4) collect: [:i | Object newSubclass].",
+                "selectors := #(#tsOamPerformProbe1: #tsOamPerformProbe2: #tsOamPerformProbe3: #tsOamPerformProbe4: #tsOamPerformProbe5:).",
+                "sender := Object new.",
+                "results := OrderedCollection new.",
+                "[classes do: [:c | selectors do: [:s | c methodDict at: s put: oam]]. selectors do: [:s | s flushCache].",
+                "    2 timesRepeat: [selectors do: [:s | classes do: [:c | results add: {sender " + senderPrefix + " c new selector: s in: c. s. c}]]]]",
+                "    ensure: [classes do: [:c | selectors do: [:s | c methodDict removeKey: s ifAbsent: []]]. selectors do: [:s | s flushCache]].",
+                "results allSatisfy: [:entry | | r s cls |",
+                "    r := entry first. s := entry second. cls := entry third.",
+                "    r first == oam and: [r second == #run:with:in: and: [r fourth == oamClass",
+                "        and: [r third first == s and: [r third second = #(42) and: [r third third class == cls]]]]]]");
+    }
+
+    /**
+     * {@code perform:withArguments:inSuperclass:} hitting an object used as a method without
+     * {@code run:with:in:} dispatches {@code doesNotUnderstand:} to that object on cached,
+     * indirect, and generic paths.
+     */
+    @Test
+    public void testPerformInSuperclassObjectAsMethodWithoutRunWithIn() {
+        patchMethod("Object", "tsPerformOam:selector:in:",
+                "tsPerformOam: x selector: s in: cls ^ x perform: s withArguments: #(42) inSuperclass: cls");
+        assertEvaluatesToTrue(performOamScript("tsPerformOam:"));
+    }
+
+    /**
+     * {@code Context>>#object:perform:withArguments:inClass:} hitting an object used as a method
+     * without {@code run:with:in:} dispatches {@code doesNotUnderstand:} to that object on cached,
+     * indirect, and generic paths.
+     */
+    @Test
+    public void testPerformContextObjectAsMethodWithoutRunWithIn() {
+        patchMethod("Object", "tsPerformContextOam:selector:in:",
+                "tsPerformContextOam: x selector: s in: cls ^ thisContext object: x perform: s withArguments: #(42) inClass: cls");
+        assertEvaluatesToTrue(performOamScript("tsPerformContextOam:"));
     }
 }
