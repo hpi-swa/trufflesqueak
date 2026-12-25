@@ -692,9 +692,6 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     private CompiledCodeObject lookupDNUShortcut(final int arity) {
-        if (!image.hasDNUShortcut(arity)) {
-            return null;
-        }
         final NativeObject shortcutSelector = image.getDNUShortcutSelector(arity);
         if (shortcutSelector == null) {
             return null;

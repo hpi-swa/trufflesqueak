@@ -175,8 +175,8 @@ public final class SqueakImageContext {
     /* The maximum message arity that supports DNU shortcuts. */
     public static final int MAX_DNU_SHORTCUT_ARITY = 3;
 
-    @CompilationFinal private Assumption dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
-    @CompilationFinal(dimensions = 1) private NativeObject[] dnuShortcutSelectors = null;
+    private Assumption dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
+    private NativeObject[] dnuShortcutSelectors = null;
 
     /* Method Cache */
     private static final int METHOD_CACHE_SIZE = 2 << 12;
@@ -859,18 +859,17 @@ public final class SqueakImageContext {
      */
 
     public NativeObject getDNUShortcutSelector(final int arity) {
-        if (0 <= arity && arity < dnuShortcutSelectors.length) {
-            return dnuShortcutSelectors[arity];
+        CompilerAsserts.neverPartOfCompilation();
+        final NativeObject[] selectors = dnuShortcutSelectors;
+        if (selectors != null && 0 <= arity && arity < selectors.length) {
+            return selectors[arity];
         }
         return null;
     }
 
-    public boolean hasDNUShortcut(final int arity) {
-        return hasDNUShortcuts() && 0 <= arity && arity <= MAX_DNU_SHORTCUT_ARITY;
-    }
-
     public boolean hasDNUShortcuts() {
         assert (dnuShortcutSelectors == null) == dnuShortcutsAbsent.isValid() : "DNU shortcuts assumption out of sync";
+        CompilerAsserts.neverPartOfCompilation();
         return dnuShortcutSelectors != null;
     }
 
@@ -878,22 +877,21 @@ public final class SqueakImageContext {
         return dnuShortcutsAbsent;
     }
 
+    @TruffleBoundary
     public void setDNUShortcutSelectors(final NativeObject[] newSelectors) {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
-
+        assert newSelectors == null || newSelectors.length <= MAX_DNU_SHORTCUT_ARITY + 1;
+        dnuShortcutSelectors = newSelectors;
         if (newSelectors != null) {
             // Invalidate the fast-path assumption if it's currently valid.
             if (dnuShortcutsAbsent.isValid()) {
                 dnuShortcutsAbsent.invalidate("DNU shortcuts set");
             }
         } else {
-            // Recreate the assumption so the fast path can recover.
+            // Recreate the assumption so new send sites can use the fast path again.
             if (!dnuShortcutsAbsent.isValid()) {
                 dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
             }
         }
-
-        dnuShortcutSelectors = newSelectors;
         // Failed lookups resolve differently now: drop their send site caches and cache entries.
         invalidateFallbackLookupAssumptions("DNU shortcut selectors changed");
         flushMethodCache();

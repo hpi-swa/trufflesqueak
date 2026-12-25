@@ -10,7 +10,11 @@ import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.RECEIVERS;
 import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.defineSender;
 import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSendNode;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 
 import org.junit.Test;
 
@@ -308,5 +312,53 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
                         SHORTCUT_CLASS,
                         withShortcuts("{nil. #tsDnu1:selector:}", "result := Object new tsSendPartialProbe: a new"),
                         "result selector == #tsPartialProbe");
+    }
+
+    private static void assertShortcutsState(final boolean expectedPresent) {
+        context.enter();
+        try {
+            final SqueakImageContext image = SqueakImageContext.getSlow();
+            assertEquals(expectedPresent, image.hasDNUShortcuts());
+            assertEquals(!expectedPresent, image.getDnuShortcutsAbsent().isValid());
+        } finally {
+            context.leave();
+        }
+    }
+
+    /**
+     * A megamorphic send site that first sees a failed lookup while shortcuts are already set
+     * must still use the shortcut, and clearing shortcuts restores the assumption for new sites.
+     */
+    @Test
+    public void testMegamorphicSiteCreatedWhileShortcutsAreSet() {
+        defineShortcutPrimitive();
+        defineSender("tsSendWhileShortcutsSetProbe", "tsWhileShortcutsSetProbe");
+        try {
+            evaluate("Object tsSetDNUShortcuts: " + SHORTCUTS);
+            assertShortcutsState(true);
+            makeMegamorphic("tsSendWhileShortcutsSetProbe", "tsWhileShortcutsSetProbe");
+            assertEvaluatesToTrue(
+                    "| a |",
+                    SHORTCUT_CLASS,
+                    "(1 to: 3) allSatisfy: [:i | (Object new tsSendWhileShortcutsSetProbe: a new) = #(#tsWhileShortcutsSetProbe)]");
+        } finally {
+            evaluate("Object tsSetDNUShortcuts: #()");
+        }
+        assertShortcutsState(false);
+    }
+
+    /** Querying shortcut selectors while none are configured answers {@code null}. */
+    @Test
+    public void testGetDNUShortcutSelectorWhenUnset() {
+        context.enter();
+        try {
+            final SqueakImageContext image = SqueakImageContext.getSlow();
+            assertFalse(image.hasDNUShortcuts());
+            assertNull(image.getDNUShortcutSelector(0));
+            assertNull(image.getDNUShortcutSelector(3));
+            assertNull(image.getDNUShortcutSelector(-1));
+        } finally {
+            context.leave();
+        }
     }
 }
