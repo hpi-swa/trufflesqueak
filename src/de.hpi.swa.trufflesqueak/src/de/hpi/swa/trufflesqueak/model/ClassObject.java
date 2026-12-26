@@ -704,7 +704,7 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
             return shortcutMethod;
         }
         LogUtils.DEBUG.warning("Ignoring misconfigured DNU shortcut " + shortcutSelector.asStringUnsafe() +
-                ": expected " + (arity + 1) + " arguments, but got " + shortcutMethod.getNumArgs());
+                        ": expected " + (arity + 1) + " arguments, but got " + shortcutMethod.getNumArgs());
         return null;
     }
 
