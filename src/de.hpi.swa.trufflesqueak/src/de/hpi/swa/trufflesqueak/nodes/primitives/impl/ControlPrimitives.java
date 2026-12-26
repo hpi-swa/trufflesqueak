@@ -1309,7 +1309,8 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             }
         }
 
-        @TruffleBoundary
+        /* The primitive may fail, do not transfer to the interpreter in that case. */
+        @TruffleBoundary(transferToInterpreterOnException = false)
         private static Object tryPrimitive(final DispatchPrimitiveNode primitiveNode, final MaterializedFrame frame, final Object receiver, final Object[] arguments) {
             return primitiveNode.execute(frame, receiver, arguments);
         }

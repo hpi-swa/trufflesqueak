@@ -226,8 +226,9 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveEnvironmentAt")
     protected abstract static class PrimEnvironmentAtNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        /* The image enumerates the environment until this primitive fails. */
         @Specialization(guards = "index > 0")
-        @TruffleBoundary
+        @TruffleBoundary(transferToInterpreterOnException = false)
         protected final NativeObject doAt(@SuppressWarnings("unused") final Object receiver, final long index) {
             final SqueakImageContext image = getContext();
             final List<String> entries = Environment.entries(image.env);
