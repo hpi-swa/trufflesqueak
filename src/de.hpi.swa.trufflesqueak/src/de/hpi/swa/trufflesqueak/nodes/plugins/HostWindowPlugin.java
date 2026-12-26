@@ -32,7 +32,7 @@ public class HostWindowPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
-    @SqueakPrimitive(names = "primitiveWindowClose")
+    @SqueakPrimitive(names = "primitiveCloseHostWindow")
     protected abstract static class PrimHostWindowCloseNode extends AbstractHostWindowPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "id == DEFAULT_HOST_WINDOW_ID")
         protected final Object doClose(final Object receiver, @SuppressWarnings("unused") final long id) {

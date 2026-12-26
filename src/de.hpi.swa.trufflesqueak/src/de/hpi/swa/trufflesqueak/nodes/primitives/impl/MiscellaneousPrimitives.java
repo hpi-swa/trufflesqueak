@@ -351,7 +351,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             if (display != null) {
                 return image.asByteString(display.getClipboardData());
             } else {
-                return image.clipboardTextHeadless;
+                return image.clipboardTextHeadless.shallowCopyBytes();
             }
         }
     }
@@ -360,15 +360,15 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     @SqueakPrimitive(indices = 141)
     protected abstract static class PrimClipboardText2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "value.isByteType()")
-        protected final NativeObject setClipboardText(@SuppressWarnings("unused") final Object receiver, final NativeObject value) {
+        protected final Object setClipboardText(final Object receiver, final NativeObject value) {
             final SqueakImageContext image = getContext();
             final SqueakDisplay display = image.getDisplay();
             if (display != null) {
                 display.setClipboardData(value.asStringUnsafe());
             } else {
-                image.clipboardTextHeadless = value;
+                image.clipboardTextHeadless = image.asByteString(value.getByteStorage().clone());
             }
-            return value;
+            return receiver;
         }
     }
 
@@ -456,7 +456,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     protected abstract static class PrimGetAttributeNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "index == cachedIndex", limit = "1")
         protected final AbstractSqueakObject doGetCached(@SuppressWarnings("unused") final Object receiver, @SuppressWarnings("unused") final long index,
-                        @Cached("toIntExact(index)") final int cachedIndex) {
+                        @Cached("index") final long cachedIndex) {
             return getContext().getSystemAttribute(cachedIndex);
         }
 
@@ -464,7 +464,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         @ReportPolymorphism.Megamorphic
         @Specialization(replaces = "doGetCached")
         protected final AbstractSqueakObject doGet(@SuppressWarnings("unused") final Object receiver, final long index) {
-            return getContext().getSystemAttribute((int) index);
+            return getContext().getSystemAttribute(index);
         }
     }
 

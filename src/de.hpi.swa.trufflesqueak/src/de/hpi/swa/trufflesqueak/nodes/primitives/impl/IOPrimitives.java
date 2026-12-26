@@ -18,6 +18,7 @@ import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
+import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -102,11 +103,14 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
     }
 
     @GenerateNodeFactory
+    @ImportStatic(SqueakIOConstants.class)
     @SqueakPrimitive(indices = 94)
     protected abstract static class PrimGetNextEventNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
-        @Specialization
-        protected final PointersObject doGetNext(final PointersObject eventSensor, final ArrayObject targetArray) {
+        @Specialization(guards = "arraySizeNode.execute(node, targetArray) == EVENT_SIZE", limit = "1")
+        protected final PointersObject doGetNext(final PointersObject eventSensor, final ArrayObject targetArray,
+                        @SuppressWarnings("unused") @Bind final Node node,
+                        @SuppressWarnings("unused") @Cached final ArrayObjectSizeNode arraySizeNode) {
             final SqueakDisplay display = getContext().getDisplay();
             if (display != null) {
                 final long[] event = display.getNextEvent();
@@ -269,20 +273,22 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
                     storeStateInReceiver(pointersWriteNode, receiver, scanDestX, scanLastIndex);
                     return stopReason;
                 }
-                final long glyphIndex = (long) arrayReadNode.execute(node, scanMap, ascii);
-                if (glyphIndex < 0 || glyphIndex > maxGlyph) {
-                    throw PrimitiveFailed.andTransferToInterpreter();
+                if (!(arrayReadNode.execute(node, scanMap, ascii) instanceof final Long glyphIndex) || glyphIndex < 0 || glyphIndex > maxGlyph) {
+                    throw PrimitiveFailed.throwBadIndexInInterpreter();
                 }
-                final long sourceX1;
-                final long sourceX2;
-                sourceX1 = (long) arrayReadNode.execute(node, scanXTable, glyphIndex);
-                sourceX2 = (long) arrayReadNode.execute(node, scanXTable, glyphIndex + 1);
+                if (!(arrayReadNode.execute(node, scanXTable, glyphIndex) instanceof final Long sourceX1) ||
+                                !(arrayReadNode.execute(node, scanXTable, glyphIndex + 1) instanceof final Long sourceX2)) {
+                    throw PrimitiveFailed.throwBadIndexInInterpreter();
+                }
                 final long nextDestX = scanDestX + sourceX2 - sourceX1;
                 if (nextDestX > rightX) {
                     storeStateInReceiver(pointersWriteNode, receiver, scanDestX, scanLastIndex);
                     return arrayReadNode.execute(node, stops, CROSSED_X);
                 }
                 scanDestX = nextDestX + kernData;
+                if (nextDestX < 0 || scanDestX < 0) {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
                 scanLastIndex++;
             }
             storeStateInReceiver(pointersWriteNode, receiver, scanDestX, stopIndex);
@@ -296,7 +302,8 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         protected static final boolean hasCorrectSlots(final AbstractPointersObjectReadNode readNode, final ArrayObjectSizeNode arraySizeNode, final Node inlineTarget, final PointersObject receiver) {
-            return readNode.execute(receiver, CHARACTER_SCANNER.DEST_X) instanceof Long &&
+            return readNode.execute(receiver, CHARACTER_SCANNER.DEST_X) instanceof final Long scanDestX && scanDestX >= 0 &&
+                            readNode.execute(receiver, CHARACTER_SCANNER.LAST_INDEX) instanceof Long &&
                             readNode.execute(receiver, CHARACTER_SCANNER.XTABLE) instanceof ArrayObject &&
                             readNode.execute(receiver, CHARACTER_SCANNER.MAP) instanceof final ArrayObject scanMap && arraySizeNode.execute(inlineTarget, scanMap) == 256;
         }
