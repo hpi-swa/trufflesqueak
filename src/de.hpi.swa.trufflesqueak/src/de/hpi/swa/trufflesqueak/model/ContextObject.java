@@ -213,6 +213,37 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         return new ContextObject(original);
     }
 
+    /*
+     * Frameless contexts captured by closures.
+     *
+     * In compiled code, materializing the Truffle frame forces every slot access of the rest of the
+     * activation to the heap (with GC barriers). Closures therefore capture the frameless context of
+     * their outer activation and only keep a reference to the frame arguments (sender, closure,
+     * receiver, arguments). A captured frameless context is always active on the Truffle stack: the
+     * frame is materialized into the context when the activation is left (see
+     * StartContextRootNode#execute) or found on the stack when the context is accessed otherwise
+     * (see #materializeFromFrames).
+     */
+    public void markCapturedByClosure(final Object[] frameArguments) {
+        if (!hasTruffleFrame() && !hasNonExecutableState()) {
+            senderOrFrameOrState = frameArguments;
+        }
+    }
+
+    public boolean isCapturedWithoutFrame() {
+        return senderOrFrameOrState instanceof Object[];
+    }
+
+    private Object[] getCapturedFrameArguments() {
+        return (Object[]) senderOrFrameOrState;
+    }
+
+    private void ensureFrameIfCaptured() {
+        if (isCapturedWithoutFrame()) {
+            materializeFromFrames();
+        }
+    }
+
     @Override
     public void fillin(final SqueakImageChunk chunk) {
         assert chunk.getWordSize() > CONTEXT.TEMP_FRAME_START;
@@ -292,6 +323,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     private MaterializedFrame getOrCreateTruffleFrame() {
+        ensureFrameIfCaptured();
         if (!hasTruffleFrame()) {
             if (hasNonExecutableState()) {
                 if (tryBindToFrame(true)) {
@@ -330,6 +362,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
             return FrameAccess.getSender(getTruffleFrame());
         } else if (hasNonExecutableState()) {
             return getRawFrameSender();
+        } else if (isCapturedWithoutFrame()) {
+            return FrameAccess.ensureValidSender(getCapturedFrameArguments()[FrameAccess.getSenderIndex()]);
         } else {
             return FrameAccess.ensureValidSender(senderOrFrameOrState);
         }
@@ -586,6 +620,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public boolean isActuallyActiveOnTruffleStack() {
+        if (isCapturedWithoutFrame()) {
+            return true; // Captured frameless contexts are always active.
+        }
         if (!hasTruffleFrame()) {
             return false; // No Truffle frame means the receiver is not yet executing.
         }
@@ -600,10 +637,16 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public BlockClosureObject getClosure() {
+        if (isCapturedWithoutFrame()) {
+            return (BlockClosureObject) getCapturedFrameArguments()[FrameAccess.getClosureIndex()];
+        }
         return FrameAccess.getClosure(getTruffleFrame());
     }
 
     public boolean hasClosure() {
+        if (isCapturedWithoutFrame()) {
+            return getCapturedFrameArguments()[FrameAccess.getClosureIndex()] != null;
+        }
         return FrameAccess.hasClosure(getTruffleFrame());
     }
 
@@ -660,6 +703,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public Object getReceiver() {
+        if (isCapturedWithoutFrame()) {
+            return getCapturedFrameArguments()[FrameAccess.getReceiverStartIndex()];
+        }
         return FrameAccess.getReceiver(getTruffleFrame());
     }
 
@@ -719,6 +765,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     public boolean isDead() {
         if (hasNonExecutableState()) {
             return !canBeExecuted() || FrameAccess.isDead(getTruffleFrame());
+        }
+        if (isCapturedWithoutFrame()) {
+            return false; // Captured frameless contexts are always active.
         }
         return FrameAccess.isDead(getTruffleFrame());
     }
@@ -832,6 +881,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public void become(final ContextObject other) {
+        ensureFrameIfCaptured();
+        other.ensureFrameIfCaptured();
         final Object otherSenderOrFrame = other.senderOrFrameOrState;
         final int otherBooleans = other.getAllBooleanBits();
         other.setFields(senderOrFrameOrState, getAllBooleanBits());
@@ -866,6 +917,9 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * {@link CompilerDirectives#castExact(Object, Class)}.
      */
     public MaterializedFrame getTruffleFrame() {
+        if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY, isCapturedWithoutFrame())) {
+            materializeFromFrames();
+        }
         return (MaterializedFrame) CompilerDirectives.castExact(senderOrFrameOrState, CONCRETE_MATERIALIZED_FRAME_CLASS);
     }
 
@@ -1216,6 +1270,15 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
             if (structuralSlotChanged) {
                 tryBindToFrame(false);
             }
+        } else if (isCapturedWithoutFrame()) {
+            /* The arguments of an active frame, which become updates with the frames on the stack. */
+            final Object[] arguments = getCapturedFrameArguments();
+            for (int i = 0; i < arguments.length; i++) {
+                final Object migrated = arguments[i] == null ? null : migrate(fromToMap, arguments[i]);
+                if (migrated != null) {
+                    arguments[i] = migrated;
+                }
+            }
         } else if (senderOrFrameOrState != null) {
             // Migrate the lightweight sender state
             final Object migratedSender = migrate(fromToMap, senderOrFrameOrState);
@@ -1235,6 +1298,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
             FrameAccess.iterateStackObjects(frame, tracer.frameHandling, tracer::addIfUnmarked);
         } else if (hasNonExecutableState()) {
             getNonExecutableState().tracePointers(tracer::addIfUnmarked, getStackPointerOrZero());
+        } else if (isCapturedWithoutFrame()) {
+            tracer.addAllIfUnmarked(getCapturedFrameArguments());
         } else {
             tracer.addIfUnmarked(senderOrFrameOrState);
         }
