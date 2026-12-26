@@ -20,6 +20,9 @@ public final class DecoderSistaV1 extends AbstractDecoder {
 
     private static final byte[] BYTECODE_DELTAS = new byte[256];
 
+    /** Maximum number of bytes of a trivial method (see {@link #isTrivial}). */
+    private static final int TRIVIAL_MAX_BYTES = 32;
+
     private DecoderSistaV1() {
     }
 
@@ -145,6 +148,44 @@ public final class DecoderSistaV1 extends AbstractDecoder {
             case 253 -> "popTemp: inVectorAt: ";
             case 254, 255 -> "unknown";
             default -> throw SqueakException.create("Unknown bytecode:", b);
+        };
+    }
+
+    @Override
+    public boolean isTrivial(final CompiledCodeObject code) {
+        final byte[] bc = code.getBytes();
+        final int endPC = code.getMaxPCZeroBased();
+        if (endPC > TRIVIAL_MAX_BYTES) {
+            return false;
+        }
+        int pc = 0;
+        while (pc < endPC) {
+            final DecodedExtension extension = decodeExtension(bc, pc);
+            final int index = pc + extension.offset;
+            final int b = Byte.toUnsignedInt(bc[index]);
+            if (!isTrivialBytecode(bc, index, b, extension.extB)) {
+                return false;
+            }
+            pc = index + decodeNoExtensionNumBytes(b);
+        }
+        return true;
+    }
+
+    /*
+     * Trivial bytecodes: pushes (except thisContext), stores, pops, local returns, forward jumps,
+     * and the special selectors ==, class, and ~~, which never send. Sends (including arithmetic
+     * special selectors, whose slow paths send), closures, and backward jumps (loops) are not.
+     */
+    private static boolean isTrivialBytecode(final byte[] bc, final int index, final int b, final int extB) {
+        return switch (b) {
+            case 0x52, 0x54, 0x55, 0x56, 0x57, 0x5D, 0x5E -> false;
+            case 0x76, 0x77, 0x78 -> true;
+            case 0xD9, 0xDA, 0xDB, 0xDC, 0xDD, 0xDE, 0xDF -> false;
+            case 0xE2, 0xE3, 0xE4, 0xE5, 0xE7, 0xE8, 0xE9 -> true;
+            case 0xED, 0xEE, 0xEF -> Byte.toUnsignedInt(bc[index + 1]) + (extB << 8) >= 0;
+            case 0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5 -> true;
+            case 0xFB, 0xFC, 0xFD -> true;
+            default -> b <= 0x5F || 0xB0 <= b && b <= 0xD8;
         };
     }
 

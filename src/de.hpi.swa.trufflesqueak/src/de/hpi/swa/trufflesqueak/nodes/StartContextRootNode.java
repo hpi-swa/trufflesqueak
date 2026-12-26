@@ -142,6 +142,15 @@ public final class StartContextRootNode extends AbstractRootNode {
         }
     }
 
+    /*
+     * Trivial methods are inlined even in first-tier compilations (which do not inline otherwise),
+     * which saves the overhead of a call (arguments, frame, sender context).
+     */
+    @Override
+    protected boolean isTrivial() {
+        return getCode().isTrivial();
+    }
+
     @Override
     protected RootNode cloneUninitialized() {
         return new StartContextRootNode(this);
