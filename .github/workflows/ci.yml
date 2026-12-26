@@ -44,6 +44,7 @@ jobs:
       uses: actions/setup-python@v7.1.0
       with:
         python-version: '${{ env.PYTHON_VERSION }}'
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - name: Set up dependencies
       run: |
         # Compile with ECJ (and javac) as part of gate runs tagged with 'fullbuild'
@@ -103,15 +104,18 @@ jobs:
         version: '${{ env.GRAALVM_VERSION }}'
         distribution: 'graalvm'
         github-token: ${{ secrets.GITHUB_TOKEN }}
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - &enable_bootstrap_graalvm
       name: Enable Oracle GraalVM
       shell: bash
       run: echo "BOOTSTRAP_GRAALVM=$JAVA_HOME" >> $GITHUB_ENV
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - *setup_python
     - &setup_dependencies
       name: Set up dependencies
       shell: bash
       run: mx.trufflesqueak/utils.sh set-up-dependencies ${{ matrix.type }}
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - name: Build TruffleSqueak JVM standalone
       run: |
         mx.trufflesqueak/utils.sh build-standalone ${{ matrix.type }}
@@ -137,6 +141,7 @@ jobs:
       shell: bash
       run: |
         trufflesqueak --download-image trufflesqueak --code "(String streamContents: [:s | SystemReporter basicNew reportImage: s; reportVM: s; reportVMParameters: s]) withUnixLineEndings"
+      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
     - &deploy_standalone
       name: Deploy TruffleSqueak standalone
       shell: bash
@@ -160,7 +165,7 @@ jobs:
       run: |
         Xvfb :99 -screen 0 1024x768x24 > /dev/null 2>&1 &
         echo "DISPLAY=:99" >> $GITHUB_ENV
-      if: ${{ runner.os == 'Linux' }}
+      if: ${{ runner.os == 'Linux' && env.REUSE_PGO_PROFILES != 'true' }}
     - &run_cuis73_tests
       name: Run Cuis 7.3 tests on TruffleSqueak standalone
       id: timer_cuis73
@@ -260,10 +265,7 @@ jobs:
         export NATIVE_IMAGE_OPTIONS="${NATIVE_IMAGE_OPTIONS} --pgo-instrument -H:+UnlockExperimentalVMOptions -H:+ProfilingLCOV -H:-UnlockExperimentalVMOptions"
         mx.trufflesqueak/utils.sh build-standalone ${{ matrix.type }}
       if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
-    - name: Run SystemReporter on instrumented TruffleSqueak standalone
-      run: |
-        trufflesqueak --download-image trufflesqueak --code "(String streamContents: [:s | SystemReporter basicNew reportImage: s; reportVM: s; reportVMParameters: s]) withUnixLineEndings"
-      if: ${{ env.REUSE_PGO_PROFILES != 'true' }}
+    - *run_system_reporter
     - *start_xvfb
     - name: Run Cuis 7.3 tests on instrumented TruffleSqueak standalone
       run: |
