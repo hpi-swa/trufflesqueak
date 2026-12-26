@@ -290,12 +290,15 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDigitBitShiftMagnitudeNode extends AbstractArithmeticPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "image.isLargeInteger(lhs)")
         protected static final Object doLargeInteger(final NativeObject lhs, final long rhs,
-                        @Bind final SqueakImageContext image) {
-            if (rhs > Integer.MAX_VALUE) {
-                throw PrimitiveFailed.GENERIC_ERROR; // result is not representable
+                        @Bind final SqueakImageContext image,
+                        @Bind final Node node,
+                        @Cached final InlinedConditionProfile isNotRepresentableProfile) {
+            if (isNotRepresentableProfile.profile(node, rhs > Integer.MAX_VALUE)) {
+                throw PrimitiveFailed.GENERIC_ERROR;
+            } else {
+                /* A magnitude cannot have more than Integer.MAX_VALUE bits, so smaller counts shift everything out. */
+                return shiftLeft(image, lhs, (int) Math.max(rhs, -Integer.MAX_VALUE));
             }
-            /* A magnitude cannot have more than Integer.MAX_VALUE bits, so smaller counts shift everything out. */
-            return shiftLeft(image, lhs, (int) Math.max(rhs, -Integer.MAX_VALUE));
         }
     }
 
