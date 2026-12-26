@@ -1291,7 +1291,8 @@ public final class ArithmeticPrimitives extends AbstractPrimitiveFactoryHolder {
             if (isZeroProfile.profile(node, receiver.isZero())) {
                 return FloatObject.valueOf(Double.NEGATIVE_INFINITY);
             } else if (isFiniteProfile.profile(node, receiver.isFinite())) {
-                return MathUtils.log(receiver.getValue());
+                /* The receiver can be negative (NaN) or subnormal. */
+                return FloatObject.boxIfNecessary(MathUtils.log(receiver.getValue()));
             } else if (isPositiveInfinityProfile.profile(node, receiver.isPositiveInfinity())) {
                 return new FloatObject(receiver);
             } else if (isNegativeInfinityOrNaNProfile.profile(node, receiver.isNegativeInfinity() || receiver.isNaN())) {
