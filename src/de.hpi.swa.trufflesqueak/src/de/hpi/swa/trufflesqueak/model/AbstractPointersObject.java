@@ -20,7 +20,6 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
-import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
@@ -90,7 +89,11 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
     }
 
     public final void copyLayoutValuesFrom(final AbstractPointersObject anotherObject) {
-        assert layout == anotherObject.layout;
+        if (layout != anotherObject.layout) {
+            /* Instances of the same class may still have different (outdated) layouts. */
+            copyLayoutValuesFromSlow(anotherObject);
+            return;
+        }
         primitiveUsedMap = anotherObject.primitiveUsedMap;
         primitive0 = anotherObject.primitive0;
         primitive1 = anotherObject.primitive1;
@@ -102,6 +105,15 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
         }
         if (anotherObject.objectExtension != null) {
             ArrayUtils.arraycopy(anotherObject.objectExtension, 0, objectExtension, 0, anotherObject.objectExtension.length);
+        }
+    }
+
+    @TruffleBoundary
+    private void copyLayoutValuesFromSlow(final AbstractPointersObject anotherObject) {
+        assert getSqueakClass() == anotherObject.getSqueakClass() && layout.getInstSize() == anotherObject.layout.getInstSize();
+        final int instSize = anotherObject.layout.getInstSize();
+        for (int i = 0; i < instSize; i++) {
+            instVarAtPut0Slow(i, anotherObject.instVarAt0Slow(i));
         }
     }
 
@@ -293,22 +305,23 @@ public abstract class AbstractPointersObject extends AbstractSqueakObjectWithCla
     }
 
     protected final boolean layoutValuesPointTo(final SqueakObjectIdentityNode identityNode, final Node inlineTarget, final Object thang) {
-        final boolean pointTo = object0 == thang || object1 == thang || object2 == thang || objectExtension != null && ArrayUtils.contains(objectExtension, thang);
-        if (pointTo) {
-            return true;
+        if (thang instanceof AbstractSqueakObjectWithHash) {
+            /* Such objects are only stored in object locations and are compared by reference. */
+            return object0 == thang || object1 == thang || object2 == thang || objectExtension != null && ArrayUtils.contains(objectExtension, thang);
         } else {
-            return primitiveLocationsPointTo(identityNode, inlineTarget, thang);
+            return locationsPointTo(identityNode, inlineTarget, thang);
         }
     }
 
+    /**
+     * Slow path for nil and immediates: unused fields are nil, and immediates are stored in
+     * primitive locations or as boxed objects in object locations.
+     */
     @TruffleBoundary
-    private boolean primitiveLocationsPointTo(final SqueakObjectIdentityNode identityNode, final Node inlineTarget, final Object thang) {
-        if (SqueakGuards.isUsedJavaPrimitive(thang)) {
-            // TODO: This could be more efficient.
-            for (final SlotLocation slotLocation : getLayout().getLocations()) {
-                if (slotLocation.isPrimitive() && identityNode.execute(inlineTarget, slotLocation.read(this), thang)) {
-                    return true;
-                }
+    private boolean locationsPointTo(final SqueakObjectIdentityNode identityNode, final Node inlineTarget, final Object thang) {
+        for (final SlotLocation slotLocation : getLayout().getLocations()) {
+            if (identityNode.execute(inlineTarget, slotLocation.read(this), thang)) {
+                return true;
             }
         }
         return false;

@@ -181,7 +181,7 @@ public final class ContextObjectNodes {
         }
 
         // --- Closure ---
-        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()"})
+        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()", "value.isInitialized()"})
         protected static final void doClosureFrame(final ContextObject context, @SuppressWarnings("unused") final long index, final BlockClosureObject value) {
             context.setClosure(value);
         }
@@ -192,10 +192,14 @@ public final class ContextObjectNodes {
             context.removeClosure();
         }
 
-        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()", "!isBlockClosureObject(value)", "!isNil(value)"})
+        @Specialization(guards = {"index == CLOSURE_OR_NIL", "context.hasTruffleFrame()", "!isInitializedClosure(value)", "!isNil(value)"})
         protected static final void doClosureUnbind(final ContextObject context, @SuppressWarnings("unused") final long index, final Object value) {
             context.unbindFromFrame();
             context.rawAtPut(CONTEXT.CLOSURE_OR_NIL, value);
+        }
+
+        protected static boolean isInitializedClosure(final Object value) {
+            return value instanceof final BlockClosureObject closure && closure.isInitialized();
         }
 
         // --- Receiver & Temps (any value fits into a frame) ---

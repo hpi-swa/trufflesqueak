@@ -35,9 +35,20 @@ public abstract class SqueakObjectChangeClassOfToNode extends AbstractNode {
 
     public abstract void execute(Node node, AbstractSqueakObjectWithClassAndHash receiver, ClassObject argument);
 
-    @Specialization(guards = "receiver.hasFormatOf(argument)")
+    @Specialization(guards = {"receiver.hasFormatOf(argument)", "!isFloatClass(argument)"})
     protected static final void doNative(final NativeObject receiver, final ClassObject argument) {
         receiver.setSqueakClass(argument);
+    }
+
+    /* Boxed Floats are not represented as NativeObjects, so a bits object cannot become one in place. */
+    @SuppressWarnings("unused")
+    @Specialization(guards = "isFloatClass(argument)")
+    protected static final void doNativeToFloat(final NativeObject receiver, final ClassObject argument) {
+        throw PrimitiveFailed.GENERIC_ERROR;
+    }
+
+    protected static final boolean isFloatClass(final ClassObject classObject) {
+        return classObject.getImage().isFloatClass(classObject);
     }
 
     @Specialization(guards = {"!receiver.hasFormatOf(argument)", "argument.isBytes()"})
@@ -55,7 +66,7 @@ public abstract class SqueakObjectChangeClassOfToNode extends AbstractNode {
         receiver.convertToShortsStorage(getShortsNode.execute(node, receiver));
     }
 
-    @Specialization(guards = {"!receiver.hasFormatOf(argument)", "argument.isWords()", "isIntegralWhenDividedBy(byteSize.execute(node, receiver), 4)"}, limit = "1")
+    @Specialization(guards = {"!receiver.hasFormatOf(argument)", "argument.isWords()", "!isFloatClass(argument)", "isIntegralWhenDividedBy(byteSize.execute(node, receiver), 4)"}, limit = "1")
     protected static final void doNativeConvertToInts(final Node node, final NativeObject receiver, final ClassObject argument,
                     @SuppressWarnings("unused") @Exclusive @Cached final NativeObjectByteSizeNode byteSize,
                     @Cached final NativeGetIntsNode getIntsNode) {

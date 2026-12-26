@@ -19,7 +19,6 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
-import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.NativeObjectNodesFactory.NativeObjectSizeNodeGen;
@@ -89,43 +88,7 @@ public final class NativeObjectNodes {
             obj.setLong(index, value);
         }
 
-        protected static final boolean inByteRange(final char value) {
-            return value <= NativeObject.BYTE_MAX;
-        }
-
-        @Specialization(guards = {"obj.isByteType()", "inByteRange(value)"})
-        protected static final void doNativeBytesChar(final NativeObject obj, final long index, final char value) {
-            doNativeBytes(obj, index, value);
-        }
-
-        @Specialization(guards = "obj.isShortType()") // char values fit into short
-        protected static final void doNativeShortsChar(final NativeObject obj, final long index, final char value) {
-            doNativeShorts(obj, index, value);
-        }
-
-        @Specialization(guards = "obj.isIntType()")
-        protected static final void doNativeIntsChar(final NativeObject obj, final long index, final char value) {
-            doNativeInts(obj, index, value);
-        }
-
-        @Specialization(guards = "obj.isLongType()")
-        protected static final void doNativeLongsChar(final NativeObject obj, final long index, final char value) {
-            doNativeLongs(obj, index, value);
-        }
-
-        /*
-         * CharacterObject hold values > Character.MAX_VALUE, which cannot fit into byte/short type.
-         */
-
-        @Specialization(guards = "obj.isIntType()")
-        protected static final void doNativeIntsChar(final NativeObject obj, final long index, final CharacterObject value) {
-            doNativeInts(obj, index, value.getValue());
-        }
-
-        @Specialization(guards = "obj.isLongType()")
-        protected static final void doNativeLongsChar(final NativeObject obj, final long index, final CharacterObject value) {
-            doNativeLongs(obj, index, value.getValue());
-        }
+        /* Characters cannot be stored: strings use primitive 64, which has its own implementation. */
 
         @Specialization(guards = {"obj.isByteType()", "image.isLargeInteger(value)", "inRange(value, 0, BYTE_MAX)"})
         protected static final void doNativeBytesLargeInteger(final NativeObject obj, final long index, final NativeObject value,

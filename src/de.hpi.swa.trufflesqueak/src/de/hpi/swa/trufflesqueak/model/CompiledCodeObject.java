@@ -35,6 +35,7 @@ import de.hpi.swa.trufflesqueak.nodes.ResumeContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.StartContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractDecoder.ShadowBlockParams;
@@ -533,7 +534,11 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         }
         final boolean canHavePrimitive = hasPrimitive() && bytes.length >= 3;
         final int oldPrimitiveIndex = canHavePrimitive ? primitiveIndex() : -1;
-        System.arraycopy(source.bytes, sourceIndex, bytes, destinationIndex, length);
+        if (source == this && sourceIndex < destinationIndex && destinationIndex - sourceIndex < length) {
+            ArrayUtils.copyAscending(bytes, sourceIndex, destinationIndex, length);
+        } else {
+            System.arraycopy(source.bytes, sourceIndex, bytes, destinationIndex, length);
+        }
         if (canHavePrimitive && oldPrimitiveIndex != primitiveIndex()) {
             invalidatePrimitiveNode();
         }
@@ -680,7 +685,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         if (thang instanceof Long value && value == getHeader()) {
             return true;
         }
-        return ArrayUtils.contains(getLiterals(), thang);
+        return SqueakObjectIdentityNode.containsIdentical(getLiterals(), thang);
     }
 
     @Override
@@ -832,12 +837,18 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
         literals = ArrayUtils.withAll(getNumLiterals(), NilObject.SINGLETON);
     }
 
+    /** The number of literals determines the layout of a method and cannot be changed via its header. */
+    public boolean hasSameNumLiteralsAs(final long headerWord) {
+        return CompiledCodeHeaderUtils.getNumLiterals(CompiledCodeHeaderUtils.fromSmallIntegerValue(headerWord)) == getNumLiterals();
+    }
+
     public void setHeader(final long value) {
-        final int oldNumLiterals = getNumLiterals();
+        assert hasSameNumLiteralsAs(value);
         final boolean oldHasPrimitive = hasPrimitive();
+        final int oldNumArgs = getNumArgs();
         internalHeader = CompiledCodeHeaderUtils.fromSmallIntegerValue(value);
-        assert getNumLiterals() == oldNumLiterals;
-        if (oldHasPrimitive != hasPrimitive()) {
+        if (oldHasPrimitive != hasPrimitive() || oldNumArgs != getNumArgs()) {
+            /* The primitive node depends on the primitive flag and on the number of arguments. */
             invalidatePrimitiveNode();
         }
         invalidateFrameDescriptor();

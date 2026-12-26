@@ -89,7 +89,9 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
 
     private boolean variablePartPointsTo(final Object thang) {
         for (final Object value : variablePart) {
-            if (value == thang || value instanceof final WeakRef o && o.get() == thang) {
+            /* Slots read as nil once their object has been collected. */
+            final Object referent = value instanceof final WeakRef o ? NilObject.nullToNil(o.get()) : value;
+            if (SqueakObjectIdentityNode.isIdentical(referent, thang)) {
                 return true;
             }
         }

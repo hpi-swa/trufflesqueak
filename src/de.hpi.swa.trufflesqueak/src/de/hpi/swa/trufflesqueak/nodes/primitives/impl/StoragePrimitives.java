@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -34,6 +35,7 @@ import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ERROR_TABLE;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
@@ -62,11 +64,35 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
             // Need to operate on copy of `fromPointers` because itself might also be changed.
             final Object[] fromPointers = fromArray.getObjectStorage().clone();
             final Object[] toPointers = toArray.getObjectStorage();
+            if (!containsOnlyValidBecomeObjects(fromPointers, toPointers, copyHash)) {
+                throw PrimitiveFailed.andTransferToInterpreter(ERROR_TABLE.INAPPROPRIATE_OPERATION.ordinal());
+            }
             final SqueakImageContext image = getContext();
             final Object result = image.objectGraphUtils.pointersBecomeOneWay(fromArray, fromPointers, toPointers, copyHash);
             image.flushMethodCacheAfterBecome();
             return result;
         }
+    }
+
+    /**
+     * Immediates, nil, true, and false cannot become other objects. They are valid targets, unless
+     * the hash of the source is to be copied.
+     */
+    @TruffleBoundary
+    private static boolean containsOnlyValidBecomeObjects(final Object[] fromPointers, final Object[] toPointers, final boolean copyHash) {
+        for (int i = 0; i < fromPointers.length; i++) {
+            final Object from = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(fromPointers[i]);
+            if (!(from instanceof AbstractSqueakObjectWithHash)) {
+                return false;
+            }
+            if (copyHash) {
+                final Object to = AbstractSqueakObjectWithClassAndHash.resolveForwardingPointer(toPointers[i]);
+                if (from != to && !(to instanceof AbstractSqueakObjectWithHash)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     @GenerateNodeFactory
@@ -89,6 +115,10 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimCompiledMethodObjectAtPutNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = "index == 1")
         protected static final long setHeader(final CompiledCodeObject receiver, @SuppressWarnings("unused") final long index, final long value) {
+            if (!receiver.hasSameNumLiteralsAs(value)) {
+                /* The literals and bytecodes of a method are laid out according to its literal count. */
+                throw PrimitiveFailed.throwBadArgumentInInterpreter();
+            }
             receiver.setHeader(value);
             return value;
         }
@@ -203,7 +233,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 73)
     protected abstract static class PrimInstVarAt2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doAt(final Object receiver, final long index,
+        protected static final Object doAt(final AbstractSqueakObject receiver, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
@@ -228,7 +258,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 74)
     protected abstract static class PrimInstVarAtPut3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doAtPut(final Object receiver, final long index, final Object value,
+        protected static final Object doAtPut(final AbstractSqueakObject receiver, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {
@@ -373,8 +403,25 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 139)
     protected abstract static class PrimNextObjectNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
-        protected final AbstractSqueakObject doNext(final AbstractSqueakObjectWithClassAndHash receiver) {
+        protected final Object doNext(final AbstractSqueakObjectWithHash receiver) {
             return getContext().objectGraphUtils.nextObject(receiver);
+        }
+
+        /* nil, false, and true are the first objects (see primitive 138), all others follow. */
+
+        @Specialization
+        protected static final boolean doNil(@SuppressWarnings("unused") final NilObject receiver) {
+            return BooleanObject.FALSE;
+        }
+
+        @Specialization(guards = "!receiver")
+        protected static final boolean doFalse(@SuppressWarnings("unused") final boolean receiver) {
+            return BooleanObject.TRUE;
+        }
+
+        @Specialization(guards = "receiver")
+        protected final Object doTrue(@SuppressWarnings("unused") final boolean receiver) {
+            return getContext().objectGraphUtils.nextObject(null);
         }
     }
 
@@ -436,7 +483,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 173)
     protected abstract static class PrimSlotAt2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doSlotAt(final Object receiver, final long index,
+        protected static final Object doSlotAt(final AbstractSqueakObject receiver, final long index,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAt0Node at0Node) {
@@ -460,7 +507,7 @@ public final class StoragePrimitives extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(indices = 174)
     protected abstract static class PrimSlotAtPut3Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization(guards = "inBounds1(index, sizeNode.execute(node, receiver))", limit = "1")
-        protected static final Object doSlotAtPut(final Object receiver, final long index, final Object value,
+        protected static final Object doSlotAtPut(final AbstractSqueakObject receiver, final long index, final Object value,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Cached final SqueakObjectSizeNode sizeNode,
                         @Cached final SqueakObjectAtPut0Node atPut0Node) {

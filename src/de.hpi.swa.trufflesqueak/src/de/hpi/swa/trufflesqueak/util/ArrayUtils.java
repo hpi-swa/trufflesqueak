@@ -31,6 +31,20 @@ public final class ArrayUtils {
         }
     }
 
+    /**
+     * Copies a range to higher indices of the same array in ascending order. Unlike
+     * {@link System#arraycopy}, this repeats the elements between the two start indices if the
+     * ranges overlap, as an element-wise loop does.
+     */
+    @TruffleBoundary
+    public static void copyAscending(final Object array, final int srcPos, final int destPos, final int length) {
+        final int period = destPos - srcPos;
+        assert period > 0;
+        for (int offset = 0; offset < length; offset += period) {
+            System.arraycopy(array, srcPos + offset, array, destPos + offset, Math.min(period, length - offset));
+        }
+    }
+
     public static Object[] clone(final Object[] original) {
         return original.length == 0 ? EMPTY_ARRAY : original.clone();
     }

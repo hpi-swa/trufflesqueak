@@ -391,11 +391,14 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedBranchProfile foundProfile,
                         @Cached final InlinedBranchProfile notFoundProfile) {
-            final byte valueByte = (byte) value;
-            for (long i = start - 1; i < string.getByteLength(); i++) {
-                if (string.getByte(i) == valueByte) {
-                    foundProfile.enter(node);
-                    return i + 1;
+            /* Values that are not bytes cannot be found; they must not be truncated to bytes. */
+            if (0 <= value && value <= 255) {
+                final byte valueByte = (byte) value;
+                for (long i = start - 1; i < string.getByteLength(); i++) {
+                    if (string.getByte(i) == valueByte) {
+                        foundProfile.enter(node);
+                        return i + 1;
+                    }
                 }
             }
             notFoundProfile.enter(node);

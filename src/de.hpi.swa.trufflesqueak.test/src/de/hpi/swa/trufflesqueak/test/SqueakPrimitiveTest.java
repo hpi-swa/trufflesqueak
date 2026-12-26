@@ -238,4 +238,40 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
             }
         }
     }
+
+    @Test
+    public void testPrimStringReplaceCopiesInAscendingOrder() {
+        /* An overlapping copy to higher indices repeats elements, as an element-wise loop does. */
+        final NativeObject bytes = image.asByteArray(new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+        assertSame(bytes, runPrimitive(105, bytes, 3L, 8L, bytes, 1L));
+        assertArrayEquals(new byte[]{1, 2, 1, 2, 1, 2, 1, 2}, bytes.getByteStorage());
+        final NativeObject words = NativeObject.newNativeInts(image.bitmapClass, new int[]{1, 2, 3, 4, 5, 6, 7});
+        runPrimitive(105, words, 4L, 7L, words, 1L);
+        assertArrayEquals(new int[]{1, 2, 3, 1, 2, 3, 1}, words.getIntStorage());
+        final ArrayObject longs = image.asArrayOfLongs(1L, 2L, 3L, 4L, 5L);
+        runPrimitive(105, longs, 2L, 5L, longs, 1L);
+        assertArrayEquals(new long[]{1L, 1L, 1L, 1L, 1L}, longs.getLongStorage());
+        final ArrayObject objects = image.asArrayOfObjects(image.nilClass, image.arrayClass, NilObject.SINGLETON, NilObject.SINGLETON, NilObject.SINGLETON);
+        runPrimitive(105, objects, 3L, 5L, objects, 1L);
+        assertArrayEquals(new Object[]{image.nilClass, image.arrayClass, image.nilClass, image.arrayClass, image.nilClass}, objects.getObjectStorage());
+        /* Copies to lower indices and copies that do not overlap are not affected. */
+        final NativeObject lower = image.asByteArray(new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+        runPrimitive(105, lower, 1L, 6L, lower, 3L);
+        assertArrayEquals(new byte[]{3, 4, 5, 6, 7, 8, 7, 8}, lower.getByteStorage());
+        final NativeObject disjoint = image.asByteArray(new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+        runPrimitive(105, disjoint, 5L, 8L, disjoint, 1L);
+        assertArrayEquals(new byte[]{1, 2, 3, 4, 1, 2, 3, 4}, disjoint.getByteStorage());
+    }
+
+    @Test
+    public void testPrimStringReplaceChecksBoundsOfObjectArrays() {
+        final ArrayObject objects = image.asArrayOfObjects(image.nilClass, image.arrayClass, image.nilClass);
+        final ArrayObject replacement = image.asArrayOfObjects(image.arrayClass, image.arrayClass, image.arrayClass);
+        /* An index that only fits after truncation to 32 bits is out of bounds. */
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(105, objects, 1L, 3L, replacement, (1L << 32) + 1));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(105, objects, (1L << 32) + 1, (1L << 32) + 3, replacement, 1L));
+        assertThrows(PrimitiveFailed.class, () -> runPrimitive(105, objects, 3L, 1L, replacement, 1L));
+        assertSame(objects, runPrimitive(105, objects, 1L, 0L, replacement, 1L));
+        assertSame(image.nilClass, objects.getObjectStorage()[0]);
+    }
 }

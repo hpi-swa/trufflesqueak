@@ -65,6 +65,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3WithFallbac
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive6WithFallback;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
+import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
@@ -387,6 +388,15 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             return rcvr;
         }
 
+        /*
+         * The reference VM copies elements in ascending order. A copy to higher indices within the
+         * same object therefore repeats the elements between the two start indices if the ranges
+         * overlap, which the image relies on (see InflateStream>>#decompressBlock:with:).
+         */
+        private static boolean isAscendingOverlap(final Object rcvr, final Object repl, final long start, final long stop, final long replStart) {
+            return rcvr == repl && replStart < start && start - replStart <= stop - start;
+        }
+
         private static boolean inBounds(final int arrayLength, final long start, final long stop, final int replLength, final long replStart) {
             // Subtract the source start from its capacity instead of adding it to the copy range.
             return start >= 1 && start - 1 <= stop && stop <= arrayLength && replStart >= 1 && stop - start <= replLength - replStart;
@@ -417,7 +427,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doArraysOfBooleans(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getBooleanLength(), start, stop, repl.getBooleanLength(), replStart)) {
-                    UnsafeUtils.copyBytes(repl.getBooleanStorage(), replStart - 1, rcvr.getBooleanStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getBooleanStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyBytes(repl.getBooleanStorage(), replStart - 1, rcvr.getBooleanStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -428,7 +442,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doArraysOfChars(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getCharLength(), start, stop, repl.getCharLength(), replStart)) {
-                    UnsafeUtils.copyChars(repl.getCharStorage(), replStart - 1, rcvr.getCharStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getCharStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyChars(repl.getCharStorage(), replStart - 1, rcvr.getCharStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -439,7 +457,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doArraysOfLongs(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getLongLength(), start, stop, repl.getLongLength(), replStart)) {
-                    UnsafeUtils.copyLongs(repl.getLongStorage(), replStart - 1, rcvr.getLongStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getLongStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyLongs(repl.getLongStorage(), replStart - 1, rcvr.getLongStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -450,7 +472,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doArraysOfDoubles(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getDoubleLength(), start, stop, repl.getDoubleLength(), replStart)) {
-                    UnsafeUtils.copyDoubles(repl.getDoubleStorage(), replStart - 1, rcvr.getDoubleStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getDoubleStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyDoubles(repl.getDoubleStorage(), replStart - 1, rcvr.getDoubleStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -460,9 +486,13 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             @Specialization(guards = {"rcvr.isObjectType()", "repl.isObjectType()"})
             protected static final void doArraysOfObjects(final Node node, final ArrayObject rcvr, final long start, final long stop, final ArrayObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
-                try {
-                    System.arraycopy(repl.getObjectStorage(), (int) replStart - 1, rcvr.getObjectStorage(), (int) start - 1, (int) (1 + stop - start));
-                } catch (final IndexOutOfBoundsException e) {
+                if (inBounds(rcvr.getObjectLength(), start, stop, repl.getObjectLength(), replStart)) {
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getObjectStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        System.arraycopy(repl.getObjectStorage(), (int) replStart - 1, rcvr.getObjectStorage(), (int) start - 1, (int) (1 + stop - start));
+                    }
+                } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
                 }
@@ -536,7 +566,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doNativeBytes(final Node node, final NativeObject rcvr, final long start, final long stop, final NativeObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getByteLength(), start, stop, repl.getByteLength(), replStart)) {
-                    UnsafeUtils.copyBytes(repl.getByteStorage(), replStart - 1, rcvr.getByteStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getByteStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyBytes(repl.getByteStorage(), replStart - 1, rcvr.getByteStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -547,7 +581,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doNativeShorts(final Node node, final NativeObject rcvr, final long start, final long stop, final NativeObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getShortLength(), start, stop, repl.getShortLength(), replStart)) {
-                    UnsafeUtils.copyShorts(repl.getShortStorage(), replStart - 1, rcvr.getShortStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getShortStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyShorts(repl.getShortStorage(), replStart - 1, rcvr.getShortStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -558,7 +596,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doNativeInts(final Node node, final NativeObject rcvr, final long start, final long stop, final NativeObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getIntLength(), start, stop, repl.getIntLength(), replStart)) {
-                    UnsafeUtils.copyInts(repl.getIntStorage(), replStart - 1, rcvr.getIntStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getIntStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyInts(repl.getIntStorage(), replStart - 1, rcvr.getIntStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -569,7 +611,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             protected static final void doNativeLongs(final Node node, final NativeObject rcvr, final long start, final long stop, final NativeObject repl, final long replStart,
                             @Exclusive @Cached final InlinedBranchProfile errorProfile) {
                 if (inBounds(rcvr.getLongLength(), start, stop, repl.getLongLength(), replStart)) {
-                    UnsafeUtils.copyLongs(repl.getLongStorage(), replStart - 1, rcvr.getLongStorage(), start - 1, 1 + stop - start);
+                    if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                        ArrayUtils.copyAscending(rcvr.getLongStorage(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                    } else {
+                        UnsafeUtils.copyLongs(repl.getLongStorage(), replStart - 1, rcvr.getLongStorage(), start - 1, 1 + stop - start);
+                    }
                 } else {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
@@ -646,7 +692,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
                     errorProfile.enter(node);
                     throw PrimitiveFailed.BAD_INDEX;
                 }
-                System.arraycopy(repl.getVariablePart(), (int) (replStart - 1), rcvr.getVariablePart(), (int) (start - 1), (int) (1 + stop - start));
+                if (isAscendingOverlap(rcvr, repl, start, stop, replStart)) {
+                    ArrayUtils.copyAscending(rcvr.getVariablePart(), (int) replStart - 1, (int) start - 1, (int) (1 + stop - start));
+                } else {
+                    System.arraycopy(repl.getVariablePart(), (int) (replStart - 1), rcvr.getVariablePart(), (int) (start - 1), (int) (1 + stop - start));
+                }
             }
 
             @Specialization

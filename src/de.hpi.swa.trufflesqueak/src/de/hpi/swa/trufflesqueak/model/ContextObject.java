@@ -30,6 +30,8 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
+import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
@@ -946,7 +948,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         if (!(method instanceof CompiledCodeObject)) {
             return false; // Cannot materialize without a structurally valid method
         }
-        return closureOrNil == NilObject.SINGLETON || closureOrNil instanceof BlockClosureObject; // Structurally invalid closure otherwise
+        /* Structurally invalid closure otherwise, a new closure has neither code nor arguments. */
+        return closureOrNil == NilObject.SINGLETON || closureOrNil instanceof final BlockClosureObject closure && closure.isInitialized();
     }
 
     private static Object[] gatherReceiverAndArgs(final NonExecutableContextState state, final int numArgs) {
@@ -1110,30 +1113,13 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
 
     @TruffleBoundary
     public boolean pointsTo(final Object thang) {
-        if (hasNonExecutableState()) {
-            final int stackPointer = getStackPointerOrZero();
-            for (int i = CONTEXT.SENDER_OR_NIL; i < CONTEXT.TEMP_FRAME_START + stackPointer; i++) {
-                final Object value = rawAt(i);
-                if (value == thang || (value instanceof Long && thang.equals(value))) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        if (!hasTruffleFrame()) {
+        if (!hasTruffleFrame() && !hasNonExecutableState()) {
+            /* Afterwards, this is a terminated context without frame if its method has returned. */
             materializeFromFrames();
         }
-        final int stackPointer = getStackPointer();
-        if (getFrameSender() == thang ||
-                        thang.equals(getInstructionPointer(InlinedConditionProfile.getUncached(), null)) ||
-                        thang.equals((long) stackPointer) ||
-                        getCodeObject() == thang ||
-                        (hasClosure() ? getClosure() : NilObject.SINGLETON) == thang ||
-                        getReceiver() == thang) {
-            return true;
-        }
-        for (int i = 0; i < stackPointer; i++) {
-            if (atTemp(i) == thang) {
+        final int numSlots = CONTEXT.TEMP_FRAME_START + getStackPointerOrZero();
+        for (int i = 0; i < numSlots; i++) {
+            if (SqueakObjectIdentityNode.isIdentical(SqueakObjectAt0Node.executeUncached(this, i), thang)) {
                 return true;
             }
         }
