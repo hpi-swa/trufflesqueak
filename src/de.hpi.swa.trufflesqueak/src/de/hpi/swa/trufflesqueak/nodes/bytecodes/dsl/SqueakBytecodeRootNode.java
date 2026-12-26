@@ -97,6 +97,7 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess.DSLFrameInfo;
                 boxingEliminationTypes = {long.class, double.class, boolean.class}, //
                 enableBlockScoping = false, //
                 bytecodeIndexMode = BytecodeIndexMode.FRAME, //
+                defaultLocalValue = "NIL", //
                 enableTailCallHandlers = true)
 @ImportStatic({DSLSendNodes.class, SlotLocation.class, ArrayObject.class, FrameAccess.class})
 public abstract class SqueakBytecodeRootNode extends RootNode implements BytecodeRootNode {
@@ -112,6 +113,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final int ENTER_COPY_COPIED_VALUES = 4;
 
     /* To be turned into a language option. */
+    /** Temporaries that have not been stored to are nil. */
+    protected static final Object NIL = NilObject.SINGLETON;
     protected static final int UNCACHED_THRESHOLD = Integer.getInteger("trufflesqueak.bytecode-dsl.uncached-threshold", 16);
 
     private static final int CONTEXT_SLOT = DSLFrameInfo.THIS_CONTEXT;

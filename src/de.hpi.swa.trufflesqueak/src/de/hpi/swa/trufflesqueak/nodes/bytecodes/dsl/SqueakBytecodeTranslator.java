@@ -1179,14 +1179,14 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
     /** Emits the operation that pushes a temporary, an argument, or a copied value. */
     private void emitPushTemp(final int tempIndex) {
         /*
-         * Custom operations, not the built-in LoadArgument and LoadLocal: values read from the frame
-         * have to be checked for forwarding pointers (without the check, the Squeak test suite
-         * fails), and temporaries that have not been stored to are nil.
+         * Temporaries use the built-in LoadLocal; locals that have not been stored to hold nil (the
+         * default local value). Arguments, copied values and the receiver use a custom operation
+         * that checks for forwarding pointers: without the check, the Squeak test suite fails.
          */
         if (tempIndex < numArgsAndCopied) {
             b.emitPushArgument(FrameAccess.getArgumentStartIndex() + tempIndex);
         } else {
-            b.emitPushTemp(stack[tempIndex].getLocalOffset() + SLOT_OF_FIRST_LOCAL);
+            b.emitLoadLocal(stack[tempIndex]);
         }
     }
 

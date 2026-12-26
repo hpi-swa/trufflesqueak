@@ -300,6 +300,10 @@ public final class FrameAccess {
     /** Result of {@link #runningDSLPCAndSP}: the frame is running at an unknown location. */
     private static final int RUNNING_AT_UNKNOWN_LOCATION = -2;
 
+    /** A value in the pc/sp slot of a running frame that is pushed when the frame is unwound (see pushToStack). */
+    private record PendingPush(Object value) {
+    }
+
     private FrameAccess() {
     }
 
@@ -357,12 +361,13 @@ public final class FrameAccess {
     @TruffleBoundary
     private static int runningDSLPCAndSP(final MaterializedFrame frame) {
         final DSLFrameInfo info = getDSLInfo(frame);
-        if (info.root == null || frame.getTag(DSLFrameInfo.BYTECODE_INDEX) == FrameSlotKind.Illegal.tag) {
+        if (info.root == null || frame.getTag(DSLFrameInfo.BYTECODE_INDEX) != FrameSlotKind.Long.tag) {
             /* Not a frame of a root, or no instruction during which it can be observed has executed. */
             return NOT_RUNNING;
         }
         final BytecodeNode bytecodeNode = info.root.getBytecodeNode();
-        final int bytecodeIndex = bytecodeNode.getBytecodeIndex(frame);
+        /* Not BytecodeNode.getBytecodeIndex: the slot holds the default value of locals until the first store. */
+        final int bytecodeIndex = (int) frame.getLong(DSLFrameInfo.BYTECODE_INDEX);
         return bytecodeIndex < 0 ? NOT_RUNNING : pcAndSpAt(bytecodeNode, bytecodeIndex, frame);
     }
 
@@ -452,8 +457,8 @@ public final class FrameAccess {
             return; // the state has been set explicitly
         }
         final byte tag = frame.getTag(DSLFrameInfo.PC_AND_SP);
-        final boolean hasPendingValue = tag == FrameSlotKind.Object.tag;
-        final Object pendingValue = hasPendingValue ? frame.getObject(DSLFrameInfo.PC_AND_SP) : null;
+        final boolean hasPendingValue = tag == FrameSlotKind.Object.tag && frame.getObject(DSLFrameInfo.PC_AND_SP) instanceof PendingPush;
+        final Object pendingValue = hasPendingValue ? ((PendingPush) frame.getObject(DSLFrameInfo.PC_AND_SP)).value() : null;
         int pcAndSp = pcAndSpAt(bytecodeNode, bytecodeIndex, frame);
         if (tag == FrameSlotKind.Long.tag) {
             /* An sp that has been set from the outside applies if the frame is still at the same pc. */
@@ -618,7 +623,8 @@ public final class FrameAccess {
     public static ContextObject getContext(final Frame frame) {
         if (BYTECODE_DSL) {
             /* The slot is unset until a context is created for the frame. */
-            return frame.getTag(DSLFrameInfo.THIS_CONTEXT) == FrameSlotKind.Object.tag ? (ContextObject) frame.getObject(DSLFrameInfo.THIS_CONTEXT) : null;
+            /* The slot holds nil (the default value of locals) until a context is created for the frame. */
+            return frame.getTag(DSLFrameInfo.THIS_CONTEXT) == FrameSlotKind.Object.tag && frame.getObject(DSLFrameInfo.THIS_CONTEXT) instanceof final ContextObject context ? context : null;
         }
         return (ContextObject) frame.getObjectStatic(SlotIndices.THIS_CONTEXT);
     }
@@ -1060,8 +1066,8 @@ public final class FrameAccess {
              * The frame is running: its sp is only known when it is unwound by the process switch
              * that follows. Leave the value for externalizeUnwoundDSLFrame.
              */
-            assert frame.getTag(DSLFrameInfo.PC_AND_SP) != FrameSlotKind.Object.tag : "Only one value can be pushed";
-            frame.setObject(DSLFrameInfo.PC_AND_SP, value);
+            assert !(frame.getTag(DSLFrameInfo.PC_AND_SP) == FrameSlotKind.Object.tag && frame.getObject(DSLFrameInfo.PC_AND_SP) instanceof PendingPush) : "Only one value can be pushed";
+            frame.setObject(DSLFrameInfo.PC_AND_SP, new PendingPush(value));
             return;
         }
         final int stackPointer = getStackPointer(frame) + 1;
