@@ -102,4 +102,14 @@ public abstract class MathUtils {
             return Math.exp(value);
         }
     }
+
+    /**
+     * Compares a long with a double that is equal to the long after converting the long to a
+     * double. The conversion rounds longs of more than 53 bits, and may round up to 2^63, which
+     * is larger than any long and which a cast to long saturates to {@link Long#MAX_VALUE}.
+     */
+    public static int compareWithEqualDouble(final long longValue, final double doubleValue) {
+        assert longValue == doubleValue;
+        return doubleValue == 0x1p63 ? -1 : Long.compare(longValue, (long) doubleValue);
+    }
 }
