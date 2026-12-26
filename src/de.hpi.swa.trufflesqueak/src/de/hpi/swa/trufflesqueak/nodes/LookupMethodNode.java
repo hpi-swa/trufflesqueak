@@ -14,6 +14,7 @@ import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 
@@ -42,6 +43,7 @@ public abstract class LookupMethodNode extends AbstractNode {
     @ReportPolymorphism.Megamorphic
     @Specialization(replaces = "doCached")
     protected static final Object doUncached(final Node node, final ClassObject classObject, final NativeObject selector) {
-        return getContext(node).lookup(classObject, selector); /* `null` return signals DNU or CI. */
+        final Object result = getContext(node).lookup(classObject, selector);
+        return result == SqueakImageContext.NOT_FOUND ? null : result; /* `null` return signals DNU or CI. */
     }
 }

@@ -13,11 +13,16 @@ import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSend1Node
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-import org.junit.Test;
-
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
+import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
+
+import org.junit.Test;
 
 /**
  * Tests sends whose lookup fails: the messages passed to {@code doesNotUnderstand:} and
@@ -624,5 +629,113 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
         patchMethod("Object", "tsPerformContextOam:selector:in:",
                 "tsPerformContextOam: x selector: s in: cls ^ thisContext object: x perform: s withArguments: #(42) inClass: cls");
         assertEvaluatesToTrue(performOamScript("tsPerformContextOam:"));
+    }
+
+    /**
+     * Negative lookups are cached without being treated as empty slots, so repeated lookups keep
+     * {@code dispatchFailure} intact instead of recomputing it on every call.
+     */
+    @Test
+    public void testNegativeLookupCachesResultAndPreservesDispatchFailure() {
+        final ClassObject recvClass = (ClassObject) evaluate(
+                "| c | c := Object newSubclass. c compileSilently: 'doesNotUnderstand: aMessage ^ #dnu'. c");
+        context.enter();
+        try {
+            final SqueakImageContext image = SqueakImageContext.getSlow();
+            final NativeObject selector = image.asByteSymbol("tsNegCacheProbe");
+            assertSame(SqueakImageContext.NOT_FOUND, image.lookup(recvClass, selector));
+            final MethodCacheEntry entry = image.findMethodCacheEntry(recvClass, selector);
+            assertTrue(entry.hasResult());
+            assertNull(entry.getResult());
+
+            final DispatchFailureResult first = entry.getOrCreateDispatchFailureResult(0);
+            assertSame(SqueakImageContext.NOT_FOUND, image.lookup(recvClass, selector));
+            assertTrue(entry.hasResult());
+            assertNull(entry.getResult());
+            assertSame(first, entry.getOrCreateDispatchFailureResult(0));
+
+            entry.setResult(null);
+            assertSame(first, entry.getOrCreateDispatchFailureResult(0));
+        } finally {
+            context.leave();
+        }
+    }
+
+    /**
+     * Resolving an object-as-method whose {@code run:with:in:} maps to a non-method object must
+     * keep that non-method object in the method cache rather than caching a negative lookup.
+     */
+    @Test
+    public void testObjectAsMethodNonMethodRunWithInPreservedInMethodCache() {
+        defineSender("tsSendOamNonMethodCacheProbe", "tsOamNonMethodCacheProbe");
+        final Object[] setup = new Object[2];
+        evaluate(String.join(" ",
+                "| oamClass nonMethodClass recvClass oam nonMethod |",
+                "oamClass := Object newSubclass.",
+                "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ #oamDnu'.",
+                "nonMethodClass := Object newSubclass.",
+                "recvClass := Object newSubclass.",
+                "oam := oamClass new. nonMethod := nonMethodClass new.",
+                "Smalltalk at: #TsOamNonMethodSetup put: {oamClass. nonMethod. recvClass. oam}"));
+        try {
+            makeMegamorphic("tsSendOamNonMethodCacheProbe", "tsOamNonMethodCacheProbe");
+            evaluate(String.join(" ",
+                    "| s oamClass nonMethod recvClass oam |",
+                    "s := Smalltalk at: #TsOamNonMethodSetup.",
+                    "oamClass := s first. nonMethod := s second. recvClass := s third. oam := s fourth.",
+                    "oamClass methodDict at: #run:with:in: put: nonMethod.",
+                    "recvClass methodDict at: #tsOamNonMethodCacheProbe put: oam.",
+                    "#run:with:in: flushCache. #tsOamNonMethodCacheProbe flushCache."));
+            assertEvaluatesToTrue("(Object new tsSendOamNonMethodCacheProbe: (Smalltalk at: #TsOamNonMethodSetup) third new) == #oamDnu");
+            setup[0] = evaluate("(Smalltalk at: #TsOamNonMethodSetup) first");
+            setup[1] = evaluate("(Smalltalk at: #TsOamNonMethodSetup) second");
+            context.enter();
+            try {
+                final SqueakImageContext image = SqueakImageContext.getSlow();
+                assertSame(setup[1], image.lookup((ClassObject) setup[0], image.runWithInSelector));
+            } finally {
+                context.leave();
+            }
+        } finally {
+            evaluate(String.join(" ",
+                    "| s | s := Smalltalk at: #TsOamNonMethodSetup.",
+                    "s first methodDict removeKey: #run:with:in: ifAbsent: [].",
+                    "s third methodDict removeKey: #tsOamNonMethodCacheProbe ifAbsent: [].",
+                    "#run:with:in: flushCache. #tsOamNonMethodCacheProbe flushCache.",
+                    "Smalltalk globals removeKey: #TsOamNonMethodSetup."));
+        }
+    }
+
+    /**
+     * Primitive 116 ({@code CompiledCode>>#flushCache}) must clear cached dispatch failures that
+     * reference the flushed fallback method, not only entries whose lookup result is that method.
+     */
+    @Test
+    public void testFlushMethodCacheForMethodClearsDispatchFailure() {
+        defineSender("tsSendPrim116FallbackProbe", "tsPrim116FallbackProbe");
+        evaluate(String.join(" ",
+                "| a b |",
+                "a := Object newSubclass. a compileSilently: 'doesNotUnderstand: aMessage ^ #old'.",
+                "b := Object newSubclass. b compileSilently: 'doesNotUnderstand: aMessage ^ #new'.",
+                "Smalltalk at: #TsPrim116Class put: a. Smalltalk at: #TsPrim116Old put: (a >> #doesNotUnderstand:).",
+                "Smalltalk at: #TsPrim116New put: (b >> #doesNotUnderstand:)."));
+        try {
+            makeMegamorphic("tsSendPrim116FallbackProbe", "tsPrim116FallbackProbe");
+            assertEvaluatesToTrue("(Object new tsSendPrim116FallbackProbe: TsPrim116Class new) == #old");
+            /* Mutate the backing values array directly so neither primitive 116 nor 119 runs yet. */
+            evaluate("| values | values := TsPrim116Class methodDict instVarNamed: #array. values at: (values indexOf: TsPrim116Old) put: TsPrim116New");
+            /* Still cached across negative lookups until primitive 116 runs on the old method. */
+            assertEvaluatesToTrue("(Object new tsSendPrim116FallbackProbe: TsPrim116Class new) == #old");
+            evaluate("TsPrim116Old flushCache");
+            assertEvaluatesToTrue("(Object new tsSendPrim116FallbackProbe: TsPrim116Class new) == #new");
+            /* MethodDictionary>>#at:put: overwrites an existing key using only primitive 116. */
+            evaluate("TsPrim116Class methodDict at: #doesNotUnderstand: put: TsPrim116Old");
+            assertEvaluatesToTrue("(Object new tsSendPrim116FallbackProbe: TsPrim116Class new) == #old");
+        } finally {
+            evaluate(String.join(" ",
+                    "TsPrim116Class methodDict at: #doesNotUnderstand: put: TsPrim116Old.",
+                    "#doesNotUnderstand: flushCache.",
+                    "Smalltalk globals removeKey: #TsPrim116Class; removeKey: #TsPrim116Old; removeKey: #TsPrim116New."));
+        }
     }
 }

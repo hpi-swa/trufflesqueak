@@ -172,6 +172,9 @@ public final class SqueakImageContext {
                     ArrayUtils.EMPTY_ARRAY, compiledMethodClass);
     public final VirtualFrame externalSenderFrame = Truffle.getRuntime().createVirtualFrame(FrameAccess.newWith(NilObject.SINGLETON, null, NilObject.SINGLETON), dummyMethod.getFrameDescriptor());
 
+    /** Sentinel representing a failed method lookup in {@link #methodCache} and {@link LookupAssumption}. */
+    public static final Object NOT_FOUND = new Object();
+
     /* The maximum message arity that supports DNU shortcuts. */
     public static final int MAX_DNU_SHORTCUT_ARITY = 3;
 
@@ -695,7 +698,6 @@ public final class SqueakImageContext {
 
     /** A lookup assumption together with the lookup result it stands for. */
     private record LookupAssumption(Assumption assumption, WeakReference<Object> lookupResult, WeakReference<CompiledCodeObject> calledMethod) {
-        private static final Object NOT_FOUND = new Object();
 
         LookupAssumption(final Assumption assumption, final Object lookupResult, final CompiledCodeObject calledMethod) {
             this(assumption, new WeakReference<>(lookupResult == null ? NOT_FOUND : lookupResult), new WeakReference<>(calledMethod));
@@ -1289,7 +1291,7 @@ public final class SqueakImageContext {
      * send, so only the read-only probes stay on the fast path. Updating the cache on a miss (entry
      * replacement, method dictionary lookup) happens behind a boundary.
      *
-     * @return the lookup result, or {@code null} for a dispatch failure (DNU)
+     * @return the lookup result, or {@link #NOT_FOUND} for a dispatch failure
      */
     @ExplodeLoop
     public Object lookup(final ClassObject receiverClass, final NativeObject selector) {
@@ -1300,7 +1302,7 @@ public final class SqueakImageContext {
             /* Entries are never null (see initializeMethodCache()), avoid null checks. */
             final MethodCacheEntry entry = AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[probe], MethodCacheEntry.class);
             if (entry.getClassObject() == receiverClass && entry.getSelector() == selector) {
-                final Object result = entry.getResult();
+                final Object result = entry.getRawResult();
                 if (result != null) {
                     return result;
                 }
@@ -1314,10 +1316,10 @@ public final class SqueakImageContext {
     @TruffleBoundary
     private Object lookupSlow(final ClassObject receiverClass, final NativeObject selector) {
         final MethodCacheEntry cachedEntry = findMethodCacheEntry(receiverClass, selector);
-        if (cachedEntry.getResult() == null) {
+        if (!cachedEntry.hasResult()) {
             cachedEntry.setResult(receiverClass.lookupInMethodDictSlow(selector));
         }
-        return cachedEntry.getResult();
+        return cachedEntry.getRawResult();
     }
 
     @TruffleBoundary
@@ -1372,8 +1374,9 @@ public final class SqueakImageContext {
     /* Clear cache entries for method (prim 116). */
     public void flushMethodCacheForMethod(final CompiledCodeObject method) {
         for (int i = 0; i < METHOD_CACHE_SIZE; i++) {
-            if (methodCache[i].getResult() == method) {
-                methodCache[i].freeAndRelease();
+            final MethodCacheEntry entry = methodCache[i];
+            if (entry.usesMethod(method)) {
+                entry.freeAndRelease();
             }
         }
     }

@@ -481,7 +481,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         final IndirectCallNode callNode, final DispatchMessageFallbackNaryNode fallbackNode, final DispatchObjectAsMethodFallbackNode oamFallbackNode, final Node node) {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
                 final Object lookupResult = getContext(node).lookup(lookupClass, selector);
-                if (lookupResult == null) {
+                if (lookupResult == SqueakImageContext.NOT_FOUND) {
                     /* The lookup did not start in the class of the receiver: no DNU shortcuts. */
                     return fallbackNode.execute(frame, selector, receiver, getObjectArrayNode.execute(node, arguments), lookupClass);
                 }
@@ -532,7 +532,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final DispatchResolvedNaryNode dispatchNode,
                         @Cached final DispatchMessageFallbackNaryNode fallbackNode) {
             final Object lookupResult = getContext().lookup(lookupClass, selector);
-            if (lookupResult == null) {
+            if (lookupResult == SqueakImageContext.NOT_FOUND) {
                 return fallbackNode.execute(frame, selector, receiver, arguments, lookupClass);
             } else {
                 return dispatchNode.execute(frame, true, selector, receiver, arguments, lookupClass, lookupResult);

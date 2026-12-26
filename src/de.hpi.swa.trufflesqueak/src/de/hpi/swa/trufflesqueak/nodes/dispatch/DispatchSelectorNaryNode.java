@@ -216,7 +216,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                         @Cached final DispatchResolvedNaryNode dispatchNode,
                         @Cached final DispatchMessageFallbackNaryNode fallbackNode) {
             final Object lookupResult = getContext().lookup(lookupClass, selector);
-            if (lookupResult == null) {
+            if (lookupResult == SqueakImageContext.NOT_FOUND) {
                 return fallbackNode.execute(frame, selector, receiver, arguments, lookupClass);
             } else {
                 return dispatchNode.execute(frame, false, selector, receiver, arguments, lookupClass, lookupResult);
@@ -819,6 +819,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
 
         @GenerateInline
         @GenerateCached(false)
+        @ImportStatic(SqueakImageContext.class)
         public abstract static class CreateFrameArgumentsForIndirectCallNaryNode extends AbstractCreateFrameArgumentsForIndirectCallNode {
             public abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object[] arguments, ClassObject receiverClass, Object lookupResult, NativeObject selector);
 
@@ -829,7 +830,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                 return FrameAccess.newWith(senderFrame, null, receiver, arguments);
             }
 
-            @Specialization(guards = "lookupResult == null", assumptions = "image.getDnuShortcutsAbsent()")
+            @Specialization(guards = "lookupResult == NOT_FOUND", assumptions = "image.getDnuShortcutsAbsent()")
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments, final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
                             @Bind final SqueakImageContext image,
@@ -839,7 +840,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
 
-            @Specialization(guards = {"lookupResult == null", "arguments.length == cachedArity"}, limit = "1", replaces = "doMessageFallback")
+            @Specialization(guards = {"lookupResult == NOT_FOUND", "arguments.length == cachedArity"}, limit = "1", replaces = "doMessageFallback")
             protected static final Object[] doMessageFallbackWithShortcutsCached(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments,
                             final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
@@ -851,7 +852,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                 return doMessageFallbackWithShortcutsShared(node, senderFrame, receiver, arguments, receiverClass, selector, cachedArity, image, isShortcutProfile, isNestedProfile, writeNode);
             }
 
-            @Specialization(guards = "lookupResult == null", replaces = {"doMessageFallback", "doMessageFallbackWithShortcutsCached"})
+            @Specialization(guards = "lookupResult == NOT_FOUND", replaces = {"doMessageFallback", "doMessageFallbackWithShortcutsCached"})
             protected static final Object[] doMessageFallbackWithShortcutsGeneric(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments,
                             final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
@@ -880,7 +881,7 @@ public final class DispatchSelectorNaryNode extends AbstractDispatchSelectorNode
                 }
             }
 
-            @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
+            @Specialization(guards = {"targetObject != NOT_FOUND", "!isCompiledCodeObject(targetObject)"})
             protected static final Object[] doObjectAsMethod(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object[] arguments,
                             @SuppressWarnings("unused") final ClassObject receiverClass, final Object targetObject, final NativeObject selector) {
                 return FrameAccess.newOAMWith(senderFrame, targetObject, selector, getContext(node).asArrayOfObjects(arguments), receiver);
