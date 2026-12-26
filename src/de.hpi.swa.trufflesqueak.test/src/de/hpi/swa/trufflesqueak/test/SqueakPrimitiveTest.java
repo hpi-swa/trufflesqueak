@@ -17,7 +17,6 @@ import static org.junit.Assert.assertTrue;
 import java.math.BigInteger;
 
 import org.junit.Test;
-
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.interop.WrapToSqueakNode;
 import de.hpi.swa.trufflesqueak.io.SqueakIOConstants;
@@ -37,6 +36,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_DESCRIPTION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 
@@ -357,5 +357,13 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         assertEquals(0L, runPrimitive(17, 0L, Long.MAX_VALUE));
         assertEquals(0L, runPrimitive(17, 1L, Long.MIN_VALUE));
         assertEquals(-1L, runPrimitive(17, -1L, Long.MIN_VALUE));
+    }
+
+    @Test
+    public void testPrimFloatExponentOfZero() {
+        assertEquals(-1L, ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(553, 1)).execute(null, 0.0));
+        assertEquals(-1L, ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(553, 1)).execute(null, -0.0));
+        assertEquals(0L, ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(553, 1)).execute(null, 1.5));
+        assertEquals(-1L, ((Primitive0) PrimitiveNodeFactory.getOrCreateIndexed(553, 1)).execute(null, 0.5));
     }
 }
