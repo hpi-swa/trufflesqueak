@@ -805,19 +805,7 @@ public final class SqueakImageContext {
         synchronized (lookupAssumptions) {
             final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.get(selector);
             if (assumptionsOfSelector != null) {
-                final Iterator<Map.Entry<ClassObject, LookupAssumption>> iterator = assumptionsOfSelector.entrySet().iterator();
-                while (iterator.hasNext()) {
-                    final Map.Entry<ClassObject, LookupAssumption> entry = iterator.next();
-                    final ClassObject startClass = entry.getKey();
-                    final LookupAssumption lookupAssumption = entry.getValue();
-                    if (!lookupAssumption.assumption.isValid()) {
-                        iterator.remove();
-                    } else if (startClass == null || !startClass.isNotForwarded() || !lookupAssumption.isFor(startClass.lookupInMethodDictSlow(selector))) {
-                        lookupAssumption.assumption.invalidate("primitive 119");
-                        iterator.remove();
-                        releaseIfRemoved(selector, lookupAssumption.lookupResult.get());
-                    }
-                }
+                invalidateOutdatedLookups(selector, assumptionsOfSelector, "primitive 119");
             }
             if (selector == doesNotUnderstand || selector == cannotInterpretSelector || selector == runWithInSelector) {
                 fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
@@ -825,6 +813,52 @@ public final class SqueakImageContext {
         }
         anySelectorLookupStable.invalidate("primitive 119");
         flushMethodCacheForSelector(selector);
+    }
+
+    /**
+     * Flushes all caches (primitive 89). The image uses it after changes that it does not flush by
+     * selector, for example after it stored into a method dictionary directly. As in
+     * {@link #flushCachesForSelector}, only lookups with a different result are invalidated: the
+     * image also flushes all caches when almost no send site is affected (for example, when it
+     * changes the superclass of a class).
+     */
+    @TruffleBoundary
+    public void flushCaches() {
+        synchronized (lookupAssumptions) {
+            final Iterator<Map.Entry<NativeObject, Map<ClassObject, LookupAssumption>>> iterator = lookupAssumptions.entrySet().iterator();
+            while (iterator.hasNext()) {
+                final Map.Entry<NativeObject, Map<ClassObject, LookupAssumption>> entry = iterator.next();
+                final NativeObject selector = entry.getKey();
+                if (selector != null) {
+                    final Map<ClassObject, LookupAssumption> assumptionsOfSelector = entry.getValue();
+                    invalidateOutdatedLookups(selector, assumptionsOfSelector, "primitive 89");
+                    if (assumptionsOfSelector.isEmpty()) {
+                        iterator.remove();
+                    }
+                }
+            }
+            /* The fallback selectors may have been changed, too. */
+            fallbackLookupAssumptions.invalidateAll("primitive 89");
+        }
+        anySelectorLookupStable.invalidate("primitive 89");
+        flushMethodCache();
+    }
+
+    /** Invalidates the lookup assumptions of a selector whose lookup now has a different result. */
+    private static void invalidateOutdatedLookups(final NativeObject selector, final Map<ClassObject, LookupAssumption> assumptionsOfSelector, final String reason) {
+        final Iterator<Map.Entry<ClassObject, LookupAssumption>> iterator = assumptionsOfSelector.entrySet().iterator();
+        while (iterator.hasNext()) {
+            final Map.Entry<ClassObject, LookupAssumption> entry = iterator.next();
+            final ClassObject startClass = entry.getKey();
+            final LookupAssumption lookupAssumption = entry.getValue();
+            if (!lookupAssumption.assumption.isValid()) {
+                iterator.remove();
+            } else if (startClass == null || !startClass.isNotForwarded() || !lookupAssumption.isFor(startClass.lookupInMethodDictSlow(selector))) {
+                lookupAssumption.assumption.invalidate(reason);
+                iterator.remove();
+                releaseIfRemoved(selector, lookupAssumption.lookupResult.get());
+            }
+        }
     }
 
     public TruffleFile getHomePath() {
@@ -1257,7 +1291,7 @@ public final class SqueakImageContext {
         }
     }
 
-    /* Clear all cache entries (prim 89). */
+    /* Clear all entries of the global method cache. */
     public void flushMethodCache() {
         for (int i = 0; i < METHOD_CACHE_SIZE; i++) {
             methodCache[i].freeAndRelease();
