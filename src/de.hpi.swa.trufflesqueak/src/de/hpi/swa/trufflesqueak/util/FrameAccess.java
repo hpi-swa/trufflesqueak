@@ -178,10 +178,6 @@ public final class FrameAccess {
         /** The root whose frames this describes, or null for frames that have not been executed. */
         @CompilationFinal private BytecodeRootNode root;
 
-        public void setRoot(final BytecodeRootNode theRoot) {
-            assert root == null;
-            root = theRoot;
-        }
         /**
          * The Bytecode DSL interpreter does not store values into their stack slots if they can be
          * recomputed at any time (e.g., the receiver and constants). This table maps the pc of a
@@ -221,6 +217,11 @@ public final class FrameAccess {
             numArgsAndCopied = theNumArgsAndCopied;
             initialSP = Math.max(theInitialSP, theNumArgsAndCopied);
             virtualSlots = theVirtualSlots;
+        }
+
+        public void setRoot(final BytecodeRootNode theRoot) {
+            assert root == null;
+            root = theRoot;
         }
 
         public static int encodePCAndSP(final int pc, final int sp) {
@@ -294,6 +295,11 @@ public final class FrameAccess {
         }
     }
 
+    /** Result of {@link #runningDSLPCAndSP}: the frame is not running. */
+    private static final int NOT_RUNNING = -1;
+    /** Result of {@link #runningDSLPCAndSP}: the frame is running at an unknown location. */
+    private static final int RUNNING_AT_UNKNOWN_LOCATION = -2;
+
     private FrameAccess() {
     }
 
@@ -342,11 +348,6 @@ public final class FrameAccess {
         final int initialSP = closure == null ? code.getNumTemps() : closure.getInitialSP();
         return DSLFrameInfo.encodePCAndSP(code.getStartPCZeroBased(), initialSP);
     }
-
-    /** Result of {@link #runningDSLPCAndSP}: the frame is not on the stack. */
-    private static final int NOT_RUNNING = -1;
-    /** Result of {@link #runningDSLPCAndSP}: the frame is on top of the stack, its location is unknown. */
-    private static final int RUNNING_AT_UNKNOWN_LOCATION = -2;
 
     /**
      * Finds the pc and sp of a frame that is running. The generated interpreter stores its bytecode
@@ -871,8 +872,8 @@ public final class FrameAccess {
             for (int slotIndex = DSLFrameInfo.STACK_START; slotIndex < numberOfSlots; slotIndex++) {
                 if (frame.getTag(slotIndex) == FrameSlotKind.Object.tag) {
                     final Object value = frame.getObject(slotIndex);
-                    if (value != null) {
-                        action.accept(value);
+                    if (value != null && actionOrNull != null) {
+                        actionOrNull.accept(value);
                     }
                 }
             }
@@ -880,8 +881,10 @@ public final class FrameAccess {
             final DSLFrameInfo info = getDSLInfo(frame);
             final int limit = Integer.min(getStackPointer(frame), info.numStackSlots);
             /* Arguments and copied values are part of the arguments of the frame. */
-            for (int i = info.numArgsAndCopied; i < limit; i++) {
-                action.accept(getStackValue(frame, i));
+            if (actionOrNull != null) {
+                for (int i = info.numArgsAndCopied; i < limit; i++) {
+                    actionOrNull.accept(getStackValue(frame, i));
+                }
             }
             /* Nil unreachable stack entries. */
             if (frameHandling == FrameHandling.SCRUB) {

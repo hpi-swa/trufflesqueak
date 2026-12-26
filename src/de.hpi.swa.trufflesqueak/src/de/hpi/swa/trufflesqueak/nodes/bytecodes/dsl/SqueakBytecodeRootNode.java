@@ -994,7 +994,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class Send0Test {
         @Specialization
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch0(selector)", uncached = "noDispatch0()") final Dispatch0Node dispatchNode,
@@ -1011,7 +1012,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = boolean.class, name = "expected")
     public static final class Send1Test {
         @Specialization
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -1029,7 +1031,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "receiverSource")
     public static final class Send0TestFrom {
         @Specialization
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final int receiverSource,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile receiverProfile,
@@ -1049,7 +1052,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "receiverSource")
     public static final class Send1TestFrom {
         @Specialization
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final int receiverSource, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile receiverProfile,
@@ -1070,7 +1074,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "argumentSource")
     public static final class Send1TestFrom2 {
         @Specialization
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final int receiverSource,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final int receiverSource,
                         final int argumentSource,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
@@ -1104,7 +1109,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class SuperSend {
         @Specialization
-        static Object doSend(final VirtualFrame frame, @SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final Object receiver, @Variadic final Object[] arguments,
+        static Object doSend(final VirtualFrame frame, @SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final Object receiver,
+                        @Variadic final Object[] arguments,
                         @SuppressWarnings("unused") @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached("createDispatchSuper(root, selector)") final DispatchSuperNaryNode dispatchNode,
@@ -1119,7 +1125,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class DirectedSuperSend {
         @Specialization
-        static Object doSend(final VirtualFrame frame, @SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final Object lookupClass, final Object receiver,
+        static Object doSend(final VirtualFrame frame, @SuppressWarnings("unused") final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final Object lookupClass,
+                        final Object receiver,
                         @Variadic final Object[] arguments,
                         @Bind final Node node,
                         @Cached("createDispatchDirectedSuper(selector)") final DispatchDirectedSuperNaryNode dispatchNode,
@@ -1969,7 +1976,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
 
         @Fallback
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -2011,7 +2019,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
 
         @Fallback
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -2053,7 +2062,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
 
         @Fallback
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -2095,7 +2105,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
 
         @Fallback
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -2137,7 +2148,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
 
         @Fallback
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -2179,7 +2191,8 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
 
         @Fallback
-        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected, final Object receiver, final Object arg1,
+        static boolean doSend(final VirtualFrame frame, final NativeObject selector, @SuppressWarnings("unused") final int pcAndSp, final int jumpPcAndSp, final boolean expected,
+                        final Object receiver, final Object arg1,
                         @Bind final SqueakBytecodeRootNode root,
                         @Bind final Node node,
                         @Cached(value = "createDispatch1(selector)", uncached = "noDispatch1()") final Dispatch1Node dispatchNode,
@@ -2194,6 +2207,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      */
     @Return
     @ConstantOperand(type = int.class, name = "sp")
+    @SuppressWarnings("truffle") // @Return has no storeBytecodeIndex attribute in this Truffle version
     public static final class NormalReturn {
         @Specialization
         static Object doReturn(final VirtualFrame frame, final int sp, final Object value,
@@ -2224,6 +2238,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      */
     @Return
     @ConstantOperand(type = int.class, name = "pcAndSp")
+    @SuppressWarnings("truffle")
     public static final class NonLocalReturnFromBlock {
         @Specialization
         static Object doReturn(final VirtualFrame frame, @SuppressWarnings("unused") final int pcAndSp, final Object value,

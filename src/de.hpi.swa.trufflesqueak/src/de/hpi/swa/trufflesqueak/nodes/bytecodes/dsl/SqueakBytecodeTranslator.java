@@ -1368,7 +1368,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
             case SqueakBytecodeIR.PUSH_CLOSURE -> {
                 final int numCopied = insn.b;
                 final int blockStartPC = insn.nextPC - insn.c;
-                final CompiledCodeObject shadowBlock = shadowBlocks.computeIfAbsent(blockStartPC, pc -> code.createShadowBlock(code.getInitialPC() + pc, insn.a, numCopied, insn.c));
+                final CompiledCodeObject shadowBlock = shadowBlocks.computeIfAbsent(blockStartPC, pc -> code.getOrCreateShadowBlock(code.getInitialPC() + pc, insn.a, numCopied, insn.c));
                 final int firstCopied = sp - numCopied;
                 final Runnable[] copied = take(firstCopied, numCopied);
                 spillLargeVariadic(copied, firstCopied);
