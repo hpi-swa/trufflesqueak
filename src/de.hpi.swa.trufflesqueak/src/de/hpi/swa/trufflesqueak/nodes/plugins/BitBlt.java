@@ -1066,8 +1066,11 @@ public final class BitBlt {
     }
 
     /**
-     * Merge complete words with the merge function of a rule (see mergewith). Each rule has its own
-     * loop, so that its merge function is called directly or is written out in the loop.
+     * Merge complete words with the merge function of a rule (see mergewith). Each rule has a
+     * method with its own loop, in which the merge function is called directly or is written out.
+     * The loops are not part of this method on purpose: with all of them in one method, native
+     * builds with PGO need about 25% more time to draw text (rules 37 and 20) and over 50% more
+     * time for rgbAdd (rule 20).
      */
     private void mergeWords(final int rule, final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
         switch (rule) {
@@ -1075,232 +1078,292 @@ public final class BitBlt {
                 /* clearWord:with: */
                 Arrays.fill(dest, destStart, destStart + count, 0);
             }
-            case 1 -> {
-                /* bitAnd:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] & dest[destStart + i];
-                }
-            }
-            case 2 -> {
-                /* bitAndInvert:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] & ~dest[destStart + i];
-                }
-            }
+            case 1 -> mergeBitAnd(source, sourceStart, dest, destStart, count);
+            case 2 -> mergeBitAndInvert(source, sourceStart, dest, destStart, count);
             case 3 -> {
                 /* sourceWord:with: */
                 System.arraycopy(source, sourceStart, dest, destStart, count);
             }
-            case 4 -> {
-                /* bitInvertAnd:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~source[sourceStart + i] & dest[destStart + i];
-                }
-            }
+            case 4 -> mergeBitInvertAnd(source, sourceStart, dest, destStart, count);
             case 5, 15, 16, 17 -> {
                 /* destinationWord:with: */
             }
-            case 6 -> {
-                /* bitXor:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] ^ dest[destStart + i];
-                }
-            }
-            case 7 -> {
-                /* bitOr:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] | dest[destStart + i];
-                }
-            }
-            case 8 -> {
-                /* bitInvertAndInvert:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~source[sourceStart + i] & ~dest[destStart + i];
-                }
-            }
-            case 9 -> {
-                /* bitInvertXor:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~source[sourceStart + i] ^ dest[destStart + i];
-                }
-            }
-            case 10 -> {
-                /* bitInvertDestination:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~dest[destStart + i];
-                }
-            }
-            case 11 -> {
-                /* bitOrInvert:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] | ~dest[destStart + i];
-                }
-            }
-            case 12 -> {
-                /* bitInvertSource:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~source[sourceStart + i];
-                }
-            }
-            case 13 -> {
-                /* bitInvertOr:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~source[sourceStart + i] | dest[destStart + i];
-                }
-            }
-            case 14 -> {
-                /* bitInvertOrInvert:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = ~source[sourceStart + i] | ~dest[destStart + i];
-                }
-            }
-            case 18 -> {
-                /* addWord:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] + dest[destStart + i];
-                }
-            }
-            case 19 -> {
-                /* subWord:with: */
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = source[sourceStart + i] - dest[destStart + i];
-                }
-            }
-            case 20 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbAddwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 21 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbSubwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 22 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) oLDrgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 23 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) oLDtallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 24 -> {
-                /* alphaBlend:with:, which leaves the destination alone for transparent source pixels */
-                for (int i = 0; i < count; i++) {
-                    final long sourceWord = Integer.toUnsignedLong(source[sourceStart + i]);
-                    final long alpha = sourceWord >>> 24;
-                    if (alpha == 0xFF) {
-                        dest[destStart + i] = (int) sourceWord;
-                    } else if (alpha != 0) {
-                        long blend = spreadComponents(sourceWord | 0xFF000000L) * alpha + spreadComponents(Integer.toUnsignedLong(dest[destStart + i])) * (0xFF - alpha) + 0x0080008000800080L;
-                        blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
-                        dest[destStart + i] = (int) packComponents(blend);
-                    }
-                }
-            }
-            case 25 -> {
-                if (destDepth == 32) {
-                    /* pixPaint:with: for words that are pixels: the source replaces the destination unless it is zero */
-                    for (int i = 0; i < count; i++) {
-                        final int sourceWord = source[sourceStart + i];
-                        if (sourceWord != 0) {
-                            dest[destStart + i] = sourceWord;
-                        }
-                    }
-                } else {
-                    for (int i = 0; i < count; i++) {
-                        dest[destStart + i] = (int) pixPaintwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                    }
-                }
-            }
-            case 26 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) pixMaskwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 27 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbMaxwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 28 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbMinwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 29 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbMinInvertwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 30 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) alphaBlendConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 31 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) alphaPaintConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 32 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 33 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) tallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 34, 35, 36 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) alphaBlendScaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 37 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbMulwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 38 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) pixSwapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 39 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) pixClearwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 40 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) fixAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 41 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) rgbComponentAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 42 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) alphaScalewith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 43 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) alphaUnscalewith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
-            case 44 -> {
-                for (int i = 0; i < count; i++) {
-                    dest[destStart + i] = (int) alphaBlendUnscaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
-                }
-            }
+            case 6 -> mergeBitXor(source, sourceStart, dest, destStart, count);
+            case 7 -> mergeBitOr(source, sourceStart, dest, destStart, count);
+            case 8 -> mergeBitInvertAndInvert(source, sourceStart, dest, destStart, count);
+            case 9 -> mergeBitInvertXor(source, sourceStart, dest, destStart, count);
+            case 10 -> mergeBitInvertDestination(dest, destStart, count);
+            case 11 -> mergeBitOrInvert(source, sourceStart, dest, destStart, count);
+            case 12 -> mergeBitInvertSource(source, sourceStart, dest, destStart, count);
+            case 13 -> mergeBitInvertOr(source, sourceStart, dest, destStart, count);
+            case 14 -> mergeBitInvertOrInvert(source, sourceStart, dest, destStart, count);
+            case 18 -> mergeAddWord(source, sourceStart, dest, destStart, count);
+            case 19 -> mergeSubWord(source, sourceStart, dest, destStart, count);
+            case 20 -> mergeRgbAdd(source, sourceStart, dest, destStart, count);
+            case 21 -> mergeRgbSub(source, sourceStart, dest, destStart, count);
+            case 22 -> mergeOldRgbDiff(source, sourceStart, dest, destStart, count);
+            case 23 -> mergeOldTallyIntoMap(source, sourceStart, dest, destStart, count);
+            case 24 -> mergeAlphaBlend(source, sourceStart, dest, destStart, count);
+            case 25 -> mergePixPaint(source, sourceStart, dest, destStart, count);
+            case 26 -> mergePixMask(source, sourceStart, dest, destStart, count);
+            case 27 -> mergeRgbMax(source, sourceStart, dest, destStart, count);
+            case 28 -> mergeRgbMin(source, sourceStart, dest, destStart, count);
+            case 29 -> mergeRgbMinInvert(source, sourceStart, dest, destStart, count);
+            case 30 -> mergeAlphaBlendConst(source, sourceStart, dest, destStart, count);
+            case 31 -> mergeAlphaPaintConst(source, sourceStart, dest, destStart, count);
+            case 32 -> mergeRgbDiff(source, sourceStart, dest, destStart, count);
+            case 33 -> mergeTallyIntoMap(source, sourceStart, dest, destStart, count);
+            case 34, 35, 36 -> mergeAlphaBlendScaled(source, sourceStart, dest, destStart, count);
+            case 37 -> mergeRgbMul(source, sourceStart, dest, destStart, count);
+            case 38 -> mergePixSwap(source, sourceStart, dest, destStart, count);
+            case 39 -> mergePixClear(source, sourceStart, dest, destStart, count);
+            case 40 -> mergeFixAlpha(source, sourceStart, dest, destStart, count);
+            case 41 -> mergeRgbComponentAlpha(source, sourceStart, dest, destStart, count);
+            case 42 -> mergeAlphaScale(source, sourceStart, dest, destStart, count);
+            case 43 -> mergeAlphaUnscale(source, sourceStart, dest, destStart, count);
+            case 44 -> mergeAlphaBlendUnscaled(source, sourceStart, dest, destStart, count);
             default -> throw SqueakException.create("Unexpected combination rule:", rule);
+        }
+    }
+
+    private static void mergeBitAnd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] & dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitAndInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] & ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitInvertAnd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] & dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitXor(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] ^ dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitOr(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] | dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitInvertAndInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] & ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitInvertXor(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] ^ dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitInvertDestination(final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitOrInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] | ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitInvertSource(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i];
+        }
+    }
+
+    private static void mergeBitInvertOr(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] | dest[destStart + i];
+        }
+    }
+
+    private static void mergeBitInvertOrInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] | ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeAddWord(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] + dest[destStart + i];
+        }
+    }
+
+    private static void mergeSubWord(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] - dest[destStart + i];
+        }
+    }
+
+    private void mergeRgbAdd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbAddwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbSub(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbSubwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeOldRgbDiff(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) oLDrgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeOldTallyIntoMap(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) oLDtallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    /** alphaBlend:with: written out, it leaves the destination alone for transparent source pixels. */
+    private static void mergeAlphaBlend(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            final long sourceWord = Integer.toUnsignedLong(source[sourceStart + i]);
+            final long alpha = sourceWord >>> 24;
+            if (alpha == 0xFF) {
+                dest[destStart + i] = (int) sourceWord;
+            } else if (alpha != 0) {
+                long blend = spreadComponents(sourceWord | 0xFF000000L) * alpha + spreadComponents(Integer.toUnsignedLong(dest[destStart + i])) * (0xFF - alpha) + 0x0080008000800080L;
+                blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+                dest[destStart + i] = (int) packComponents(blend);
+            }
+        }
+    }
+
+    private void mergePixPaint(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        if (destDepth == 32) {
+            /* Words are pixels: the source replaces the destination unless it is zero. */
+            for (int i = 0; i < count; i++) {
+                final int sourceWord = source[sourceStart + i];
+                if (sourceWord != 0) {
+                    dest[destStart + i] = sourceWord;
+                }
+            }
+        } else {
+            for (int i = 0; i < count; i++) {
+                dest[destStart + i] = (int) pixPaintwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+            }
+        }
+    }
+
+    private void mergePixMask(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) pixMaskwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbMax(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbMaxwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbMin(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbMinwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbMinInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbMinInvertwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeAlphaBlendConst(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaBlendConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeAlphaPaintConst(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaPaintConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbDiff(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeTallyIntoMap(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) tallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private static void mergeAlphaBlendScaled(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaBlendScaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbMul(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbMulwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergePixSwap(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) pixSwapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergePixClear(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) pixClearwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeFixAlpha(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) fixAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private void mergeRgbComponentAlpha(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) rgbComponentAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private static void mergeAlphaScale(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaScalewith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private static void mergeAlphaUnscale(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaUnscalewith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    private static void mergeAlphaBlendUnscaled(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaBlendUnscaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
         }
     }
 
