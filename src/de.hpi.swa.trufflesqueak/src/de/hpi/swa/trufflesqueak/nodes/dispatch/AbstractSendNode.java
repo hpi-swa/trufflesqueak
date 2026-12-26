@@ -199,14 +199,14 @@ abstract class AbstractSendNode extends AbstractDispatchNode {
                 return node.isTargetValid() ? node : replaceDirectNode(i, target);
             }
         }
-        if (outdatedEntry != null && !outdatedEntry.node.isTargetValid()) {
-            /* The method of the class was replaced: the new target takes the place of the old. */
+        if (outdatedEntry != null && (!outdatedEntry.node.isTargetValid() || !outdatedEntry.node.hasValidClasses())) {
+            /* The target of the class is no longer used: the new target takes the place of the old. */
             return replaceDirectNode(indexOf(outdatedEntry.node), target);
         }
         for (int i = 0; i < directNodes.length; i++) {
             final AbstractDispatchDirectNode node = directNodes[i];
-            if (!node.isTargetValid() && node.getNumClasses() == 0) {
-                /* An outdated target that no class resolves to anymore (e.g., a removed method). */
+            if (node.getNumClasses() == 0) {
+                /* A target that no class resolves to anymore (e.g., a removed or overridden method). */
                 return replaceDirectNode(i, target);
             }
         }

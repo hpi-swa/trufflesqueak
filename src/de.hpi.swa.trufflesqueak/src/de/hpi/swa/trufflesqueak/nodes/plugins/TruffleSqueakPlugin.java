@@ -126,7 +126,8 @@ public final class TruffleSqueakPlugin extends AbstractPrimitiveFactoryHolder {
      * Configures the DNU shortcuts: element {@code n} of the array is the selector that is sent
      * instead of {@code doesNotUnderstand:} if a message with {@code n} arguments is not
      * understood ({@code nil} for none). It is sent with the arguments of the message followed by
-     * its selector, so that no {@code Message} is created. An empty array removes all shortcuts.
+     * its selector, so that no {@code Message} is created. An empty array (or an array of nils)
+     * removes all shortcuts.
      */
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveSetDNUShortcutSelectors")

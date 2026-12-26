@@ -12,6 +12,7 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Locale;
@@ -882,8 +883,12 @@ public final class SqueakImageContext {
     @TruffleBoundary
     public void setDNUShortcutSelectors(final NativeObject[] newSelectors) {
         assert newSelectors == null || newSelectors.length <= MAX_DNU_SHORTCUT_ARITY + 1;
-        dnuShortcutSelectors = newSelectors;
-        if (newSelectors != null) {
+        final NativeObject[] normalized = normalizeDNUShortcutSelectors(newSelectors);
+        if (sameDNUShortcutSelectors(dnuShortcutSelectors, normalized)) {
+            return;
+        }
+        dnuShortcutSelectors = normalized;
+        if (normalized != null) {
             // Invalidate the fast-path assumption if it's currently valid.
             if (dnuShortcutsAbsent.isValid()) {
                 dnuShortcutsAbsent.invalidate("DNU shortcuts set");
@@ -897,6 +902,32 @@ public final class SqueakImageContext {
         // Failed lookups resolve differently now: drop their send site caches and cache entries.
         invalidateFallbackLookupAssumptions("DNU shortcut selectors changed");
         flushMethodCache();
+    }
+
+    private static NativeObject[] normalizeDNUShortcutSelectors(final NativeObject[] selectors) {
+        if (selectors == null) {
+            return null;
+        }
+        int newLength = selectors.length;
+        while (newLength > 0 && selectors[newLength - 1] == null) {
+            newLength--;
+        }
+        return newLength == 0 ? null : Arrays.copyOf(selectors, newLength);
+    }
+
+    private static boolean sameDNUShortcutSelectors(final NativeObject[] a, final NativeObject[] b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null || a.length != b.length) {
+            return false;
+        }
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] != b[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @TruffleBoundary
