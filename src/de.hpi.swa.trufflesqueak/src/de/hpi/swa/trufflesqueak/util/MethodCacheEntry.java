@@ -9,11 +9,14 @@ package de.hpi.swa.trufflesqueak.util;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
+import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 public final class MethodCacheEntry {
+
     private ClassObject classObject;
     private NativeObject selector;
     private Object result;
@@ -27,8 +30,21 @@ public final class MethodCacheEntry {
         return selector;
     }
 
-    public Object getResult() {
+    public boolean hasResult() {
+        return result != null;
+    }
+
+    /** Returns the cached result, {@link SqueakImageContext#NOT_FOUND} if absent, or {@code null} if empty. */
+    public Object getRawResult() {
         return result;
+    }
+
+    public Object getResult() {
+        return result == SqueakImageContext.NOT_FOUND ? null : result;
+    }
+
+    public boolean usesMethod(final CompiledCodeObject method) {
+        return result == method || (dispatchFailure != null && dispatchFailure.fallbackMethod() == method);
     }
 
     /**
@@ -48,8 +64,11 @@ public final class MethodCacheEntry {
     }
 
     public void setResult(final Object object) {
-        result = object;
-        dispatchFailure = null;
+        final Object newResult = object == null ? SqueakImageContext.NOT_FOUND : object;
+        if (result != newResult) {
+            result = newResult;
+            dispatchFailure = null;
+        }
     }
 
     public void freeAndRelease() {

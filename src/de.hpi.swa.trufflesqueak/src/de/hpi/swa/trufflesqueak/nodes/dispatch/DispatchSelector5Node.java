@@ -421,6 +421,7 @@ public final class DispatchSelector5Node extends AbstractDispatchSelectorNode {
 
         @GenerateInline
         @GenerateCached(false)
+        @ImportStatic(SqueakImageContext.class)
         protected abstract static class CreateFrameArgumentsForIndirectCall5Node extends AbstractCreateFrameArgumentsForIndirectCallNode {
             abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object arg1, Object arg2, Object arg3, Object arg4, Object arg5, ClassObject receiverClass,
                             Object lookupResult, NativeObject selector);
@@ -432,7 +433,7 @@ public final class DispatchSelector5Node extends AbstractDispatchSelectorNode {
                 return FrameAccess.newWith(senderFrame, null, receiver, arg1, arg2, arg3, arg4, arg5);
             }
 
-            @Specialization(guards = "lookupResult == null")
+            @Specialization(guards = "lookupResult == NOT_FOUND")
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2, final Object arg3,
                             final Object arg4, final Object arg5, final ClassObject receiverClass, @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
                             @Bind final SqueakImageContext image,
@@ -443,7 +444,7 @@ public final class DispatchSelector5Node extends AbstractDispatchSelectorNode {
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
 
-            @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
+            @Specialization(guards = {"targetObject != NOT_FOUND", "!isCompiledCodeObject(targetObject)"})
             protected static final Object[] doObjectAsMethod(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2, final Object arg3,
                             final Object arg4, final Object arg5, @SuppressWarnings("unused") final ClassObject receiverClass, final Object targetObject, final NativeObject selector) {
                 final Object[] arguments = new Object[]{arg1, arg2, arg3, arg4, arg5};

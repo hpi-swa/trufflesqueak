@@ -447,6 +447,7 @@ public final class DispatchSelector2Node extends AbstractDispatchSelectorNode {
 
         @GenerateInline
         @GenerateCached(false)
+        @ImportStatic(SqueakImageContext.class)
         protected abstract static class CreateFrameArgumentsForIndirectCall2Node extends AbstractCreateFrameArgumentsForIndirectCallNode {
             abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object arg1, Object arg2, ClassObject receiverClass, Object lookupResult, NativeObject selector);
 
@@ -457,7 +458,7 @@ public final class DispatchSelector2Node extends AbstractDispatchSelectorNode {
                 return FrameAccess.newWith(senderFrame, null, receiver, arg1, arg2);
             }
 
-            @Specialization(guards = "lookupResult == null", assumptions = "image.getDnuShortcutsAbsent()")
+            @Specialization(guards = "lookupResult == NOT_FOUND", assumptions = "image.getDnuShortcutsAbsent()")
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2,
                             final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
@@ -469,7 +470,7 @@ public final class DispatchSelector2Node extends AbstractDispatchSelectorNode {
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
 
-            @Specialization(guards = "lookupResult == null", replaces = "doMessageFallback")
+            @Specialization(guards = "lookupResult == NOT_FOUND", replaces = "doMessageFallback")
             protected static final Object[] doMessageFallbackWithShortcuts(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2,
                             final ClassObject receiverClass,
                             @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
@@ -486,7 +487,7 @@ public final class DispatchSelector2Node extends AbstractDispatchSelectorNode {
                 }
             }
 
-            @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
+            @Specialization(guards = {"targetObject != NOT_FOUND", "!isCompiledCodeObject(targetObject)"})
             protected static final Object[] doObjectAsMethod(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2,
                             @SuppressWarnings("unused") final ClassObject receiverClass, final Object targetObject, final NativeObject selector) {
                 final Object[] arguments = new Object[]{arg1, arg2};
