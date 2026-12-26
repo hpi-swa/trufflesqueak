@@ -11,6 +11,7 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.EarlyInline;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.HostCompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
 import com.oracle.truffle.api.bytecode.BytecodeDSLAccess;
 import com.oracle.truffle.api.dsl.Bind;
@@ -84,6 +85,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     private static final short RETURN_NON_LOCAL = 1 << 11;
     private static final short FOLLOW_OBJECT = 1 << 12;
     private static final short FOLLOW_OTHER = 1 << 13;
+    private static final short FOLLOW_FORWARDED = 1 << 14;
 
     protected final CompiledCodeObject code;
     protected final boolean isBlock;
@@ -483,10 +485,59 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
      * Handling of forwarding pointers
      */
     private Object followForwarded(final int currentPC, final Object value) {
+        if (CompilerDirectives.inCompiledCode()) {
+            return followForwardedInCompiledCode(currentPC, value);
+        }
         final short profile = getProfile(currentPC);
         if (value instanceof final AbstractSqueakObjectWithClassAndHash object) {
             enter(currentPC, profile, FOLLOW_OBJECT);
-            return object.resolveForwardingPointer();
+            if (object.isNotForwarded()) {
+                return object;
+            } else {
+                CompilerDirectives.transferToInterpreter(); // keeps this branch a slow path
+                return followForwardingPointerInInterpreter(currentPC, object);
+            }
+        } else {
+            enter(currentPC, profile, FOLLOW_OTHER);
+            return value;
+        }
+    }
+
+    /**
+     * Marks the site for compiled code (see {@link #followForwardedInCompiledCode}), which cannot
+     * do that itself: it deoptimizes when it finds a forwarded object at a site for the first time,
+     * and execution continues here. Out of line, so that the bytecode handlers of the interpreter
+     * keep the instructions they have without it.
+     */
+    @HostCompilerDirectives.InliningCutoff
+    private AbstractSqueakObjectWithClassAndHash followForwardingPointerInInterpreter(final int currentPC, final AbstractSqueakObjectWithClassAndHash object) {
+        setActive(currentPC, FOLLOW_FORWARDED);
+        return object.getForwardingPointer();
+    }
+
+    /**
+     * References to a forwarded object stay in the heap until a full traversal replaces them, so a
+     * site may see the same one again and again. Compiled code therefore deoptimizes only once per
+     * site and follows forwarding pointers from then on.
+     *
+     * <p>
+     * The interpreter has its own code in {@link #followForwarded}, where the branch for forwarded
+     * objects must stay a slow path: otherwise, the bytecode handlers that push values are laid out
+     * differently and the interpreter gets up to 10 % slower (AWFY Mandelbrot on AArch64). The
+     * inlining cutoff keeps this method, which the interpreter never calls, out of the inlining
+     * budget of the interpreter (without it, AWFY DeltaBlue executed 9 % more instructions there).
+     */
+    @HostCompilerDirectives.InliningCutoff
+    private Object followForwardedInCompiledCode(final int currentPC, final Object value) {
+        final short profile = getProfile(currentPC);
+        if (value instanceof final AbstractSqueakObjectWithClassAndHash object) {
+            enter(currentPC, profile, FOLLOW_OBJECT);
+            if (object.isNotForwarded()) {
+                return object;
+            } else {
+                enter(currentPC, profile, FOLLOW_FORWARDED);
+                return object.getForwardingPointer();
+            }
         } else {
             enter(currentPC, profile, FOLLOW_OTHER);
             return value;
