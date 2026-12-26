@@ -332,9 +332,9 @@ public final class FrameAccess {
     }
 
     /**
-     * Iterates over the live stack objects of a given frame, passing them to the provided action.
+     * Iterates over the live stack objects of a given frame, passing them to the provided actionOrNull.
      * <p>
-     * <strong>Important boundary:</strong> The {@code action} is strictly applied to objects from
+     * <strong>Important boundary:</strong> The {@code actionOrNull} is strictly applied to objects from
      * the stack start up to the current stack pointer (exclusive). It <em>does not</em> pass
      * objects located at or beyond the stack pointer to the action.
      * <p>
@@ -345,9 +345,9 @@ public final class FrameAccess {
      *
      * @param frame the frame to inspect (must be writable if scrubbing)
      * @param frameHandling the handling policy (e.g., SCAN or SCRUB)
-     * @param action the action to perform on each live stack object
+     * @param actionOrNull the action or {@code null} to perform on each live stack object
      */
-    public static void iterateStackObjects(final Frame frame, final FrameHandling frameHandling, final Consumer<Object> action) {
+    public static void iterateStackObjects(final Frame frame, final FrameHandling frameHandling, final Consumer<Object> actionOrNull) {
         if (isDead(frame)) {
             if (frameHandling == FrameHandling.SCRUB) {
                 clearStackSlots(frame);
@@ -355,11 +355,14 @@ public final class FrameAccess {
         } else {
             /* Iterate defined stack slots only. */
             final int sp = getStackPointer(frame);
-            final FrameDescriptor frameDescriptor = frame.getFrameDescriptor();
-            final int slotCount = frameDescriptor.getNumberOfSlots();
+            final int slotCount = frame.getFrameDescriptor().getNumberOfSlots();
             final int slotLimit = Integer.min(SlotIndices.STACK_START + sp, slotCount);
-            for (int slotIndex = SlotIndices.STACK_START; slotIndex < slotLimit; slotIndex++) {
-                action.accept(frame.getObjectStatic(slotIndex));
+            if (actionOrNull != null) {
+                for (int slotIndex = SlotIndices.STACK_START; slotIndex < slotLimit; slotIndex++) {
+                    actionOrNull.accept(frame.getObjectStatic(slotIndex));
+                }
+            } else {
+                assert frameHandling == FrameHandling.SCRUB : "Must either SCRUB or have an action";
             }
             /* Nil unreachable stack entries. */
             if (frameHandling == FrameHandling.SCRUB) {
