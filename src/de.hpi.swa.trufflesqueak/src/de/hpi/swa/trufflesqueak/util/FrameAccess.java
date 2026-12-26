@@ -142,7 +142,7 @@ public final class FrameAccess {
      * image pushes and pops values on contexts that wait for a send to return.
      */
     public static final class DSLFrameInfo {
-        /** The slot in which the uncached interpreter stores its bytecode index. */
+        /** The slot in which the generated interpreter stores its bytecode index. */
         public static final int BYTECODE_INDEX = 0;
         public static final int THIS_CONTEXT = 1;
         public static final int PC_AND_SP = 2;
@@ -175,6 +175,13 @@ public final class FrameAccess {
         @CompilationFinal private int numArgsAndCopied;
         /** The sp of a new activation: the slots below are never virtual and always accessible. */
         @CompilationFinal private int initialSP;
+        /** The root whose frames this describes, or null for frames that have not been executed. */
+        @CompilationFinal private BytecodeRootNode root;
+
+        public void setRoot(final BytecodeRootNode theRoot) {
+            assert root == null;
+            root = theRoot;
+        }
         /**
          * The Bytecode DSL interpreter does not store values into their stack slots if they can be
          * recomputed at any time (e.g., the receiver and constants). This table maps the pc of a
@@ -342,69 +349,20 @@ public final class FrameAccess {
     private static final int RUNNING_AT_UNKNOWN_LOCATION = -2;
 
     /**
-     * Finds the pc and sp of a frame that is running: they are those of the instruction at which
-     * the frame is on the stack. Only the frame on top of the stack has no such instruction if it
-     * executes in the cached interpreter or in compiled code.
+     * Finds the pc and sp of a frame that is running. The generated interpreter stores its bytecode
+     * index in the frame before every instruction during which the frame can be observed (sends);
+     * the pc and sp are a constant operand of these instructions.
      */
     @TruffleBoundary
     private static int runningDSLPCAndSP(final MaterializedFrame frame) {
-        final ContextObject context = getContext(frame);
-        final FrameDescriptor descriptor = frame.getFrameDescriptor();
-        final Integer result = Truffle.getRuntime().iterateFrames(new com.oracle.truffle.api.frame.FrameInstanceVisitor<>() {
-            private boolean isTop = true;
-
-            @Override
-            public Integer visitFrame(final FrameInstance frameInstance) {
-                final boolean wasTop = isTop;
-                isTop = false;
-                /* Cheap check first: reading the frame of a compiled activation is expensive. */
-                if (!(frameInstance.getCallTarget() instanceof final RootCallTarget target) || target.getRootNode().getFrameDescriptor() != descriptor ||
-                                !(target.getRootNode() instanceof final BytecodeRootNode root)) {
-                    return null;
-                }
-                final Frame current = frameInstance.getFrame(FrameInstance.FrameAccess.READ_ONLY);
-                if (current != frame && (context == null || getContext(current) != context)) {
-                    return null;
-                }
-                /*
-                 * The call node locates frames below the top of the stack. The frame on top of the
-                 * stack has no call node: code that inspects it sets the encapsulating node.
-                 */
-                final Node location = wasTop ? EncapsulatingNodeReference.getCurrent().get() : frameInstance.getCallNode();
-                final BytecodeNode locatedNode = location == null ? null : BytecodeNode.get(location);
-                if (locatedNode != null && locatedNode.getRootNode() == target.getRootNode()) {
-                    final BytecodeLocation bytecodeLocation = locatedNode.getBytecodeLocation(current, location);
-                    if (bytecodeLocation != null) {
-                        return pcAndSpAt(bytecodeLocation.getBytecodeNode(), bytecodeLocation.getBytecodeIndex(), frame);
-                    }
-                }
-                /*
-                 * No location in the bytecode: the frame executes in the uncached interpreter (a
-                 * call from there has no call node), which stores its bytecode index in the frame.
-                 */
-                final BytecodeNode currentNode = root.getBytecodeNode();
-                /*
-                 * The index in the frame is stale once the frame continues in the cached
-                 * interpreter: only use it if all frames of the root are uncached, or if the call
-                 * was made by an uncached call node.
-                 */
-                final boolean isUncachedFrame = currentNode.getTier() == BytecodeTier.UNCACHED || !wasTop && location != null;
-                if (isUncachedFrame && current.getTag(DSLFrameInfo.BYTECODE_INDEX) == FrameSlotKind.Long.tag) {
-                    return pcAndSpAt(currentNode, (int) current.getLong(DSLFrameInfo.BYTECODE_INDEX), frame);
-                }
-                if (!wasTop) {
-                    LogUtils.BYTECODE_DSL.warning(() -> "No bytecode location for a frame of " + getCodeObject(frame) + " called from " + location);
-                }
-                return RUNNING_AT_UNKNOWN_LOCATION;
-            }
-        });
-        if (result == null) {
+        final DSLFrameInfo info = getDSLInfo(frame);
+        if (info.root == null || frame.getTag(DSLFrameInfo.BYTECODE_INDEX) == FrameSlotKind.Illegal.tag) {
+            /* Not a frame of a root, or no instruction during which it can be observed has executed. */
             return NOT_RUNNING;
         }
-        if (result == RUNNING_AT_UNKNOWN_LOCATION) {
-            LogUtils.BYTECODE_DSL.fine(() -> "Unknown location of the running frame of " + getCodeObject(frame));
-        }
-        return result;
+        final BytecodeNode bytecodeNode = info.root.getBytecodeNode();
+        final int bytecodeIndex = bytecodeNode.getBytecodeIndex(frame);
+        return bytecodeIndex < 0 ? NOT_RUNNING : pcAndSpAt(bytecodeNode, bytecodeIndex, frame);
     }
 
     /**
@@ -559,6 +517,10 @@ public final class FrameAccess {
     public static void copySlotsExceptContext(final MaterializedFrame source, final MaterializedFrame destination) {
         final int start = (BYTECODE_DSL ? DSLFrameInfo.THIS_CONTEXT : SlotIndices.THIS_CONTEXT) + 1;
         source.copyTo(start, destination, start, source.getFrameDescriptor().getNumberOfSlots() - start);
+        if (BYTECODE_DSL && !hasDSLPCAndSP(source)) {
+            /* The copy of a running frame is not running: it gets the current pc and sp of the original. */
+            destination.setLong(DSLFrameInfo.PC_AND_SP, getDSLPCAndSP(source));
+        }
     }
 
     /* Returns the code object matching the frame's descriptor. */

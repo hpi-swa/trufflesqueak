@@ -11,6 +11,7 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.bytecode.BytecodeIndexMode;
 import com.oracle.truffle.api.bytecode.BytecodeNode;
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
 import com.oracle.truffle.api.bytecode.ConstantOperand;
@@ -95,6 +96,7 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess.DSLFrameInfo;
                 defaultUncachedThreshold = "UNCACHED_THRESHOLD", //
                 boxingEliminationTypes = {long.class, double.class, boolean.class}, //
                 enableBlockScoping = false, //
+                bytecodeIndexMode = BytecodeIndexMode.FRAME, //
                 enableTailCallHandlers = true)
 @ImportStatic({DSLSendNodes.class, SlotLocation.class, ArrayObject.class, FrameAccess.class})
 public abstract class SqueakBytecodeRootNode extends RootNode implements BytecodeRootNode {
@@ -140,6 +142,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         resumableStates = theResumableStates;
         doesNotNeedThisContext = theCode.getDoesNotNeedThisContextAssumption();
         /* Never let shadow blocks escape, use their outer method instead. */
+        frameInfo.setRoot(this);
         frameInfo.initialize(theCode.getOuterMethod(), theCode.getMaxNumStackSlots(), numArgsAndCopied, theCode.getInitialSP(), virtualSlots == null || virtualSlots.isEmpty() ? null : virtualSlots);
     }
 
@@ -304,7 +307,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      */
 
     /** Prepares a fresh method or block activation. The frame does not need any setup. */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "flags")
     public static final class EnterMethod {
         @Specialization
@@ -338,7 +341,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * Sets up the frame of a resumption root from its {@link ContextObject}: the frame of the
      * context is copied into the new frame, which then becomes the frame of the context.
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "flags")
     public static final class ResumeContext {
         @Specialization
@@ -379,7 +382,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Used by the resume dispatch at the beginning of resumption roots and their loops. */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "pc")
     public static final class ResumePCLessThan {
         @Specialization
@@ -392,7 +395,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * Ends the resume dispatch: from here on, the frame is running and its pc and sp are derived
      * from its location again.
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class ResumeDone {
         @Specialization
         static void doClear(final VirtualFrame frame) {
@@ -410,7 +413,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         return (int) frame.getLong(PC_AND_SP_SLOT) & (Integer.MIN_VALUE | DSLFrameInfo.encodePCAndSP(DSLFrameInfo.MAX_PC, DSLFrameInfo.MAX_SP));
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class StateLessThan {
         @Specialization
@@ -419,7 +422,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class StateEquals {
         @Specialization
@@ -428,7 +431,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class SetState {
         @Specialization
@@ -438,7 +441,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Raised when execution reaches bytecode that cannot be executed (e.g., unknown bytecodes). */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = String.class, name = "message")
     public static final class UnsupportedBytecode {
         @Specialization
@@ -449,7 +452,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class CheckForInterruptsInLoop {
         @Specialization
@@ -469,7 +472,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * Pushes a temporary variable and follows its forwarding pointer. This is a single instruction
      * (instead of a load followed by a check) to keep the number of dispatches low.
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "slot")
     public static final class PushTemp {
         /*
@@ -517,7 +520,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * Pushes the receiver, an argument, or a copied value. These are not stored in frame slots:
      * they are read from the arguments of the frame.
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushArgument {
         /* Two specializations: see PushTemp. */
@@ -533,7 +536,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Stores into an argument or a copied value (only used by unusual bytecode). */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class StoreArgument {
         @Specialization
@@ -547,7 +550,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * the location of the variable is cached per layout and read directly. Variables that are
      * stored unboxed are also pushed unboxed.
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushReceiverVariable {
         @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout",
@@ -608,7 +611,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushLiteralConstant {
         @Specialization
@@ -618,7 +621,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class PushLiteralVariable {
         /* The value of a read-only binding (e.g., of a class) is cached. */
@@ -638,7 +641,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class PushActiveContext {
         @Specialization
         static Object doPush(final VirtualFrame frame) {
@@ -646,7 +649,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "size")
     public static final class PushNewArray {
         @Specialization
@@ -658,7 +661,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class PushNewArrayWithValues {
         @Specialization
         static Object doPush(@Variadic final Object[] values,
@@ -667,7 +670,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "indexInVector")
     public static final class PushRemoteTemp {
         @Specialization
@@ -680,7 +683,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Full block closure (SistaV1); the receiver is the receiver of the current frame. */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "literalIndex")
     @ConstantOperand(type = boolean.class, name = "ignoreOuterContext")
     public static final class PushFullClosure {
@@ -694,7 +697,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Full block closure (SistaV1) with an explicit receiver. */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "literalIndex")
     @ConstantOperand(type = boolean.class, name = "ignoreOuterContext")
     public static final class PushFullClosureWithReceiver {
@@ -708,7 +711,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Embedded ("shadow") block closure. */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = CompiledCodeObject.class, name = "shadowBlock")
     public static final class PushClosure {
         @Specialization
@@ -718,7 +721,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class PushErrorObject {
         @Specialization
         @TruffleBoundary
@@ -745,7 +748,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * specialization for objects caches the location itself: specializations with unboxed
      * operands must not have guards on cached values (see DSLReceiverVariableNodes).
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class StoreReceiverVariable {
         @Specialization(guards = {"isPointersObject(receiverObject)", "asPointersObject(receiverObject).getLayout() == cachedLayout",
@@ -792,7 +795,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "index")
     public static final class StoreLiteralVariable {
         @Specialization
@@ -808,7 +811,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * The value is the first operand: nothing but the values of the Squeak stack may be on the
      * operand stack while the value is computed (see DSLFrameInfo.OperandRecipe).
      */
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     @ConstantOperand(type = int.class, name = "indexInVector")
     public static final class StoreRemoteTemp {
         @Specialization
@@ -871,7 +874,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         return DSLSendNodes.followForwarded(value, node, followProfile);
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class Send0 {
@@ -885,7 +888,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class Send1 {
@@ -899,7 +902,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class Send2 {
@@ -913,7 +916,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "receiverSource")
@@ -930,7 +933,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "receiverSource")
@@ -947,7 +950,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "receiverSource")
@@ -967,7 +970,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "receiverSource")
@@ -984,7 +987,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -1001,7 +1004,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -1018,7 +1021,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -1038,7 +1041,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -1058,7 +1061,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -1082,7 +1085,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class SendN {
@@ -1096,7 +1099,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation(forceCached = true)
+    @Operation(forceCached = true, storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class SuperSend {
@@ -1111,7 +1114,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation(forceCached = true)
+    @Operation(forceCached = true, storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class DirectedSuperSend {
@@ -1126,7 +1129,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class SendValue {
@@ -1140,7 +1143,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class SendValueWithArg {
@@ -1160,7 +1163,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * ========================================================================================
      */
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimAdd {
@@ -1217,7 +1220,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimSubtract {
@@ -1274,7 +1277,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimMultiply {
@@ -1332,7 +1335,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Smalltalk {@code /}: exact integer division and float division. */
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimDivide {
@@ -1392,7 +1395,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Smalltalk {@code \\} (floored modulo). */
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimMod {
@@ -1411,7 +1414,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimBitShift {
@@ -1448,7 +1451,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * primitive (the assumptions are the ones of a regular send). The guards do not use cached
      * values on purpose (see DSLReceiverVariableNodes).
      */
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimAt {
@@ -1514,7 +1517,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** {@code at:put:} with fast paths for arrays (see PrimAt). */
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimAtPut {
@@ -1558,7 +1561,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     }
 
     /** Smalltalk {@code //} (floored division). */
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimDiv {
@@ -1581,7 +1584,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimBitAnd {
@@ -1600,7 +1603,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimBitOr {
@@ -1619,7 +1622,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimLessThan {
@@ -1654,7 +1657,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimGreaterThan {
@@ -1689,7 +1692,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimLessOrEqual {
@@ -1724,7 +1727,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimGreaterOrEqual {
@@ -1759,7 +1762,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimEqual {
@@ -1794,7 +1797,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimNotEqual {
@@ -1829,7 +1832,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class PrimSize {
@@ -1863,7 +1866,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class PrimIdentical {
         @Specialization
         static boolean doIdentical(final Object receiver, final Object arg1,
@@ -1873,7 +1876,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class PrimNotIdentical {
         @Specialization
         static boolean doNotIdentical(final Object receiver, final Object arg1,
@@ -1883,7 +1886,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = false)
     public static final class PrimClass {
         @Specialization
         static Object doClass(final Object receiver,
@@ -1899,7 +1902,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * ========================================================================================
      */
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class IsTrue {
         @Specialization
@@ -1914,7 +1917,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = int.class, name = "pcAndSp")
     public static final class IsFalse {
         @Specialization
@@ -1934,7 +1937,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * condition, which saves a separate instruction for the conversion (see also the sends above).
      */
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -1976,7 +1979,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -2018,7 +2021,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -2060,7 +2063,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -2102,7 +2105,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
@@ -2144,7 +2147,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         }
     }
 
-    @Operation
+    @Operation(storeBytecodeIndex = true)
     @ConstantOperand(type = NativeObject.class, name = "selector")
     @ConstantOperand(type = int.class, name = "pcAndSp")
     @ConstantOperand(type = int.class, name = "jumpPcAndSp")
