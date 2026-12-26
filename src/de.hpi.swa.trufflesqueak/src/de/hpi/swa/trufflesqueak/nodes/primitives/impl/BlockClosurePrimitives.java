@@ -204,6 +204,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), cachedNumArgs, cachedNumCopied);
             copyIntoNode.execute(closureArgs, argArray);
+            FrameAccess.resolveForwardedFrameArguments(closureArgs);
             return directCallNode.call(closureArgs);
         }
 
@@ -217,6 +218,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
             final CompiledCodeObject block = closure.getCompiledBlock();
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), closure.getNumArgs());
             copyIntoNode.execute(closureArgs, argArray);
+            FrameAccess.resolveForwardedFrameArguments(closureArgs);
             return indirectCallNode.call(block.getCallTarget(), closureArgs);
         }
     }

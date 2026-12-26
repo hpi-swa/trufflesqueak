@@ -348,7 +348,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     }
                     case BC.PUSH_TEMP_VAR_0, BC.PUSH_TEMP_VAR_1, BC.PUSH_TEMP_VAR_2, BC.PUSH_TEMP_VAR_3, BC.PUSH_TEMP_VAR_4, BC.PUSH_TEMP_VAR_5, BC.PUSH_TEMP_VAR_6, BC.PUSH_TEMP_VAR_7, //
                         BC.PUSH_TEMP_VAR_8, BC.PUSH_TEMP_VAR_9, BC.PUSH_TEMP_VAR_A, BC.PUSH_TEMP_VAR_B, BC.PUSH_TEMP_VAR_C, BC.PUSH_TEMP_VAR_D, BC.PUSH_TEMP_VAR_E, BC.PUSH_TEMP_VAR_F: {
-                        pushFollowed(frame, currentPC, sp++, FrameAccess.getStackValue(frame, b & 0xF));
+                        pushFrameValue(frame, currentPC, sp++, FrameAccess.getStackValue(frame, b & 0xF));
                         break;
                     }
                     case BC.PUSH_LIT_CONST_00, BC.PUSH_LIT_CONST_01, BC.PUSH_LIT_CONST_02, BC.PUSH_LIT_CONST_03, BC.PUSH_LIT_CONST_04, BC.PUSH_LIT_CONST_05, BC.PUSH_LIT_CONST_06, BC.PUSH_LIT_CONST_07, //
@@ -374,7 +374,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         break;
                     }
                     case BC.PUSH_RECEIVER: {
-                        pushFollowed(frame, currentPC, sp++, FrameAccess.getReceiver(frame));
+                        pushFrameValue(frame, currentPC, sp++, FrameAccess.getReceiver(frame));
                         break;
                     }
                     case BC.PUSH_CONSTANT_TRUE: {
@@ -465,7 +465,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 break;
                             }
                             case 1: {
-                                pushFollowed(frame, currentPC, sp++, FrameAccess.getStackValue(frame, variableIndex));
+                                pushFrameValue(frame, currentPC, sp++, FrameAccess.getStackValue(frame, variableIndex));
                                 break;
                             }
                             case 2: {
@@ -618,7 +618,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         break;
                     }
                     case BC.DUPLICATE_TOP: {
-                        pushFollowed(frame, currentPC, sp, top(frame, sp));
+                        pushFrameValue(frame, currentPC, sp, top(frame, sp));
                         sp++;
                         break;
                     }
