@@ -145,7 +145,7 @@ public final class ExecuteTopLevelContextNode extends RootNode {
     }
 
     @TruffleBoundary
-    private static ContextObject commonNVReturn(final NonVirtualReturn nvr) {
+    static ContextObject commonNVReturn(final NonVirtualReturn nvr) {
         /*
          * Normal returns with modified senders end up here. The return Context has already been
          * validated.
@@ -157,7 +157,7 @@ public final class ExecuteTopLevelContextNode extends RootNode {
     }
 
     @TruffleBoundary
-    private static ContextObject commonNLReturn(final Object sender, final NonLocalReturn nlr) {
+    static ContextObject commonNLReturn(final Object sender, final NonLocalReturn nlr) {
         /*
          * Non-local returns with no intervening unwind-blocks end up here. The home Context has
          * already been validated.
