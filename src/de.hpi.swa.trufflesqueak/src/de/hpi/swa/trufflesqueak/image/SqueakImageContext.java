@@ -231,6 +231,8 @@ public final class SqueakImageContext {
     /* Context stack depth */
     @CompilationFinal private final int maxContextStackDepth;
     private int currentContextStackDepth;
+    /* Number of contexts resumed by returns to modified senders (see AbstractInterpreterNode). */
+    public int nestedResumes;
 
     @CompilationFinal private ClassObject fractionClass;
     private PointersObject parserSharedInstance;

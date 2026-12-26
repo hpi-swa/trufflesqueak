@@ -41,6 +41,54 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
+     * Restarting a handler context modifies a context that is active on the Truffle stack, which
+     * forces the stack to the heap.
+     */
+    @Test
+    public void testRetry() {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| tries results |",
+                        "results := (1 to: 50) collect: [:i |",
+                        "  tries := 0.",
+                        "  [tries := tries + 1. tries < 3 ifTrue: [Error signal]. tries] on: Error do: [:e | e retry]].",
+                        "(results allSatisfy: [:each | each = 3])",
+                        "  and: [([Error signal. 1] on: Error do: [:e | e retryUsing: [2]]) = 2]")));
+    }
+
+    /**
+     * The frame of a block context that answers a non-local return leaves the Truffle stack without
+     * being unwound or terminated, so its context is not marked inactive. Modifying the context
+     * afterwards must not unwind over and over again.
+     */
+    @Test
+    public void testModifyContextAfterNonLocalReturn() {
+        patchMethod("Object", "tsNonLocalReturnProbe:", "tsNonLocalReturnProbe: aBlock ^ [aBlock value: thisContext. ^ 1] value");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| ctx result |",
+                        "result := nil tsNonLocalReturnProbe: [:c | ctx := c].",
+                        "ctx privRefresh.",
+                        "result = 1 and: [ctx pc = ctx method initialPC]")));
+    }
+
+    /**
+     * A return to a modified sender that is not on the Truffle stack resumes that sender, and the
+     * senders it returns to, in place. Here, the frames of the recursion are forced to the heap by
+     * a process switch, so the return skips one level and then returns through 98 contexts, more
+     * than are resumed in place (the rest return through the top-level loop). Without the process
+     * switch, the recursion is on the Truffle stack and the return unwinds to it.
+     */
+    @Test
+    public void testReturnsToModifiedSenders() {
+        patchMethod("Object", "tsModifiedSenderProbe:switch:", "tsModifiedSenderProbe: n switch: aBoolean " +
+                        "n = 0 ifTrue: [aBoolean ifTrue: [[nil] forkAt: Processor activePriority. Processor yield]. thisContext privSender: thisContext sender sender. ^ 0]. " +
+                        "^ (self tsModifiedSenderProbe: n - 1 switch: aBoolean) + 1");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "(nil tsModifiedSenderProbe: 100 switch: true) = 99",
+                        "  and: [(nil tsModifiedSenderProbe: 100 switch: false) = 99",
+                        "  and: [((1 to: 20) collect: [:i | nil tsModifiedSenderProbe: i switch: i odd]) = (0 to: 19) asArray]]")));
+    }
+
+    /**
      * A context that was suspended in a method must see changes to the method's bytecodes when it
      * is resumed, even if contexts of that method have been resumed before.
      */
