@@ -489,14 +489,16 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
         @Specialization(guards = {"receiver.isByteType()", "other.isByteType()", "orderValue == cachedOrder"}, limit = "1")
         protected static final long doCompareCached(final NativeObject receiver, final NativeObject other,
                         @SuppressWarnings("unused") final NativeObject orderValue,
+                        @Bind final Node node,
                         @Cached("validOrderOrNull(orderValue)") final NativeObject cachedOrder) {
-            return compare(receiver, other, cachedOrder);
+            return compare(node, receiver, other, cachedOrder);
         }
 
         @Specialization(guards = {"receiver.isByteType()", "other.isByteType()", "orderValue.isByteType()", "orderValue.getByteLength() >= 256"}, //
                         replaces = {"doCompareAsciiOrder", "doCompareCached"})
-        protected static final long doCompare(final NativeObject receiver, final NativeObject other, final NativeObject orderValue) {
-            return compare(receiver, other, orderValue);
+        protected static final long doCompare(final NativeObject receiver, final NativeObject other, final NativeObject orderValue,
+                        @Bind final Node node) {
+            return compare(node, receiver, other, orderValue);
         }
     }
 

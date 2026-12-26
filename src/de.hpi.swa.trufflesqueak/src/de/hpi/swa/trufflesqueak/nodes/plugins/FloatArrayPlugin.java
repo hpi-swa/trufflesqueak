@@ -46,7 +46,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "floatArray.isIntType()",
                         "receiver.getIntLength() == floatArray.getIntLength()"})
-        protected static final NativeObject doAdd(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doAdd(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
             for (int i = 0; i < ints1.length; i++) {
@@ -62,7 +64,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimAddScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final NativeObject doAdd(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doAdd(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints = receiver.getIntStorage();
             for (int i = 0; i < ints.length; i++) {
                 ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) + scalarValue));
@@ -130,7 +134,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "floatArray.isIntType()",
                         "receiver.getIntLength() == floatArray.getIntLength()"})
-        protected static final NativeObject doDiv(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doDiv(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
             /* "Check if any of the argument's values is zero". */
@@ -152,7 +158,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDivScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final NativeObject doDiv(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doDiv(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints = receiver.getIntStorage();
             /* Like the OpenSmalltalk VM, multiply by the reciprocal. */
             final double inverse = 1.0 / scalarValue;
@@ -168,7 +176,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimDotProductNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()", "aFloatVector.isIntType()", "receiver.getIntLength() == aFloatVector.getIntLength()"})
-        protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector) {
+        protected static final double doDot64bit(final NativeObject receiver, final NativeObject aFloatVector,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = aFloatVector.getIntStorage();
             double result = 0;
@@ -203,7 +213,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFromFloat64ArrayNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()", "other.isLongType()", "receiver.getIntLength() == other.getLongLength()"})
-        protected static final NativeObject doFromFloat64Array(final NativeObject receiver, final NativeObject other) {
+        protected static final NativeObject doFromFloat64Array(final NativeObject receiver, final NativeObject other,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints = receiver.getIntStorage();
             final long[] longs = other.getLongStorage();
             for (int i = 0; i < ints.length; i++) {
@@ -218,7 +230,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimHashArrayNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = "receiver.isIntType()")
-        protected static final long doHash(final NativeObject receiver) {
+        protected static final long doHash(final NativeObject receiver,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] words = receiver.getIntStorage();
             long hash = 0;
             for (final int word : words) {
@@ -236,7 +250,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "floatArray.isIntType()",
                         "receiver.getIntLength() == floatArray.getIntLength()"})
-        protected static final NativeObject doMul(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doMul(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
 
@@ -253,7 +269,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimMulScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final NativeObject doMul(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doMul(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints = receiver.getIntStorage();
             for (int i = 0; i < ints.length; i++) {
                 ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) * scalarValue));
@@ -268,7 +286,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFloatArrayNormalizeNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final NativeObject doNormalize(final NativeObject receiver) {
+        protected static final NativeObject doNormalize(final NativeObject receiver,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints = receiver.getIntStorage();
             final int length = ints.length;
             double len = 0.0D;
@@ -293,7 +313,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
 
         @Specialization(guards = {"receiver.isIntType()", "floatArray.isIntType()",
                         "receiver.getIntLength() == floatArray.getIntLength()"})
-        protected static final NativeObject doSub(final NativeObject receiver, final NativeObject floatArray) {
+        protected static final NativeObject doSub(final NativeObject receiver, final NativeObject floatArray,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
 
@@ -310,7 +332,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimSubScalarNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final NativeObject doSub(final NativeObject receiver, final double scalarValue) {
+        protected static final NativeObject doSub(final NativeObject receiver, final double scalarValue,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] ints = receiver.getIntStorage();
             for (int i = 0; i < ints.length; i++) {
                 ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) - scalarValue));
@@ -324,7 +348,9 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimFloatArraySumNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
 
         @Specialization(guards = {"receiver.isIntType()"})
-        protected static final double doSum(final NativeObject receiver) {
+        protected static final double doSum(final NativeObject receiver,
+                        @Bind final Node node) {
+            reportLoopCount(node, receiver.getIntLength());
             final int[] words = receiver.getIntStorage();
             double sum = 0;
             for (final int word : words) {

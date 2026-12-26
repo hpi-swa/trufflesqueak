@@ -69,7 +69,7 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
             return Integer.signum(Arrays.compareUnsigned(string1.getByteStorage(), string2.getByteStorage()));
         }
 
-        protected static final long compare(final NativeObject string1, final NativeObject string2, final NativeObject orderValue) {
+        protected static final long compare(final Node node, final NativeObject string1, final NativeObject string2, final NativeObject orderValue) {
             final int len1 = string1.getByteLength();
             final int len2 = string2.getByteLength();
             final int min = Math.min(len1, len2);
@@ -77,9 +77,11 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                 final byte c1 = orderValue.getByte(string1.getByteUnsigned(i));
                 final byte c2 = orderValue.getByte(string2.getByteUnsigned(i));
                 if (c1 != c2) {
+                    reportLoopCount(node, i);
                     return (c1 & 0xff) < (c2 & 0xff) ? -1L : 1L;
                 }
             }
+            reportLoopCount(node, min);
             return len1 == len2 ? 0L : len1 < len2 ? -1L : 1L;
         }
     }
@@ -98,15 +100,17 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"string1.isByteType()", "string2.isByteType()", "orderValue == cachedOrder"}, limit = "1")
         protected static final long doCompareCached(@SuppressWarnings("unused") final Object receiver, final NativeObject string1, final NativeObject string2,
                         @SuppressWarnings("unused") final NativeObject orderValue,
+                        @Bind final Node node,
                         @Cached("validOrderOrNull(orderValue)") final NativeObject cachedOrder) {
-            return compare(string1, string2, cachedOrder) + 2L;
+            return compare(node, string1, string2, cachedOrder) + 2L;
         }
 
         @Specialization(guards = {"string1.isByteType()", "string2.isByteType()", "orderValue.isByteType()", "orderValue.getByteLength() >= 256"}, //
                         replaces = {"doCompareAsciiOrder", "doCompareCached"})
         protected static final long doCompare(@SuppressWarnings("unused") final Object receiver, final NativeObject string1, final NativeObject string2,
-                        final NativeObject orderValue) {
-            return compare(string1, string2, orderValue) + 2L;
+                        final NativeObject orderValue,
+                        @Bind final Node node) {
+            return compare(node, string1, string2, orderValue) + 2L;
         }
 
         @SuppressWarnings("unused")
@@ -338,6 +342,7 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
             while (index < stringSize && inclusionMap.getByte(string.getByteUnsigned(index)) == 0) {
                 index++;
             }
+            reportLoopCount(node, index - start + 1);
             return notFoundProfile.profile(node, index >= stringSize) ? 0L : index + 1;
         }
 
@@ -370,12 +375,14 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                     while (matchTable.getByte(body.getByteUnsigned(startIndex + index)) == matchTable.getByte(key.getByteUnsigned(index))) {
                         if (index == keyLength - 1) {
                             foundProfile.enter(node);
+                            reportLoopCount(node, startIndex + 1 - Math.max(start - 1, 0));
                             return startIndex + 1;
                         } else {
                             index++;
                         }
                     }
                 }
+                reportLoopCount(node, bodyLength - keyLength + 1 - Math.max(start - 1, 0));
             }
             notFoundProfile.enter(node);
             return 0L;
@@ -395,10 +402,12 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
             for (long i = start - 1; i < string.getByteLength(); i++) {
                 if (string.getByte(i) == valueByte) {
                     foundProfile.enter(node);
+                    reportLoopCount(node, i + 2 - start);
                     return i + 1;
                 }
             }
             notFoundProfile.enter(node);
+            reportLoopCount(node, string.getByteLength() - start + 1);
             return 0L;
         }
     }
@@ -423,7 +432,9 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
         protected static final long doStringHash(final Object receiver, final long initialHash,
                         @Bind final Node node,
                         @Cached final GetHashBytesNode getHashBytesNode) {
-            return calculateHash(initialHash, getHashBytesNode.execute(node, receiver));
+            final byte[] bytes = getHashBytesNode.execute(node, receiver);
+            reportLoopCount(node, bytes.length);
+            return calculateHash(initialHash, bytes);
         }
     }
 
@@ -435,7 +446,9 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
         protected static final long doStringHash(@SuppressWarnings("unused") final Object receiver, final Object target, final long initialHash,
                         @Bind final Node node,
                         @Cached final GetHashBytesNode getHashBytesNode) {
-            return calculateHash(initialHash, getHashBytesNode.execute(node, target));
+            final byte[] bytes = getHashBytesNode.execute(node, target);
+            reportLoopCount(node, bytes.length);
+            return calculateHash(initialHash, bytes);
         }
     }
 
@@ -467,8 +480,9 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"start >= 1", "string.isByteType()", "stop <= string.getByteLength()", "table == cachedTable"}, limit = "1")
         protected static final Object doNativeObjectCachedTable(final Object receiver, final NativeObject string, final long start, final long stop,
                         @SuppressWarnings("unused") final NativeObject table,
+                        @Bind final Node node,
                         @Cached("byteTableOrNull(table)") final NativeObject cachedTable) {
-            return doNativeObject(receiver, string, start, stop, cachedTable);
+            return doNativeObject(receiver, string, start, stop, cachedTable, node);
         }
 
         protected static final NativeObject byteTableOrNull(final NativeObject table) {
@@ -476,7 +490,9 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         @Specialization(guards = {"start >= 1", "string.isByteType()", "stop <= string.getByteLength()", "table.isByteType()", "table.getByteLength() >= 256"}, replaces = "doNativeObjectCachedTable")
-        protected static final Object doNativeObject(final Object receiver, final NativeObject string, final long start, final long stop, final NativeObject table) {
+        protected static final Object doNativeObject(final Object receiver, final NativeObject string, final long start, final long stop, final NativeObject table,
+                        @Bind final Node node) {
+            reportLoopCount(node, stop - start + 1);
             for (long i = start - 1; i < stop; i++) {
                 string.setByte(i, table.getByte(string.getByteUnsigned(i)));
             }
