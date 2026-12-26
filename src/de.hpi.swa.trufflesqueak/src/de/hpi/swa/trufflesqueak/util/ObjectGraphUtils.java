@@ -88,8 +88,7 @@ public final class ObjectGraphUtils {
     public static void scrubActiveFrames() {
         Truffle.getRuntime().iterateFrames(frameInstance -> {
             if (FrameAccess.isTruffleSqueakFrame(frameInstance.getFrame(FrameInstance.FrameAccess.READ_ONLY))) {
-                FrameAccess.iterateStackObjects(frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE), FrameHandling.SCRUB, _ -> {
-                });
+                FrameAccess.iterateStackObjects(frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE), FrameHandling.SCRUB, null);
             }
             return null; // continue
         });
