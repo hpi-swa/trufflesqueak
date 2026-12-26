@@ -68,6 +68,7 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.POINT;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS_SCHEDULER;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SPECIAL_OBJECT;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SPECIAL_SELECTOR;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
 import de.hpi.swa.trufflesqueak.nodes.DoItRootNode;
 import de.hpi.swa.trufflesqueak.nodes.ExecuteTopLevelContextNode;
@@ -185,6 +186,15 @@ public final class SqueakImageContext {
     /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, or run:with:in:. */
     private final DependentAssumptions fallbackLookupAssumptions = new DependentAssumptions(64);
     private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
+    /* Primitives that the interpreters execute without a send (see PrimitiveLookup). */
+    public final PrimitiveLookup arrayAt = new PrimitiveLookup(arrayClass, SPECIAL_SELECTOR.AT, 60);
+    public final PrimitiveLookup arrayAtPut = new PrimitiveLookup(arrayClass, SPECIAL_SELECTOR.AT_PUT, 61);
+    public final PrimitiveLookup byteArrayAt = new PrimitiveLookup(byteArrayClass, SPECIAL_SELECTOR.AT, 60);
+    public final PrimitiveLookup byteArrayAtPut = new PrimitiveLookup(byteArrayClass, SPECIAL_SELECTOR.AT_PUT, 61);
+    public final PrimitiveLookup bitmapAt = new PrimitiveLookup(bitmapClass, SPECIAL_SELECTOR.AT, 60);
+    public final PrimitiveLookup bitmapAtPut = new PrimitiveLookup(bitmapClass, SPECIAL_SELECTOR.AT_PUT, 61);
+    public final PrimitiveLookup byteStringAt = new PrimitiveLookup(byteStringClass, SPECIAL_SELECTOR.AT, 63);
+    public final PrimitiveLookup byteStringAtPut = new PrimitiveLookup(byteStringClass, SPECIAL_SELECTOR.AT_PUT, 64);
 
     /* Interpreter state */
     private int primFailCode = 0;
@@ -788,6 +798,44 @@ public final class SqueakImageContext {
     }
 
     /**
+     * Whether a special selector finds a method with a certain primitive in a class. If so, the
+     * interpreters can do what the primitive does for instances of that class (not of subclasses)
+     * without a send, like the at-cache of the OpenSmalltalk-VM's StackInterpreter.
+     * <p>
+     * The result is cached together with the assumption for the lookup. Compiled code that folded a
+     * valid assumption is invalidated with it. Code that folded an invalid one looks up again on
+     * every execution, so replacing the assumption needs no invalidation.
+     */
+    public final class PrimitiveLookup {
+        private final ClassObject lookupClass;
+        private final int specialSelectorIndex;
+        private final int primitiveIndex;
+        @CompilationFinal private Assumption lookupStable = Assumption.NEVER_VALID;
+        @CompilationFinal private boolean findsPrimitive;
+
+        private PrimitiveLookup(final ClassObject lookupClass, final int specialSelectorIndex, final int primitiveIndex) {
+            this.lookupClass = lookupClass;
+            this.specialSelectorIndex = specialSelectorIndex;
+            this.primitiveIndex = primitiveIndex;
+        }
+
+        public boolean findsPrimitive() {
+            return lookupStable.isValid() ? findsPrimitive : lookup();
+        }
+
+        @TruffleBoundary
+        private boolean lookup() {
+            if (!lookupStable.isValid()) {
+                final NativeObject selector = getSpecialSelector(specialSelectorIndex);
+                final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
+                findsPrimitive = lookupResult instanceof final CompiledCodeObject method && method.hasPrimitive() && method.primitiveIndex() == primitiveIndex;
+                lookupStable = getLookupAssumption(lookupClass, selector, lookupResult);
+            }
+            return findsPrimitive;
+        }
+    }
+
+    /**
      * Returns the assumption that no selector was flushed, for the few caches that do not know
      * their selector (see {@link #getLookupAssumption}).
      */
@@ -1301,6 +1349,10 @@ public final class SqueakImageContext {
 
     public boolean isBlockClosureClass(final ClassObject object) {
         return object == blockClosureClass;
+    }
+
+    public boolean isArray(final ArrayObject object) {
+        return object.hasSqueakClass(arrayClass);
     }
 
     public boolean isByteString(final NativeObject object) {

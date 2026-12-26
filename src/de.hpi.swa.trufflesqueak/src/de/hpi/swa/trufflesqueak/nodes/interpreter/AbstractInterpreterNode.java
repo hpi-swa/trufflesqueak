@@ -12,6 +12,7 @@ import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.EarlyInline;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.CompilerDirectives.ValueType;
+import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.bytecode.BytecodeDSLAccess;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -42,12 +43,16 @@ import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
+import de.hpi.swa.trufflesqueak.model.BooleanObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
+import de.hpi.swa.trufflesqueak.model.NativeObject;
+import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
+import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0NodeGen;
@@ -68,16 +73,24 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     public static final BytecodeDSLAccess ACCESS = BytecodeDSLAccessProvider.getBytecodeDSLAccess(true);
 
     /*
-     * Profile bits, one short per pc (see enter()). The low byte belongs to the bytecode at a pc.
-     * The high byte belongs to the helpers that every send site uses (handleReturnException() and
-     * followForwarded()), so that they do not share bits with the fast paths of special-selector
-     * bytecodes, which fall back to a send at the same pc.
+     * Profile bits, one short per pc (see enter()). The low byte and the two most significant bits
+     * belong to the bytecode at a pc. The other bits of the high byte belong to the helpers that
+     * every send site uses (handleReturnException() and followForwarded()), so that they do not
+     * share bits with the fast paths of special-selector bytecodes, which fall back to a send at the
+     * same pc.
      */
     protected static final short BRANCH1 = 1 << 0;
     protected static final short BRANCH2 = 1 << 1;
     protected static final short BRANCH3 = 1 << 2;
     protected static final short BRANCH4 = 1 << 3;
     protected static final short BRANCH5 = 1 << 4;
+    protected static final short BRANCH6 = 1 << 5;
+    protected static final short BRANCH7 = 1 << 6;
+    protected static final short BRANCH8 = 1 << 7;
+    protected static final short BRANCH9 = 1 << 14;
+    protected static final short BRANCH10 = (short) (1 << 15);
+    /* For the slow paths that mark a branch as seen and then execute it. */
+    private static final short ALL_BRANCHES = -1;
     private static final short RETURN_CAUGHT = 1 << 8;
     private static final short RETURN_TARGET_IS_FRAME = 1 << 9;
     private static final short RETURN_TARGET_IS_NOT_FRAME = 1 << 10;
@@ -482,7 +495,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     /*
      * Handling of forwarding pointers
      */
-    private Object followForwarded(final int currentPC, final Object value) {
+    protected final Object followForwarded(final int currentPC, final Object value) {
         final short profile = getProfile(currentPC);
         if (value instanceof final AbstractSqueakObjectWithClassAndHash object) {
             enter(currentPC, profile, FOLLOW_OBJECT);
@@ -543,6 +556,304 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
 
     protected static final Object top(final VirtualFrame frame, final int sp) {
         return FrameAccess.getStackValue(frame, sp - 1);
+    }
+
+    /*
+     * Element access without a send for the special selectors #at: and #at:put:
+     */
+
+    /**
+     * Pushes the element that {@code #at:} answers if the receiver is an Array, ByteString,
+     * ByteArray, or Bitmap, and {@code #at:} is the primitive expected for its class.
+     *
+     * @return {@code false} if nothing was pushed and {@code #at:} must be sent
+     */
+    @EarlyInline
+    protected final boolean pushElement(final VirtualFrame frame, final int sp, final int pc, final short profile, final Object receiver, final long index) {
+        if (receiver instanceof final ArrayObject array) {
+            final SqueakImageContext image = getContext();
+            return image.isArray(array) && image.arrayAt.findsPrimitive() && pushArrayElement(frame, sp, pc, profile, array, index);
+        } else if (receiver instanceof final NativeObject object) {
+            return pushNativeElement(frame, sp, pc, profile, object, index);
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * Stores the element like {@code #at:put:} does if the receiver is an Array, ByteString,
+     * ByteArray, or Bitmap, and {@code #at:put:} is the primitive expected for its class.
+     *
+     * @return {@code false} if nothing was stored and {@code #at:put:} must be sent
+     */
+    @EarlyInline
+    protected final boolean atPut(final int pc, final short profile, final Object receiver, final long index, final Object value) {
+        if (receiver instanceof final ArrayObject array) {
+            final SqueakImageContext image = getContext();
+            return image.isArray(array) && image.arrayAtPut.findsPrimitive() && arrayAtPut(pc, profile, array, index, value);
+        } else if (receiver instanceof final NativeObject object) {
+            return nativeAtPut(pc, profile, object, index, value);
+        } else {
+            return false;
+        }
+    }
+
+    /*
+     * Array access (primitives 60 and 61). Every storage strategy has a profile bit, and only the
+     * strategies that were seen at a pc are checked there. Compiled code therefore tests the storage
+     * for the strategies in use, not for all of them in turn. A strategy that is new at a pc is
+     * marked as seen on a slow path, which then accesses the element itself: sending instead would
+     * make the send part of the compiled code of every pc.
+     */
+
+    /**
+     * Pushes an element of an Array like primitive 60 does.
+     *
+     * @return {@code false} if nothing was pushed and {@code #at:} must be sent
+     */
+    @EarlyInline
+    private boolean pushArrayElement(final VirtualFrame frame, final int sp, final int pc, final short profile, final ArrayObject array, final long index) {
+        if ((profile & BRANCH2) != 0 && array.isObjectType()) {
+            if (SqueakGuards.inBounds1(index, array.getObjectLength())) {
+                pushFollowed(frame, pc, sp, array.getObject(index - 1));
+                return true;
+            }
+        } else if ((profile & BRANCH3) != 0 && array.isLongType()) {
+            if (SqueakGuards.inBounds1(index, array.getLongLength())) {
+                final long value = array.getLong(index - 1);
+                if (ArrayObject.isLongNilTag(value)) {
+                    enter(pc, profile, BRANCH8);
+                    push(frame, sp, NilObject.SINGLETON);
+                } else {
+                    push(frame, sp, value);
+                }
+                return true;
+            }
+        } else if ((profile & BRANCH4) != 0 && array.isDoubleType()) {
+            if (SqueakGuards.inBounds1(index, array.getDoubleLength())) {
+                final double value = array.getDouble(index - 1);
+                if (ArrayObject.isDoubleNilTag(value)) {
+                    enter(pc, profile, BRANCH8);
+                    push(frame, sp, NilObject.SINGLETON);
+                } else {
+                    push(frame, sp, value);
+                }
+                return true;
+            }
+        } else if ((profile & BRANCH5) != 0 && array.isBooleanType()) {
+            if (SqueakGuards.inBounds1(index, array.getBooleanLength())) {
+                final byte value = array.getByte(index - 1);
+                if (value == ArrayObject.BOOLEAN_NIL_TAG) {
+                    enter(pc, profile, BRANCH8);
+                    push(frame, sp, NilObject.SINGLETON);
+                } else {
+                    push(frame, sp, BooleanObject.wrap(value == ArrayObject.BOOLEAN_TRUE_TAG));
+                }
+                return true;
+            }
+        } else if ((profile & BRANCH6) != 0 && array.isCharType()) {
+            if (SqueakGuards.inBounds1(index, array.getCharLength())) {
+                final char value = array.getChar(index - 1);
+                if (ArrayObject.isCharNilTag(value)) {
+                    enter(pc, profile, BRANCH8);
+                    push(frame, sp, NilObject.SINGLETON);
+                } else {
+                    push(frame, sp, value);
+                }
+                return true;
+            }
+        } else if ((profile & BRANCH7) != 0 && array.isEmptyType()) {
+            if (SqueakGuards.inBounds1(index, array.getEmptyLength())) {
+                push(frame, sp, NilObject.SINGLETON);
+                return true;
+            }
+        } else {
+            return pushArrayElementOfNewStorage(frame, sp, pc, array, index);
+        }
+        return false;
+    }
+
+    @InliningCutoff
+    private boolean pushArrayElementOfNewStorage(final VirtualFrame frame, final int sp, final int pc, final ArrayObject array, final long index) {
+        CompilerDirectives.transferToInterpreterAndInvalidate();
+        setActive(pc, arrayStorageBranch(array));
+        return pushArrayElement(frame, sp, pc, ALL_BRANCHES, array, index);
+    }
+
+    /**
+     * Stores into an Array like primitive 61 does, unless the store needs another storage strategy.
+     *
+     * @return {@code false} if nothing was stored and {@code #at:put:} must be sent
+     */
+    @EarlyInline
+    private boolean arrayAtPut(final int pc, final short profile, final ArrayObject array, final long index, final Object value) {
+        if ((profile & BRANCH2) != 0 && array.isObjectType()) {
+            if (SqueakGuards.inBounds1(index, array.getObjectLength())) {
+                array.setObject(index - 1, value);
+                return true;
+            }
+        } else if ((profile & BRANCH3) != 0 && array.isLongType()) {
+            if (value instanceof final Long longValue && !ArrayObject.isLongNilTag(longValue) && SqueakGuards.inBounds1(index, array.getLongLength())) {
+                array.setLong(index - 1, longValue);
+                return true;
+            }
+        } else if ((profile & BRANCH4) != 0 && array.isDoubleType()) {
+            if (value instanceof final Double doubleValue && !ArrayObject.isDoubleNilTag(doubleValue) && SqueakGuards.inBounds1(index, array.getDoubleLength())) {
+                array.setDouble(index - 1, doubleValue);
+                return true;
+            }
+        } else if ((profile & BRANCH5) != 0 && array.isBooleanType()) {
+            if (value instanceof final Boolean booleanValue && SqueakGuards.inBounds1(index, array.getBooleanLength())) {
+                array.setByte(index - 1, booleanValue ? ArrayObject.BOOLEAN_TRUE_TAG : ArrayObject.BOOLEAN_FALSE_TAG);
+                return true;
+            }
+        } else if ((profile & BRANCH6) != 0 && array.isCharType()) {
+            if (value instanceof final Character charValue && !ArrayObject.isCharNilTag(charValue) && SqueakGuards.inBounds1(index, array.getCharLength())) {
+                array.setChar(index - 1, charValue);
+                return true;
+            }
+        } else if ((profile & BRANCH7) != 0 && array.isEmptyType()) {
+            if (SqueakGuards.inBounds1(index, array.getEmptyLength())) {
+                /* The first store selects the storage strategy (see ArrayObjectWriteNode). */
+                if (value instanceof final Long longValue && !ArrayObject.isLongNilTag(longValue)) {
+                    array.transitionFromEmptyToLongs();
+                    array.setLong(index - 1, longValue);
+                } else if (value instanceof final Double doubleValue && !ArrayObject.isDoubleNilTag(doubleValue)) {
+                    array.transitionFromEmptyToDoubles();
+                    array.setDouble(index - 1, doubleValue);
+                } else if (value instanceof final Boolean booleanValue) {
+                    array.transitionFromEmptyToBooleans();
+                    array.setByte(index - 1, booleanValue ? ArrayObject.BOOLEAN_TRUE_TAG : ArrayObject.BOOLEAN_FALSE_TAG);
+                } else if (value instanceof final Character charValue && !ArrayObject.isCharNilTag(charValue)) {
+                    array.transitionFromEmptyToChars();
+                    array.setChar(index - 1, charValue);
+                } else if (value != NilObject.SINGLETON) {
+                    array.transitionFromEmptyToObjects();
+                    array.setObject(index - 1, value);
+                }
+                return true;
+            }
+        } else {
+            return arrayAtPutForNewStorage(pc, array, index, value);
+        }
+        return false;
+    }
+
+    @InliningCutoff
+    private boolean arrayAtPutForNewStorage(final int pc, final ArrayObject array, final long index, final Object value) {
+        CompilerDirectives.transferToInterpreterAndInvalidate();
+        setActive(pc, arrayStorageBranch(array));
+        return arrayAtPut(pc, ALL_BRANCHES, array, index, value);
+    }
+
+    /** Returns the profile bit of the array's storage strategy. */
+    private static short arrayStorageBranch(final ArrayObject array) {
+        if (array.isObjectType()) {
+            return BRANCH2;
+        } else if (array.isLongType()) {
+            return BRANCH3;
+        } else if (array.isDoubleType()) {
+            return BRANCH4;
+        } else if (array.isBooleanType()) {
+            return BRANCH5;
+        } else if (array.isCharType()) {
+            return BRANCH6;
+        } else {
+            assert array.isEmptyType();
+            return BRANCH7;
+        }
+    }
+
+    /*
+     * Access to ByteStrings (primitives 63 and 64) and to ByteArrays and Bitmaps (primitives 60 and
+     * 61). As for Arrays, only the classes that were seen at a pc are checked there. The interpreter
+     * calls these methods instead of inlining them into the bytecode handlers, which keeps the
+     * handlers small for Arrays.
+     */
+
+    /**
+     * Pushes an element of a ByteString, ByteArray, or Bitmap like the primitive of {@code #at:}
+     * does.
+     *
+     * @return {@code false} if nothing was pushed and {@code #at:} must be sent
+     */
+    @InliningCutoff
+    private boolean pushNativeElement(final VirtualFrame frame, final int sp, final int pc, final short profile, final NativeObject object, final long index) {
+        final SqueakImageContext image = getContext();
+        if ((profile & BRANCH9) != 0 && object.hasSqueakClass(image.byteStringClass)) {
+            if (image.byteStringAt.findsPrimitive() && object.isByteType() && SqueakGuards.inBounds1(index, object.getByteLength())) {
+                push(frame, sp, (char) object.getByteUnsigned(index - 1));
+                return true;
+            }
+        } else if ((profile & BRANCH10) != 0 && object.hasSqueakClass(image.byteArrayClass)) {
+            if (image.byteArrayAt.findsPrimitive() && object.isByteType() && SqueakGuards.inBounds1(index, object.getByteLength())) {
+                push(frame, sp, (long) object.getByteUnsigned(index - 1));
+                return true;
+            }
+        } else if ((profile & BRANCH10) != 0 && object.hasSqueakClass(image.bitmapClass)) {
+            if (image.bitmapAt.findsPrimitive() && object.isIntType() && SqueakGuards.inBounds1(index, object.getIntLength())) {
+                push(frame, sp, Integer.toUnsignedLong(object.getInt(index - 1)));
+                return true;
+            }
+        } else if (nativeClassBranch(image, object) != 0) {
+            return pushNativeElementOfNewClass(frame, sp, pc, image, object, index);
+        }
+        return false;
+    }
+
+    private boolean pushNativeElementOfNewClass(final VirtualFrame frame, final int sp, final int pc, final SqueakImageContext image, final NativeObject object, final long index) {
+        CompilerDirectives.transferToInterpreterAndInvalidate();
+        setActive(pc, nativeClassBranch(image, object));
+        return pushNativeElement(frame, sp, pc, ALL_BRANCHES, object, index);
+    }
+
+    /**
+     * Stores into a ByteString, ByteArray, or Bitmap like the primitive of {@code #at:put:} does.
+     *
+     * @return {@code false} if nothing was stored and {@code #at:put:} must be sent
+     */
+    @InliningCutoff
+    private boolean nativeAtPut(final int pc, final short profile, final NativeObject object, final long index, final Object value) {
+        final SqueakImageContext image = getContext();
+        if ((profile & BRANCH9) != 0 && object.hasSqueakClass(image.byteStringClass)) {
+            if (value instanceof final Character charValue && charValue <= NativeObject.BYTE_MAX && image.byteStringAtPut.findsPrimitive() && object.isByteType() &&
+                            SqueakGuards.inBounds1(index, object.getByteLength())) {
+                object.setByte(index - 1, (byte) (char) charValue);
+                return true;
+            }
+        } else if ((profile & BRANCH10) != 0 && object.hasSqueakClass(image.byteArrayClass)) {
+            if (value instanceof final Long longValue && 0 <= longValue && longValue <= NativeObject.BYTE_MAX && image.byteArrayAtPut.findsPrimitive() && object.isByteType() &&
+                            SqueakGuards.inBounds1(index, object.getByteLength())) {
+                object.setByte(index - 1, (byte) (long) longValue);
+                return true;
+            }
+        } else if ((profile & BRANCH10) != 0 && object.hasSqueakClass(image.bitmapClass)) {
+            if (value instanceof final Long longValue && 0 <= longValue && longValue <= NativeObject.INTEGER_MAX && image.bitmapAtPut.findsPrimitive() && object.isIntType() &&
+                            SqueakGuards.inBounds1(index, object.getIntLength())) {
+                object.setInt(index - 1, (int) (long) longValue);
+                return true;
+            }
+        } else if (nativeClassBranch(image, object) != 0) {
+            return nativeAtPutForNewClass(pc, image, object, index, value);
+        }
+        return false;
+    }
+
+    private boolean nativeAtPutForNewClass(final int pc, final SqueakImageContext image, final NativeObject object, final long index, final Object value) {
+        CompilerDirectives.transferToInterpreterAndInvalidate();
+        setActive(pc, nativeClassBranch(image, object));
+        return nativeAtPut(pc, ALL_BRANCHES, object, index, value);
+    }
+
+    /** Returns the profile bit of the object's class, or 0 if its elements are not accessed here. */
+    private static short nativeClassBranch(final SqueakImageContext image, final NativeObject object) {
+        if (object.hasSqueakClass(image.byteStringClass)) {
+            return BRANCH9;
+        } else if (object.hasSqueakClass(image.byteArrayClass) || object.hasSqueakClass(image.bitmapClass)) {
+            return BRANCH10;
+        } else {
+            return 0;
+        }
     }
 
     protected final Object getErrorObject() {
