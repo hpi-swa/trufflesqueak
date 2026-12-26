@@ -457,7 +457,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Specialization
         protected final Object doFlush(final Object receiver) {
             final SqueakImageContext image = getContext();
-            image.flushMethodCache();
+            image.flushCaches();
             image.flushNamedPrimitives();
             return receiver;
         }
