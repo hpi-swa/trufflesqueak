@@ -109,6 +109,15 @@ public final class ArrayUtils {
         }
     }
 
+    public static boolean isAllZero(final byte[] array) {
+        for (final byte b : array) {
+            if (b != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static void fill(final byte[] array, final byte value) {
         try {
             Arrays.fill(array, value);
