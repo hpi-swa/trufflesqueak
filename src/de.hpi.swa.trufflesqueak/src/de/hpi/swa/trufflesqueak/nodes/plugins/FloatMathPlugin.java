@@ -45,6 +45,7 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     /* fdlibm: e_acosh.c */
+    @TruffleBoundary
     private static double acosh(final double x) {
         final int hx = highWord(x);
         if (hx < 0x3ff00000) { /* x < 1 */
@@ -67,6 +68,7 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     /* fdlibm: s_asinh.c */
+    @TruffleBoundary
     private static double asinh(final double x) {
         final int hx = highWord(x);
         final int ix = hx & 0x7fffffff;
@@ -92,6 +94,7 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     }
 
     /* fdlibm: e_atanh.c */
+    @TruffleBoundary
     private static double atanh(final double x) {
         final int hx = highWord(x);
         final int ix = hx & 0x7fffffff;
@@ -129,9 +132,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcCos")
     protected abstract static class PrimArcCosNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.acos(value));
+            return wrap(acos(value));
+        }
+
+        @TruffleBoundary
+        private static double acos(final double value) {
+            return StrictMath.acos(value);
         }
 
         @Specialization
@@ -144,7 +151,6 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcCosH")
     protected abstract static class PrimArcCosHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(acosh(value));
         }
@@ -159,9 +165,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcSin")
     protected abstract static class PrimArcSinNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.asin(value));
+            return wrap(asin(value));
+        }
+
+        @TruffleBoundary
+        private static double asin(final double value) {
+            return StrictMath.asin(value);
         }
 
         @Specialization
@@ -174,7 +184,6 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcSinH")
     protected abstract static class PrimArcSinHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(asinh(value));
         }
@@ -189,9 +198,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcTan")
     protected abstract static class PrimArcTanNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.atan(value));
+            return wrap(atan(value));
+        }
+
+        @TruffleBoundary
+        private static double atan(final double value) {
+            return StrictMath.atan(value);
         }
 
         @Specialization
@@ -204,7 +217,6 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcTanH")
     protected abstract static class PrimArcTanHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(atanh(value));
         }
@@ -219,9 +231,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveCos")
     protected abstract static class PrimCosNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.cos(value));
+            return wrap(cos(value));
+        }
+
+        @TruffleBoundary
+        private static double cos(final double value) {
+            return StrictMath.cos(value);
         }
 
         @Specialization
@@ -234,9 +250,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveCosH")
     protected abstract static class PrimCosHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.cosh(value));
+            return wrap(cosh(value));
+        }
+
+        @TruffleBoundary
+        private static double cosh(final double value) {
+            return StrictMath.cosh(value);
         }
 
         @Specialization
@@ -249,9 +269,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveExp")
     protected abstract static class PrimExpNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.exp(value));
+            return wrap(exp(value));
+        }
+
+        @TruffleBoundary
+        private static double exp(final double value) {
+            return StrictMath.exp(value);
         }
 
         @Specialization
@@ -264,7 +288,6 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveFractionalPart")
     protected abstract static class PrimFractionalPartNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
             return wrap(fractionalPart(value));
         }
@@ -279,9 +302,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveLog10")
     protected abstract static class PrimLog10Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.log10(value));
+            return wrap(log10(value));
+        }
+
+        @TruffleBoundary
+        private static double log10(final double value) {
+            return StrictMath.log10(value);
         }
 
         @Specialization
@@ -294,9 +321,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveLogN")
     protected abstract static class PrimLogNNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.log(value));
+            return wrap(log(value));
+        }
+
+        @TruffleBoundary
+        private static double log(final double value) {
+            return StrictMath.log(value);
         }
 
         @Specialization
@@ -309,9 +340,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveSin")
     protected abstract static class PrimSinNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.sin(value));
+            return wrap(sin(value));
+        }
+
+        @TruffleBoundary
+        private static double sin(final double value) {
+            return StrictMath.sin(value);
         }
 
         @Specialization
@@ -324,9 +359,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveSinH")
     protected abstract static class PrimSinHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.sinh(value));
+            return wrap(sinh(value));
+        }
+
+        @TruffleBoundary
+        private static double sinh(final double value) {
+            return StrictMath.sinh(value);
         }
 
         @Specialization
@@ -339,9 +378,8 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveSqrt")
     protected abstract static class PrimSqrtNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.sqrt(value));
+            return wrap(Math.sqrt(value));
         }
 
         @Specialization
@@ -354,9 +392,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveTan")
     protected abstract static class PrimTanNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.tan(value));
+            return wrap(tan(value));
+        }
+
+        @TruffleBoundary
+        private static double tan(final double value) {
+            return StrictMath.tan(value);
         }
 
         @Specialization
@@ -369,9 +411,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveTanH")
     protected abstract static class PrimTanHNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double value) {
-            return wrap(StrictMath.tanh(value));
+            return wrap(tanh(value));
+        }
+
+        @TruffleBoundary
+        private static double tanh(final double value) {
+            return StrictMath.tanh(value);
         }
 
         @Specialization
@@ -384,9 +430,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveArcTan2")
     protected abstract static class PrimArcTan2Node extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
-            return wrap(StrictMath.atan2(a, b));
+            return wrap(atan2(a, b));
+        }
+
+        @TruffleBoundary
+        private static double atan2(final double a, final double b) {
+            return StrictMath.atan2(a, b);
         }
 
         @Specialization
@@ -409,9 +459,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveHypot")
     protected abstract static class PrimHypotNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
-            return wrap(StrictMath.hypot(a, b));
+            return wrap(hypot(a, b));
+        }
+
+        @TruffleBoundary
+        private static double hypot(final double a, final double b) {
+            return StrictMath.hypot(a, b);
         }
 
         @Specialization
@@ -434,9 +488,13 @@ public final class FloatMathPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveRaisedToPower")
     protected abstract static class PrimRaisedToPowerNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
         @Specialization
-        @TruffleBoundary
         protected static final Object doDouble(@SuppressWarnings("unused") final Object receiver, final double a, final double b) {
-            return wrap(StrictMath.pow(a, b));
+            return wrap(pow(a, b));
+        }
+
+        @TruffleBoundary
+        private static double pow(final double a, final double b) {
+            return StrictMath.pow(a, b);
         }
 
         @Specialization
