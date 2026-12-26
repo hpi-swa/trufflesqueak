@@ -76,6 +76,15 @@ abstract class AbstractDispatchDirectNode extends AbstractNode {
         return false;
     }
 
+    final boolean hasValidClasses() {
+        for (final ClassEntry entry : classEntries) {
+            if (entry.assumption.isValid()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     final int getNumClasses() {
         return classEntries.length;
     }

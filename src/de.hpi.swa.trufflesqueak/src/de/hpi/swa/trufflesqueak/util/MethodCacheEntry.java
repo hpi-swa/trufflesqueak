@@ -7,17 +7,20 @@
 package de.hpi.swa.trufflesqueak.util;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
-import com.oracle.truffle.api.CompilerDirectives;
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 public final class MethodCacheEntry {
+
     private ClassObject classObject;
     private NativeObject selector;
     private Object result;
-    private CompiledCodeObject fallbackMethod;
+    private DispatchFailureResult dispatchFailure;
 
     public ClassObject getClassObject() {
         return classObject;
@@ -27,39 +30,59 @@ public final class MethodCacheEntry {
         return selector;
     }
 
-    public Object getResult() {
+    public boolean hasResult() {
+        return result != null;
+    }
+
+    /** Returns the cached result, {@link SqueakImageContext#NOT_FOUND} if absent, or {@code null} if empty. */
+    public Object getRawResult() {
         return result;
     }
 
-    public CompiledCodeObject getOrCreateFallbackMethod() {
-        if (fallbackMethod == null) {
-            fallbackMethod = createFallbackMethod();
-        }
-        return fallbackMethod;
+    public Object getResult() {
+        return result == SqueakImageContext.NOT_FOUND ? null : result;
     }
 
-    @CompilerDirectives.TruffleBoundary
-    private CompiledCodeObject createFallbackMethod() {
-        return classObject.resolveDispatchFailure(selector);
+    public boolean usesMethod(final CompiledCodeObject method) {
+        return result == method || (dispatchFailure != null && dispatchFailure.fallbackMethod() == method);
+    }
+
+    /**
+     * @param arity the number of arguments of the send, or
+     *            {@link DispatchFailureResult#NO_SHORTCUTS}
+     */
+    public DispatchFailureResult getOrCreateDispatchFailureResult(final int arity) {
+        if (dispatchFailure == null || dispatchFailure.arity() != arity) {
+            dispatchFailure = createDispatchFailureResult(arity);
+        }
+        return dispatchFailure;
+    }
+
+    @TruffleBoundary
+    private DispatchFailureResult createDispatchFailureResult(final int arity) {
+        return classObject.resolveDispatchFailure(selector, arity);
     }
 
     public void setResult(final Object object) {
-        result = object;
-        fallbackMethod = null;
+        final Object newResult = object == null ? SqueakImageContext.NOT_FOUND : object;
+        if (result != newResult) {
+            result = newResult;
+            dispatchFailure = null;
+        }
     }
 
     public void freeAndRelease() {
         classObject = null; /* Release the class, which may have been removed from the image. */
         selector = null; /* Mark it free. */
         result = null; /* Release the method. */
-        fallbackMethod = null;
+        dispatchFailure = null;
     }
 
     public MethodCacheEntry reuseFor(final ClassObject lookupClass, final NativeObject lookupSelector) {
         classObject = lookupClass;
         selector = lookupSelector;
         result = null;
-        fallbackMethod = null;
+        dispatchFailure = null;
         return this;
     }
 

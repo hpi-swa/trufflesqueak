@@ -11,12 +11,14 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
+import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
@@ -25,6 +27,7 @@ import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 
 @GenerateInline
 @GenerateCached(false)
+@ImportStatic(SqueakImageContext.class)
 public abstract class ResolveMethodNode extends AbstractNode {
 
     public abstract CompiledCodeObject execute(Node node, SqueakImageContext image, int expectedNumArgs, boolean canPrimFail, NativeObject selector, ClassObject receiverClass, Object lookupResult);
@@ -47,38 +50,35 @@ public abstract class ResolveMethodNode extends AbstractNode {
     }
 
     @SuppressWarnings("unused")
-    @Specialization(guards = "lookupResult == null")
+    @Specialization(guards = "lookupResult == NOT_FOUND")
     protected static final CompiledCodeObject doDispatchFailure(final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
                     final ClassObject receiverClass,
                     final Object lookupResult) {
         final MethodCacheEntry cacheEntry = image.findMethodCacheEntry(receiverClass, selector);
-        final CompiledCodeObject fallbackMethod = cacheEntry.getOrCreateFallbackMethod();
-        assert fallbackMethod.getNumArgs() == 1 : "Fallback method with unexpected number of arguments, got " + fallbackMethod.getNumArgs();
+        final DispatchFailureResult result = cacheEntry.getOrCreateDispatchFailureResult(expectedNumArgs);
+        final CompiledCodeObject fallbackMethod = result.fallbackMethod();
+        assert fallbackMethod.getNumArgs() == (result.isShortcut() ? expectedNumArgs + 1 : 1) : "Fallback method with unexpected number of arguments, got " + fallbackMethod.getNumArgs();
         return fallbackMethod;
     }
 
     @SuppressWarnings("unused")
-    @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
+    @Specialization(guards = {"targetObject != NOT_FOUND", "!isCompiledCodeObject(targetObject)"})
     protected static final CompiledCodeObject doObjectAsMethod(final Node node, final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
                     final ClassObject receiverClass,
                     final Object targetObject,
                     @Cached final SqueakObjectClassNode classNode) {
         final ClassObject targetObjectClass = classNode.executeLookup(node, targetObject);
 
-        final MethodCacheEntry oamCacheEntry = image.findMethodCacheEntry(targetObjectClass, image.runWithInSelector);
-        if (oamCacheEntry.getResult() == null) {
-            oamCacheEntry.setResult(targetObjectClass.lookupMethodInMethodDictSlow(image.runWithInSelector));
-        }
-
-        if (oamCacheEntry.getResult() instanceof final CompiledCodeObject runWithInMethod) {
+        final Object runWithInLookupResult = image.lookup(targetObjectClass, image.runWithInSelector);
+        if (runWithInLookupResult instanceof final CompiledCodeObject runWithInMethod) {
             assert runWithInMethod.getNumArgs() == 3 : "#run:with:in: with unexpected number of arguments, got " + runWithInMethod.getNumArgs();
             return runWithInMethod;
         } else {
             /*
              * Target object doesn't understand run:with:in: (or it resolved to another non-method
-             * object), so we fall back to unified DNU.
+             * object); the caller delegates to DispatchObjectAsMethodFallbackNode.
              */
-            return doDispatchFailure(image, 3, false, image.runWithInSelector, targetObjectClass, null);
+            return null;
         }
     }
 }

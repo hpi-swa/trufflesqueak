@@ -11,6 +11,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
+import java.util.function.Function;
 import java.util.List;
 
 import org.junit.Test;
@@ -20,6 +21,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
 import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 
 /**
@@ -29,10 +31,10 @@ import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 @SuppressWarnings("static-method")
 public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImage {
     /** Twelve receivers of twelve different classes. */
-    private static final String RECEIVERS = "{3. 'a'. #a. nil. true. false. $a. 1.5. Object new. Array new. OrderedCollection new. 1 -> 2}";
+    static final String RECEIVERS = "{3. 'a'. #a. nil. true. false. $a. 1.5. Object new. Array new. OrderedCollection new. 1 -> 2}";
 
     /** Defines {@code Object>>sender} with a single send of {@code probe} to its argument. */
-    private static void defineSender(final String sender, final String probe) {
+    static void defineSender(final String sender, final String probe) {
         patchMethod("Object", sender + ":", sender + ": x ^ x " + probe);
     }
 
@@ -40,23 +42,31 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         return (boolean) evaluate("(" + RECEIVERS + " collect: [:x | Object new " + sender + ": x]) = " + expectedResults);
     }
 
-    private static Dispatch0Node findSendNode(final String sender, final String probe) {
+    private static <T> T findSendNode(final String sender, final String probe, final Class<T> sendNodeClass, final Function<T, String> getSelector) {
         final CompiledCodeObject method = (CompiledCodeObject) evaluate("Object >> #" + sender + ":");
         context.enter();
         try {
             final RootNode rootNode = method.getCallTarget().getRootNode();
-            final List<Dispatch0Node> nodes = new ArrayList<>();
+            final List<T> nodes = new ArrayList<>();
             /* Send nodes are not regular children of the interpreter node. */
             NodeUtil.findAllNodeInstances(rootNode, AbstractInterpreterNode.class).getFirst().visitDataNodes(n -> {
-                if (n instanceof final Dispatch0Node sendNode) {
-                    nodes.add(sendNode);
+                if (sendNodeClass.isInstance(n)) {
+                    nodes.add(sendNodeClass.cast(n));
                 }
                 return true;
             });
-            return nodes.stream().filter(n -> n.getSelector().asStringUnsafe().equals(probe)).findFirst().orElseThrow();
+            return nodes.stream().filter(n -> getSelector.apply(n).equals(probe)).findFirst().orElseThrow();
         } finally {
             context.leave();
         }
+    }
+
+    static Dispatch0Node findSend0Node(final String sender, final String probe) {
+        return findSendNode(sender, probe, Dispatch0Node.class, n -> n.getSelector().asStringUnsafe());
+    }
+
+    static Dispatch1Node findSend1Node(final String sender, final String probe) {
+        return findSendNode(sender, probe, Dispatch1Node.class, n -> n.getSelector().asStringUnsafe());
     }
 
     @Test
@@ -64,7 +74,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         patchMethod("Object", "tsOneTarget", "tsOneTarget ^ 42");
         defineSender("tsSendOneTarget", "tsOneTarget");
         assertTrue((boolean) evaluate("({3. 'a'. #a. nil. Object new} collect: [:x | Object new tsSendOneTarget: x]) = #(42 42 42 42 42)"));
-        final Dispatch0Node node = findSendNode("tsSendOneTarget", "tsOneTarget");
+        final Dispatch0Node node = findSend0Node("tsSendOneTarget", "tsOneTarget");
         assertEquals(5, node.getNumCachedClasses());
         assertEquals(1, node.getNumCachedTargets());
         assertFalse(node.isMegamorphicLookup());
@@ -79,7 +89,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         for (int i = 0; i < 3; i++) {
             assertTrue(sendToAll("tsSendOverflow", "#(1 2 2 1 1 1 1 1 1 1 1 1)"));
         }
-        final Dispatch0Node node = findSendNode("tsSendOverflow", "tsOverflow");
+        final Dispatch0Node node = findSend0Node("tsSendOverflow", "tsOverflow");
         /* With too many classes, none is cached: all of them are looked up and cost the same. */
         assertEquals(0, node.getNumCachedClasses());
         assertEquals(2, node.getNumCachedTargets());
@@ -97,7 +107,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         for (int i = 0; i < 3; i++) {
             assertTrue(sendToAll("tsSendManyTargets", "#(1 2 3 4 5 6 7 8 0 9 10 0)"));
         }
-        final Dispatch0Node node = findSendNode("tsSendManyTargets", "tsManyTargets");
+        final Dispatch0Node node = findSend0Node("tsSendManyTargets", "tsManyTargets");
         /* With too many targets, none is cached: all sends use the megamorphic call. */
         assertEquals(0, node.getNumCachedTargets());
         assertTrue(node.isMegamorphicLookup());
@@ -117,7 +127,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         }
         defineSender("tsSendMegaCalls", "tsMegaCalls");
         assertTrue(sendToAll("tsSendMegaCalls", "#(1 2 2 3 4 5 6 7 0 8 9 0)"));
-        final Dispatch0Node node = findSendNode("tsSendMegaCalls", "tsMegaCalls");
+        final Dispatch0Node node = findSend0Node("tsSendMegaCalls", "tsMegaCalls");
         assertTrue(node.isMegamorphicCall());
         assertEquals(0, node.getNumCachedClasses());
         assertEquals(0, node.getNumCachedTargets());
@@ -143,7 +153,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         for (int i = 0; i < 2; i++) {
             assertTrue((boolean) evaluate(sendToAllOrZero + "#(1 2 2 0 0 0 0 3 0 0 0 0)"));
         }
-        final Dispatch0Node node = findSendNode("tsSendMegaLookup", "tsMegaLookup");
+        final Dispatch0Node node = findSend0Node("tsSendMegaLookup", "tsMegaLookup");
         assertTrue(node.isMegamorphicLookup());
         assertFalse(node.isMegamorphicCall());
         assertEquals(0, node.getNumCachedClasses());
@@ -174,7 +184,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         defineSender("tsSendMegaInPlace", "tsMegaInPlace");
         final String expected = "#(1 2 2 0 0 0 0 3 0 0 0 0)";
         assertTrue(sendToAll("tsSendMegaInPlace", expected));
-        final Dispatch0Node node = findSendNode("tsSendMegaInPlace", "tsMegaInPlace");
+        final Dispatch0Node node = findSend0Node("tsSendMegaInPlace", "tsMegaInPlace");
         assertTrue(node.isMegamorphicLookup());
         assertEquals(4, node.getNumCachedTargets());
 
@@ -213,7 +223,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         patchMethod("Object", "tsInstall", "tsInstall ^ 1");
         defineSender("tsSendInstall", "tsInstall");
         assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendInstall: x]) = #(1 1 1)"));
-        assertEquals(1, findSendNode("tsSendInstall", "tsInstall").getNumCachedTargets());
+        assertEquals(1, findSend0Node("tsSendInstall", "tsInstall").getNumCachedTargets());
         /* A new override in a subclass must be found by cached receiver classes. */
         patchMethod("Symbol", "tsInstall", "tsInstall ^ 2");
         assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendInstall: x]) = #(1 2 1)"));
@@ -257,7 +267,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         patchMethod("String", "tsRemovedTarget", "tsRemovedTarget ^ 2");
         defineSender("tsSendRemovedTarget", "tsRemovedTarget");
         assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendRemovedTarget: x]) = #(2 2 1)"));
-        final Dispatch0Node node = findSendNode("tsSendRemovedTarget", "tsRemovedTarget");
+        final Dispatch0Node node = findSend0Node("tsSendRemovedTarget", "tsRemovedTarget");
         assertEquals(2, node.getNumCachedTargets());
         assertEquals(0, node.getNumOutdatedTargets());
         evaluate("String removeSelectorSilently: #tsRemovedTarget");
@@ -277,7 +287,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         patchMethod("Object", "tsInstallMega", "tsInstallMega ^ 1");
         defineSender("tsSendInstallMega", "tsInstallMega");
         assertTrue(sendToAll("tsSendInstallMega", "#(1 1 1 1 1 1 1 1 1 1 1 1)"));
-        assertTrue(findSendNode("tsSendInstallMega", "tsInstallMega").isMegamorphicLookup());
+        assertTrue(findSend0Node("tsSendInstallMega", "tsInstallMega").isMegamorphicLookup());
         /* The first is a cached receiver class, the second is looked up in the method cache. */
         patchMethod("SmallInteger", "tsInstallMega", "tsInstallMega ^ 2");
         patchMethod("Association", "tsInstallMega", "tsInstallMega ^ 3");
@@ -298,7 +308,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
             patchMethod("String", "tsReinstall", "tsReinstall ^ " + i);
             assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendReinstall: x]) = #(" + i + " " + i + " 0)"));
         }
-        final Dispatch0Node node = findSendNode("tsSendReinstall", "tsReinstall");
+        final Dispatch0Node node = findSend0Node("tsSendReinstall", "tsReinstall");
         assertEquals(3, node.getNumCachedClasses());
         assertEquals(2, node.getNumCachedTargets());
         assertFalse(node.isMegamorphicLookup());
@@ -313,7 +323,7 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         patchMethod("Object", "tsSelective", "tsSelective ^ 1");
         defineSender("tsSendSelective", "tsSelective");
         assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendSelective: x]) = #(1 1 1)"));
-        final Dispatch0Node node = findSendNode("tsSendSelective", "tsSelective");
+        final Dispatch0Node node = findSend0Node("tsSendSelective", "tsSelective");
         assertEquals(3, node.getNumCachedClasses());
         /* A method in a class that is not on the lookup path of any cached class. */
         patchMethod("Association", "tsSelective", "tsSelective ^ 2");
@@ -404,5 +414,45 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
         for (int i = 0; i < 3; i++) {
             assertTrue((boolean) evaluate("(" + RECEIVERS + " collect: [:x | Object new tsPerformBad: x]) asSet asArray = #(#failed)"));
         }
+    }
+
+    /**
+     * Extended sends pass up to five arguments directly and more arguments in an array. The
+     * literals of the padding move the selectors out of the range of the short send bytecodes.
+     */
+    private static void assertExtendedSends(final String encoderClass) {
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| c |",
+                        "c := Object newSubclass.",
+                        "[CompiledMethod preferredBytecodeSetEncoderClass: " + encoderClass + ".",
+                        "    c compileSilently: 'tsArgs0 ^ 0'.",
+                        "    c compileSilently: 'tsArgs: a ^ a'.",
+                        "    c compileSilently: 'tsArgs: a b: b ^ a + b'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c ^ a + b + c'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d ^ a + b + c + d'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d e: e ^ a + b + c + d + e'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d e: e f: f ^ a + b + c + d + e + f'.",
+                        "    c compileSilently: 'tsArgs: a b: b c: c d: d e: e f: f g: g ^ a + b + c + d + e + f + g'.",
+                        "    c compileSilently: 'tsValue: aBlock b: b c: c ^ aBlock value: b + c'.",
+                        "    c compileSilently: 'tsSendAll | padding |",
+                        "        padding := {#p1. #p2. #p3. #p4. #p5. #p6. #p7. #p8}, {#p9. #p10. #p11. #p12. #p13. #p14. #p15. #p16}.",
+                        "        ^ {self tsArgs0. self tsArgs: 1. self tsArgs: 1 b: 2. self tsArgs: 1 b: 2 c: 3. self tsArgs: 1 b: 2 c: 3 d: 4.",
+                        "            self tsArgs: 1 b: 2 c: 3 d: 4 e: 5. self tsArgs: 1 b: 2 c: 3 d: 4 e: 5 f: 6. self tsArgs: 1 b: 2 c: 3 d: 4 e: 5 f: 6 g: 7}'.",
+                        "    c compileSilently: 'tsNonLocalReturn self tsValue: [:x | ^ x] b: 2 c: 3. ^ 0'.",
+                        "    c compileSilently: 'doesNotUnderstand: aMessage ^ aMessage arguments'.",
+                        "    c compileSilently: 'tsNotUnderstood ^ self tsMissing: 1 b: 2 c: 3']",
+                        "    ensure: [CompiledMethod preferredBytecodeSetEncoderClass: EncoderForSistaV1].",
+                        "((c >> #tsSendAll) encoderClass == " + encoderClass + ") and: [(1 to: 3) allSatisfy: [:i |",
+                        "    c new tsSendAll = #(0 1 3 6 10 15 21 28) and: [c new tsNonLocalReturn = 5 and: [c new tsNotUnderstood = #(1 2 3)]]]]")));
+    }
+
+    @Test
+    public void testExtendedSendsSistaV1() {
+        assertExtendedSends("EncoderForSistaV1");
+    }
+
+    @Test
+    public void testExtendedSendsV3PlusClosures() {
+        assertExtendedSends("EncoderForV3PlusClosures");
     }
 }

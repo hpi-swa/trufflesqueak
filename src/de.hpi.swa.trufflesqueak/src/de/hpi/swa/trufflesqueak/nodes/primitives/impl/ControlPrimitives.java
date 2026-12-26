@@ -67,6 +67,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectChangeClassOfToNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchObjectAsMethodFallbackNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.DispatchDirect0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.DispatchIndirect0Node;
@@ -96,6 +97,7 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.Dispatch
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.CreateFrameArgumentsForIndirectCallNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.DispatchResolvedNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.TryPrimitiveNaryNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchMessageFallbackNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.ResolveMethodNode;
@@ -476,12 +478,20 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final Object performGeneric(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject arguments, final ClassObject lookupClass,
                         final InheritsFromNode inheritsFromNode, final ResolveMethodNode methodNode, final ArrayObjectSizeNode sizeNode, final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         final TryPrimitiveNaryNode tryPrimitiveNode, final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                        final IndirectCallNode callNode, final Node node) {
+                        final IndirectCallNode callNode, final DispatchMessageFallbackNaryNode fallbackNode, final DispatchObjectAsMethodFallbackNode oamFallbackNode, final Node node) {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
                 final Object lookupResult = getContext(node).lookup(lookupClass, selector);
+                if (lookupResult == SqueakImageContext.NOT_FOUND) {
+                    /* The lookup did not start in the class of the receiver: no DNU shortcuts. */
+                    return fallbackNode.execute(frame, selector, receiver, getObjectArrayNode.execute(node, arguments), lookupClass);
+                }
                 final CompiledCodeObject method = methodNode.execute(node, getContext(node), sizeNode.execute(node, arguments), true, selector, lookupClass, lookupResult);
                 final Object[] argumentArray = getObjectArrayNode.execute(node, arguments);
-                final Object result = tryPrimitiveNode.execute(frame, method, receiver, argumentArray);
+                if (method == null) {
+                    return oamFallbackNode.execute(frame, selector, receiver, argumentArray, lookupResult);
+                }
+                /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
+                final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver, argumentArray) : null;
                 if (result != null) {
                     return result;
                 } else {
@@ -519,8 +529,14 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         @Megamorphic
         @Specialization(replaces = "doCached")
         protected final Object doIndirect(final VirtualFrame frame, final ClassObject lookupClass, final Object receiver, final Object[] arguments,
-                        @Cached final DispatchResolvedNaryNode dispatchNode) {
-            return dispatchNode.execute(frame, true, selector, receiver, arguments, lookupClass, getContext().lookup(lookupClass, selector));
+                        @Cached final DispatchResolvedNaryNode dispatchNode,
+                        @Cached final DispatchMessageFallbackNaryNode fallbackNode) {
+            final Object lookupResult = getContext().lookup(lookupClass, selector);
+            if (lookupResult == SqueakImageContext.NOT_FOUND) {
+                return fallbackNode.execute(frame, selector, receiver, arguments, lookupClass);
+            } else {
+                return dispatchNode.execute(frame, true, selector, receiver, arguments, lookupClass, lookupResult);
+            }
         }
     }
 
@@ -549,8 +565,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached final TryPrimitiveNaryNode tryPrimitiveNode,
                         @Cached final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                        @Cached final IndirectCallNode callNode) {
-            return performGeneric(frame, receiver, selector, arguments, lookupClass, inheritsFromNode, methodNode, sizeNode, getObjectArrayNode, tryPrimitiveNode, argumentsNode, callNode, node);
+                        @Cached final IndirectCallNode callNode,
+                        @Cached final DispatchMessageFallbackNaryNode fallbackNode,
+                        @Cached final DispatchObjectAsMethodFallbackNode oamFallbackNode) {
+            return performGeneric(frame, receiver, selector, arguments, lookupClass, inheritsFromNode, methodNode, sizeNode, getObjectArrayNode, tryPrimitiveNode, argumentsNode, callNode,
+                            fallbackNode, oamFallbackNode, node);
         }
     }
 
@@ -581,8 +600,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached final TryPrimitiveNaryNode tryPrimitiveNode,
                         @Cached final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                        @Cached final IndirectCallNode callNode) {
-            return performGeneric(frame, target, selector, arguments, lookupClass, inheritsFromNode, methodNode, sizeNode, getObjectArrayNode, tryPrimitiveNode, argumentsNode, callNode, node);
+                        @Cached final IndirectCallNode callNode,
+                        @Cached final DispatchMessageFallbackNaryNode fallbackNode,
+                        @Cached final DispatchObjectAsMethodFallbackNode oamFallbackNode) {
+            return performGeneric(frame, target, selector, arguments, lookupClass, inheritsFromNode, methodNode, sizeNode, getObjectArrayNode, tryPrimitiveNode, argumentsNode, callNode, fallbackNode,
+                            oamFallbackNode, node);
         }
     }
 
