@@ -24,6 +24,7 @@ import de.hpi.swa.trufflesqueak.nodes.plugins.FloatArrayPlugin;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive1;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2;
 import de.hpi.swa.trufflesqueak.nodes.primitives.SqueakPrimitive;
 
 @SuppressWarnings("static-method")
@@ -90,6 +91,16 @@ public final class FloatArrayPluginTest extends AbstractSqueakTestCaseWithDummyI
         assertEquals(false, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f, 2.0f)));
         assertEquals(false, equal.execute(null, floatArray(1.0f, 2.5f), floatArray(1.0f)));
         assertEquals(false, equal.execute(null, floatArray(Float.NaN), floatArray(Float.NaN)));
+    }
+
+    @Test
+    public void testAtPutAnswersArgument() {
+        final Primitive2 atPut = (Primitive2) newPrimitive("primitiveAtPut");
+        final NativeObject receiver = floatArray(0.0f, 0.0f);
+        assertEquals(3L, atPut.execute(null, receiver, 1L, 3L));
+        final FloatObject nan = FloatObject.valueOf(Double.NaN);
+        assertSame(nan, atPut.execute(null, receiver, 2L, nan));
+        assertArrayEquals(toBits(3.0f, Float.NaN), receiver.getIntStorage());
     }
 
     /* Mirrors FloatArrayPlugin>>primitiveNormalize of the OpenSmalltalk VM. */
