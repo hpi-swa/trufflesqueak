@@ -54,6 +54,8 @@ import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 
 public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
+    /* Larger results are left to BigInteger, which rejects what it cannot represent. */
+    private static final int MAX_SHIFT_RESULT_BYTES = 1 << 24;
     private static final Field BIG_INTEGER_MAG_FIELD = ReflectionUtils.lookupField(BigInteger.class, "mag");
     private static final Constructor<?> BIG_INTEGER_INT_ARRAY_INT_CTOR = ReflectionUtils.lookupConstructor(BigInteger.class, int[].class, int.class);
 
@@ -907,7 +909,65 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
 
     @TruffleBoundary
     public static int compareTo(final SqueakImageContext image, final NativeObject lhs, final NativeObject rhs) {
-        return toBigInteger(image, lhs).compareTo(toBigInteger(image, rhs));
+        final byte[] lhsBytes = lhs.getByteStorage();
+        final byte[] rhsBytes = rhs.getByteStorage();
+        final int lhsLength = magnitudeLength(lhsBytes);
+        final int rhsLength = magnitudeLength(rhsBytes);
+        final boolean lhsNegative = image.isLargeNegativeInteger(lhs);
+        final int result;
+        if (lhsNegative != image.isLargeNegativeInteger(rhs)) {
+            result = lhsLength == 0 && rhsLength == 0 ? 0 : lhsNegative ? -1 : 1;
+        } else {
+            final int magnitudeResult = compareMagnitudes(lhsBytes, lhsLength, rhsBytes, rhsLength);
+            result = lhsNegative ? -magnitudeResult : magnitudeResult;
+        }
+        assert result == toBigInteger(image, lhs).compareTo(toBigInteger(image, rhs));
+        return result;
+    }
+
+    /** The number of bytes without the leading zero bytes of a large integer that is not normalized. */
+    private static int magnitudeLength(final byte[] bytes) {
+        int length = bytes.length;
+        while (length > 0 && bytes[length - 1] == 0) {
+            length--;
+        }
+        return length;
+    }
+
+    private static int compareMagnitudes(final byte[] lhs, final int lhsLength, final byte[] rhs, final int rhsLength) {
+        if (lhsLength != rhsLength) {
+            return lhsLength < rhsLength ? -1 : 1;
+        }
+        for (int i = lhsLength - 1; i >= 0; i--) {
+            final int difference = (lhs[i] & 0xFF) - (rhs[i] & 0xFF);
+            if (difference != 0) {
+                return difference < 0 ? -1 : 1;
+            }
+        }
+        return 0;
+    }
+
+    /** The lowest 64 bits of the magnitude. */
+    private static long lowMagnitudeBits(final byte[] bytes) {
+        long result = 0;
+        for (int i = Math.min(bytes.length, Long.BYTES) - 1; i >= 0; i--) {
+            result = result << Byte.SIZE | bytes[i] & 0xFF;
+        }
+        return result;
+    }
+
+    /**
+     * Combines the lowest 64 bits of a large positive integer with a non-negative long on a copy of
+     * its bytes ({@code isXor}: xor, otherwise or). No two's complement is involved for these
+     * signs, so there is no need for a BigInteger.
+     */
+    private static Object xorOrOrWithNonNegative(final SqueakImageContext image, final long lhs, final NativeObject rhs, final boolean isXor) {
+        assert lhs >= 0 && image.isLargePositiveInteger(rhs);
+        final byte[] rhsBytes = rhs.getByteStorage();
+        final byte[] bytes = Arrays.copyOf(rhsBytes, Math.max(rhsBytes.length, Long.BYTES));
+        final long low = lowMagnitudeBits(rhsBytes);
+        VarHandleUtils.putLong(bytes, 0, isXor ? low ^ lhs : low | lhs);
+        return normalize(image, bytes, false);
     }
 
     public static int compareTo(final SqueakImageContext image, final NativeObject lhs, final long rhs) {
@@ -946,6 +1006,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
 
     @TruffleBoundary
     public static Object and(final SqueakImageContext image, final NativeObject lhs, final long rhs) {
+        if (rhs >= 0 && image.isLargePositiveInteger(lhs)) {
+            final long result = lowMagnitudeBits(lhs.getByteStorage()) & rhs;
+            assert and(image, toBigInteger(image, lhs), BigInteger.valueOf(rhs)).equals(result);
+            return result;
+        }
         return and(image, toBigInteger(image, lhs), BigInteger.valueOf(rhs));
     }
 
@@ -955,6 +1020,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
 
     @TruffleBoundary
     public static Object or(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
+        if (lhs >= 0 && image.isLargePositiveInteger(rhs)) {
+            final Object result = xorOrOrWithNonNegative(image, lhs, rhs, false);
+            assert sameInteger(image, result, toBigInteger(image, rhs).or(BigInteger.valueOf(lhs)));
+            return result;
+        }
         return or(image, BigInteger.valueOf(lhs), toBigInteger(image, rhs));
     }
 
@@ -969,6 +1039,11 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
 
     @TruffleBoundary
     public static Object xor(final SqueakImageContext image, final long lhs, final NativeObject rhs) {
+        if (lhs >= 0 && image.isLargePositiveInteger(rhs)) {
+            final Object result = xorOrOrWithNonNegative(image, lhs, rhs, true);
+            assert sameInteger(image, result, toBigInteger(image, rhs).xor(BigInteger.valueOf(lhs)));
+            return result;
+        }
         return xor(image, BigInteger.valueOf(lhs), toBigInteger(image, rhs));
     }
 
@@ -981,8 +1056,66 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
         return normalize(image, lhs.xor(rhs));
     }
 
+    /**
+     * Shifts the magnitude by {@code shiftCount} bits (to the right if negative) and keeps the sign.
+     * Works on the bytes directly, a BigInteger would be created only to be converted back.
+     */
     @TruffleBoundary
     public static Object shiftLeft(final SqueakImageContext image, final NativeObject value, final int shiftCount) {
+        final byte[] bytes = value.getByteStorage();
+        final int length = magnitudeLength(bytes);
+        final boolean isNegative = image.isLargeNegativeInteger(value);
+        final Object result;
+        if (length == 0 || shiftCount == 0) {
+            result = normalize(image, bytes.clone(), isNegative);
+        } else if (shiftCount > 0) {
+            final int byteShift = shiftCount >>> 3;
+            final int bitShift = shiftCount & 7;
+            final long newLength = (long) length + byteShift + (bitShift != 0 ? 1 : 0);
+            if (newLength > MAX_SHIFT_RESULT_BYTES) {
+                return shiftLeftSlow(image, value, shiftCount); // fails if not representable
+            }
+            final byte[] shifted = new byte[(int) newLength];
+            if (bitShift == 0) {
+                System.arraycopy(bytes, 0, shifted, byteShift, length);
+            } else {
+                int carry = 0;
+                for (int i = 0; i < length; i++) {
+                    final int bits = (bytes[i] & 0xFF) << bitShift | carry;
+                    shifted[i + byteShift] = (byte) bits;
+                    carry = bits >>> Byte.SIZE;
+                }
+                shifted[length + byteShift] = (byte) carry;
+            }
+            result = normalize(image, shifted, isNegative);
+        } else {
+            final long rightShift = -(long) shiftCount;
+            final long byteShift = rightShift >>> 3;
+            final int bitShift = (int) (rightShift & 7);
+            if (byteShift >= length) {
+                result = 0L;
+            } else {
+                final int offset = (int) byteShift;
+                final byte[] shifted = new byte[length - offset];
+                for (int i = 0; i < shifted.length; i++) {
+                    final int low = (bytes[i + offset] & 0xFF) >>> bitShift;
+                    final int high = i + offset + 1 < length ? (bytes[i + offset + 1] & 0xFF) << Byte.SIZE - bitShift : 0;
+                    shifted[i] = (byte) (low | high);
+                }
+                result = normalize(image, shifted, isNegative);
+            }
+        }
+        assert sameInteger(image, result, shiftLeftSlow(image, value, shiftCount));
+        return result;
+    }
+
+    private static boolean sameInteger(final SqueakImageContext image, final Object actual, final Object expected) {
+        final BigInteger actualInteger = actual instanceof final Long l ? BigInteger.valueOf(l) : toBigInteger(image, (NativeObject) actual);
+        final BigInteger expectedInteger = expected instanceof final BigInteger b ? b : expected instanceof final Long l ? BigInteger.valueOf(l) : toBigInteger(image, (NativeObject) expected);
+        return actualInteger.equals(expectedInteger) && (actual instanceof Long) == actualInteger.bitLength() < Long.SIZE;
+    }
+
+    private static Object shiftLeftSlow(final SqueakImageContext image, final NativeObject value, final int shiftCount) {
         final BigInteger integer = toBigInteger(image, value);
         final BigInteger result;
         try {
