@@ -307,8 +307,9 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
         }
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
-        protected static final double doAtPutIntLong(final NativeObject receiver, final long index, final long value) {
-            return doAtPutInt(receiver, index, value);
+        protected static final long doAtPutIntLong(final NativeObject receiver, final long index, final long value) {
+            doAtPutInt(receiver, index, value);
+            return value; // answer the argument
         }
 
         @Specialization(guards = {"receiver.isIntType()", "inBounds1(index, receiver.getIntLength())"})
@@ -324,8 +325,9 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
         }
 
         @Specialization(guards = {"receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
-        protected static final double doAtPutLongLong(final NativeObject receiver, final long index, final long value) {
-            return doAtPutLong(receiver, index, value);
+        protected static final long doAtPutLongLong(final NativeObject receiver, final long index, final long value) {
+            doAtPutLong(receiver, index, value);
+            return value; // answer the argument
         }
 
         @Specialization(guards = {"receiver.isLongType()", "inBounds1(index, receiver.getLongLength())"})
