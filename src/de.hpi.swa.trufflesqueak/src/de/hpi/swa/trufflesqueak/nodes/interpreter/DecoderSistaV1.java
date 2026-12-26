@@ -134,9 +134,9 @@ public final class DecoderSistaV1 extends AbstractDecoder {
             case 245 -> "storeIntoTemp: ";
             case 246, 247 -> "unknown";
             case 248 -> {
-                final int j = bytecode[index + 2] & 31;
-                final int primitiveIndex = Byte.toUnsignedInt(bytecode[index + 1]) + (j << 8);
-                yield "callPrimitive: " + primitiveIndex;
+                final int i = Byte.toUnsignedInt(bytecode[index + 1]);
+                final int j = Byte.toUnsignedInt(bytecode[index + 2]);
+                yield isInlinePrimitive(bytecode, index) ? "callInlinePrimitive: " + (i + ((j & 31) << 8)) : "callPrimitive: " + (i + (j << 8));
             }
             case 249 -> "pushFullClosure: (self literalAt: ?) numCopied: ? numArgs: ?";
             case 250 -> "closureNumCopied: ? numArgs: ? bytes ? to ?";
@@ -384,14 +384,10 @@ public final class DecoderSistaV1 extends AbstractDecoder {
 
             case 0xF6, 0xF7 -> throw SqueakException.create("Not a bytecode:", b);
             case 0xF8 -> {
-                final int i = Byte.toUnsignedInt(bc[indexWithExt + 1]);
-                final int j = bc[indexWithExt + 2] & 31;
-                final int primitiveIndex = i + (j << 8);
-                assert 1 <= primitiveIndex && primitiveIndex < 32767 : "primitiveIndex out of range";
-                if (primitiveIndex < 1000) {
-                    yield sp;
+                if (isInlinePrimitive(bc, indexWithExt)) {
+                    throw SqueakException.create("Not yet implemented for inline prim");
                 }
-                throw SqueakException.create("Not yet implemented for inline prim");
+                yield sp;
             }
             case 0xF9 -> {
                 final byte byteB = bc[indexWithExt + 2];
@@ -415,6 +411,15 @@ public final class DecoderSistaV1 extends AbstractDecoder {
                 }
             }
         };
+    }
+
+    /**
+     * The call primitive bytecode at the start of a method names the primitive of the method. Its
+     * index uses all 16 bits of the operand and it has no stack effect. Anywhere else, the high bit
+     * of the second operand byte marks an inline primitive.
+     */
+    private static boolean isInlinePrimitive(final byte[] bc, final int index) {
+        return index > 0 && bc[index + 2] < 0;
     }
 
     private static int jumpAndResetStackAfterBranchOrReturn(final byte[] joins, final int pc, final int sp, final int delta) {

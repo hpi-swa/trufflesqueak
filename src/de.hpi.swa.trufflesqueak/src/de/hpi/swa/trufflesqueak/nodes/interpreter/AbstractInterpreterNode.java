@@ -556,12 +556,19 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         }
     }
 
-    protected final SqueakException sendMustBeBooleanInInterpreter(final VirtualFrame frame, final int pc, final int sp, final Object stackValue) {
+    /**
+     * Sends {@code mustBeBoolean} to the non-Boolean value of a conditional jump. The default
+     * implementation in the image rewinds the sending context to just before the jump and never
+     * returns here (the context is resumed after the modification). If an implementation returns
+     * normally, execution continues after the jump (the fall-through case) as in the
+     * OpenSmalltalk VM. The result is dropped: the OpenSmalltalk VM leaves it on the stack, where
+     * compiler-generated code does not expect it.
+     */
+    protected final void sendMustBeBooleanInInterpreter(final VirtualFrame frame, final int pc, final int sp, final Object stackValue) {
         CompilerDirectives.transferToInterpreter();
         FrameAccess.externalizePCAndSP(frame, pc, sp);
         final SqueakImageContext image = getContext();
         image.mustBeBooleanSelector.executeAsSymbolSlow(image, frame, stackValue);
-        throw SqueakException.create("Should not be reached");
     }
 
     protected static final RuntimeException unknownBytecode() {

@@ -14,7 +14,6 @@ import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
-import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.SEMAPHORE;
@@ -94,9 +93,14 @@ public abstract class SignalSemaphoreForInterruptNode extends AbstractNode {
         }
     }
 
-    @Specialization
-    protected static final PointersObject doNothing(@SuppressWarnings("unused") final NilObject nil, final PointersObject nextActiveProcess,
+    /** Like the OpenSmalltalkVM, ignore everything that is not a Semaphore. */
+    @Specialization(guards = "!isSemaphoreObject(notASemaphore)")
+    protected static final PointersObject doNothing(@SuppressWarnings("unused") final Object notASemaphore, final PointersObject nextActiveProcess,
                     @SuppressWarnings("unused") final boolean nextActiveProcessYields) {
         return nextActiveProcess;
+    }
+
+    protected final boolean isSemaphoreObject(final Object object) {
+        return object instanceof final PointersObject pointersObject && isSemaphore(pointersObject);
     }
 }

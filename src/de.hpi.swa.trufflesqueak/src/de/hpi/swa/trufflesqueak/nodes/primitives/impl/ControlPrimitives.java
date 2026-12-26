@@ -301,7 +301,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 85)
     protected abstract static class PrimSignalNode extends AbstractPrimitiveWithFrameNode implements Primitive0WithFallback {
-        @Specialization(guards = "isSemaphore(receiver)")
+        @Specialization(guards = "isKindOfSemaphore(receiver)")
         protected static final Object doSignal(final VirtualFrame frame, final PointersObject receiver,
                         @Cached final SignalSemaphoreNode signalSemaphoreNode) {
             if (signalSemaphoreNode.executeSignal(frame, receiver)) {
@@ -316,16 +316,14 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 86)
     protected abstract static class PrimWaitNode extends AbstractPrimitiveWithFrameNode implements Primitive0WithFallback {
-        @Specialization
-        @SuppressWarnings("truffle-static-method")
-        protected final PointersObject doWaitExcessSignals(final VirtualFrame frame, final PointersObject receiver,
+        @Specialization(guards = "isKindOfSemaphore(receiver)")
+        protected static final PointersObject doWaitExcessSignals(final VirtualFrame frame, final PointersObject receiver,
                         @Bind final Node node,
                         @Cached final AbstractPointersObjectReadNode pointersReadNode,
                         @Cached final AbstractPointersObjectWriteNode writeNode,
                         @Cached final AddLastLinkToListNode addLastLinkToListNode,
                         @Cached final WakeHighestPriorityNode wakeHighestPriorityNode,
                         @Cached final GetActiveProcessNode getActiveProcessNode) {
-            assert isSemaphore(receiver);
             final long excessSignals = pointersReadNode.executeLong(receiver, SEMAPHORE.EXCESS_SIGNALS);
             if (excessSignals > 0) {
                 writeNode.execute(receiver, SEMAPHORE.EXCESS_SIGNALS, excessSignals - 1);
@@ -920,11 +918,11 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             final ArrayObject processLists = pointersReadNode.executeArray(scheduler, PROCESS_SCHEDULER.PROCESS_LISTS);
             final PointersObject processList = (PointersObject) arrayReadNode.execute(node, processLists, priority - 1);
             if (processList.isEmptyList(pointersReadNode)) {
-                return NilObject.SINGLETON;
+                return scheduler;
             }
             addLastLinkToListNode.execute(activeProcess, processList);
             wakeHighestPriorityNode.executeWake(frame);
-            FrameAccess.pushToStack(frame, NilObject.SINGLETON);
+            FrameAccess.pushToStack(frame, scheduler);
             throw ProcessSwitch.SINGLETON;
         }
     }
@@ -1039,7 +1037,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
     @ImportStatic(MUTEX.class)
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 187)
-    protected abstract static class PrimTestAndSetOwnershipOfCriticalSectionNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
+    protected abstract static class PrimTestAndSetOwnershipOfCriticalSection1Node extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
         protected static final Object doTestAndSet(final PointersObject rcvrMutex,
                         @Bind final Node node,
@@ -1048,29 +1046,42 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         @Cached final TestAndSetOwnershipOfCriticalSectionNode testAndSetOwnershipOfCriticalSectionNode) {
             return testAndSetOwnershipOfCriticalSectionNode.execute(node, rcvrMutex, readNode.execute(rcvrMutex, MUTEX.OWNER), getActiveProcessNode.execute(node));
         }
+    }
 
-        @GenerateInline
-        @GenerateCached(false)
-        protected abstract static class TestAndSetOwnershipOfCriticalSectionNode extends AbstractNode {
-            protected abstract Object execute(Node node, PointersObject mutex, Object mutexOwner, PointersObject activeProcess);
+    @GenerateInline
+    @GenerateCached(false)
+    protected abstract static class TestAndSetOwnershipOfCriticalSectionNode extends AbstractNode {
+        protected abstract Object execute(Node node, PointersObject mutex, Object mutexOwner, PointersObject activeProcess);
 
-            @Specialization
-            protected static final boolean doNilOwner(final PointersObject mutex, final NilObject owner, final PointersObject activeProcess,
-                            @Cached final AbstractPointersObjectWriteNode writeNode) {
-                return EnterCriticalSectionNode.doEnterNilOwner(mutex, owner, activeProcess, writeNode);
-            }
+        @Specialization
+        protected static final boolean doNilOwner(final PointersObject mutex, final NilObject owner, final PointersObject activeProcess,
+                        @Cached final AbstractPointersObjectWriteNode writeNode) {
+            return EnterCriticalSectionNode.doEnterNilOwner(mutex, owner, activeProcess, writeNode);
+        }
 
-            @SuppressWarnings("unused")
-            @Specialization(guards = {"owner == activeProcess"})
-            protected static final boolean doOwnerIsActiveProcess(final PointersObject mutex, final PointersObject owner, final PointersObject activeProcess) {
-                return BooleanObject.TRUE;
-            }
+        @SuppressWarnings("unused")
+        @Specialization(guards = {"owner == activeProcess"})
+        protected static final boolean doOwnerIsActiveProcess(final PointersObject mutex, final PointersObject owner, final PointersObject activeProcess) {
+            return BooleanObject.TRUE;
+        }
 
-            @SuppressWarnings("unused")
-            @Fallback
-            protected static final Object doFallback(final PointersObject rcvrMutex, final Object owner, final PointersObject activeProcess) {
-                return NilObject.SINGLETON;
-            }
+        @SuppressWarnings("unused")
+        @Fallback
+        protected static final Object doFallback(final PointersObject rcvrMutex, final Object owner, final PointersObject activeProcess) {
+            return NilObject.SINGLETON;
+        }
+    }
+
+    @ImportStatic(MUTEX.class)
+    @GenerateNodeFactory
+    @SqueakPrimitive(indices = 187)
+    protected abstract static class PrimTestAndSetOwnershipOfCriticalSection2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
+        @Specialization
+        protected static final Object doTestAndSet(final PointersObject rcvrMutex, final PointersObject effectiveProcess,
+                        @Bind final Node node,
+                        @Cached final AbstractPointersObjectReadNode readNode,
+                        @Cached final TestAndSetOwnershipOfCriticalSectionNode testAndSetOwnershipOfCriticalSectionNode) {
+            return testAndSetOwnershipOfCriticalSectionNode.execute(node, rcvrMutex, readNode.execute(rcvrMutex, MUTEX.OWNER), effectiveProcess);
         }
     }
 

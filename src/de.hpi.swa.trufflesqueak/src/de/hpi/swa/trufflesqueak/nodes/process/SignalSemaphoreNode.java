@@ -49,7 +49,7 @@ public abstract class SignalSemaphoreNode extends AbstractNode {
 
     public abstract boolean executeSignal(VirtualFrame frame, Object semaphoreOrNil);
 
-    @Specialization(guards = {"isSemaphore(semaphore)", "semaphore.isEmptyList(readNode)"}, limit = "1")
+    @Specialization(guards = {"isKindOfSemaphore(semaphore)", "semaphore.isEmptyList(readNode)"}, limit = "1")
     protected static final boolean doSignalEmpty(final PointersObject semaphore,
                     @Exclusive @Cached final AbstractPointersObjectReadNode readNode,
                     @Exclusive @Cached final AbstractPointersObjectWriteNode writeNode) {
@@ -57,7 +57,7 @@ public abstract class SignalSemaphoreNode extends AbstractNode {
         return false;
     }
 
-    @Specialization(guards = {"isSemaphore(semaphore)", "!semaphore.isEmptyList(readNode)"}, limit = "1")
+    @Specialization(guards = {"isKindOfSemaphore(semaphore)", "!semaphore.isEmptyList(readNode)"}, limit = "1")
     protected static final boolean doSignal(final VirtualFrame frame, final PointersObject semaphore,
                     @Exclusive @Cached final AbstractPointersObjectReadNode readNode,
                     @Exclusive @Cached final AbstractPointersObjectWriteNode writeNode,

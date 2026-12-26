@@ -687,7 +687,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 pc += calculateShortOffset(b);
                             }
                         } else {
-                            throw sendMustBeBooleanInInterpreter(frame, pc, sp, stackValue);
+                            sendMustBeBooleanInInterpreter(frame, pc, sp, stackValue);
                         }
                         break;
                     }
@@ -737,7 +737,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 pc += offset;
                             }
                         } else {
-                            throw sendMustBeBooleanInInterpreter(frame, pc, sp, stackValue);
+                            sendMustBeBooleanInInterpreter(frame, pc, sp, stackValue);
                         }
                         break;
                     }
@@ -749,7 +749,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                                 pc += offset;
                             }
                         } else {
-                            throw sendMustBeBooleanInInterpreter(frame, pc, sp, stackValue);
+                            sendMustBeBooleanInInterpreter(frame, pc, sp, stackValue);
                         }
                         break;
                     }
