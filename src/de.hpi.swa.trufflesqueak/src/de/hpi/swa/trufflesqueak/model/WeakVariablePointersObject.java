@@ -6,17 +6,14 @@
  */
 package de.hpi.swa.trufflesqueak.model;
 
-import java.lang.ref.ReferenceQueue;
-import java.lang.ref.WeakReference;
-
 import org.graalvm.collections.EconomicMap;
 import org.graalvm.collections.Equivalence;
 import org.graalvm.collections.UnmodifiableEconomicMap;
 
 import com.oracle.truffle.api.CompilerAsserts;
-import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+import com.oracle.truffle.api.utilities.TruffleWeakReference;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
@@ -44,13 +41,13 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
         final int numVariableSlots = chunk.getWordSize() - instSize;
         variablePart = new Object[numVariableSlots];
         /* Share weak-reference wrappers for repeated references to the same Smalltalk object. */
-        final EconomicMap<AbstractSqueakObjectWithHash, WeakRef> weakRefs = EconomicMap.create(Equivalence.IDENTITY);
+        final EconomicMap<AbstractSqueakObjectWithHash, TruffleWeakReference<AbstractSqueakObject>> weakRefs = EconomicMap.create(Equivalence.IDENTITY);
         for (int i = 0; i < numVariableSlots; i++) {
             final Object value = chunk.getPointer(instSize + i);
             if (value instanceof final AbstractSqueakObjectWithHash o) {
-                WeakRef weakRef = weakRefs.get(o);
+                TruffleWeakReference<AbstractSqueakObject> weakRef = weakRefs.get(o);
                 if (weakRef == null) {
-                    weakRef = new WeakRef(o, image.weakPointersQueue);
+                    weakRef = new TruffleWeakReference<>(o, image.weakPointersQueue);
                     weakRefs.put(o, weakRef);
                 }
                 variablePart[i] = weakRef;
@@ -62,10 +59,10 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
 
     public Object getFromWeakVariablePart(final Node node, final long index, final InlinedConditionProfile weakRefProfile) {
         final Object value = getObjectFromVariablePart(index);
-        if (weakRefProfile.profile(node, value instanceof WeakRef)) {
-            final AbstractSqueakObject referent = ((WeakRef) value).get();
+        if (weakRefProfile.profile(node, value instanceof TruffleWeakReference<?>)) {
+            final Object referent = ((TruffleWeakReference<?>) value).get();
             if (referent == null) {
-                /* Drop the cleared WeakRef so that it does not linger until the slot is overwritten. */
+                /* Drop the cleared weak reference so that it does not linger until the slot is overwritten. */
                 putObjectFromVariablePart(index, NilObject.SINGLETON);
                 return NilObject.SINGLETON;
             } else {
@@ -79,7 +76,7 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
 
     public void putIntoWeakVariablePart(final Node node, final long index, final Object value, final SqueakImageContext image, final InlinedConditionProfile profile) {
         putObjectFromVariablePart(index,
-                        profile.profile(node, value instanceof AbstractSqueakObjectWithHash) ? new WeakRef((AbstractSqueakObjectWithHash) value, image.weakPointersQueue) : value);
+                        profile.profile(node, value instanceof AbstractSqueakObjectWithHash) ? new TruffleWeakReference<>((AbstractSqueakObjectWithHash) value, image.weakPointersQueue) : value);
     }
 
     @Override
@@ -89,7 +86,7 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
 
     private boolean variablePartPointsTo(final Object thang) {
         for (final Object value : variablePart) {
-            if (value == thang || value instanceof final WeakRef o && o.get() == thang) {
+            if (value == thang || value instanceof final TruffleWeakReference<?> o && o.get() == thang) {
                 return true;
             }
         }
@@ -100,10 +97,10 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
     public void pointersBecomeOneWay(final UnmodifiableEconomicMap<Object, Object> fromToMap) {
         super.pointersBecomeOneWay(fromToMap);
         for (int i = 0; i < variablePart.length; i++) {
-            if (variablePart[i] instanceof final WeakRef weakRef &&
+            if (variablePart[i] instanceof final TruffleWeakReference<?> weakRef &&
                             weakRef.get() instanceof final AbstractSqueakObjectWithClassAndHash object &&
                             fromToMap.get(object) instanceof final AbstractSqueakObjectWithClassAndHash replacement) {
-                variablePart[i] = new WeakRef(replacement, replacement.getSqueakClass().getImage().weakPointersQueue);
+                variablePart[i] = new TruffleWeakReference<>(replacement, replacement.getSqueakClass().getImage().weakPointersQueue);
             }
         }
     }
@@ -129,22 +126,5 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
     public String toString() {
         CompilerAsserts.neverPartOfCompilation();
         return "a " + getSqueakClassName() + " @" + Integer.toHexString(hashCode()) + " of size " + variablePart.length;
-    }
-
-    /*
-     * Final WeakReference subclass with boundaries because its methods should not be called on the
-     * fast-path.
-     */
-    private static final class WeakRef extends WeakReference<AbstractSqueakObject> {
-        @TruffleBoundary
-        private WeakRef(final AbstractSqueakObject referent, final ReferenceQueue<? super AbstractSqueakObject> q) {
-            super(referent, q);
-        }
-
-        @Override
-        @TruffleBoundary
-        public AbstractSqueakObject get() {
-            return super.get();
-        }
     }
 }
