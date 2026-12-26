@@ -138,9 +138,17 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
             image.objectGraphUtils.unfollow();
             /* Push true on stack for saved snapshot. */
             thisContext.push(BooleanObject.TRUE);
-            SqueakImageWriter.write(getContext(), thisContext);
-            /* Pop true again. */
-            thisContext.pop();
+            final boolean success;
+            try {
+                success = SqueakImageWriter.write(image, thisContext);
+            } finally {
+                /* Pop true again. */
+                thisContext.pop();
+            }
+            if (!success) {
+                /* The image raises an error if the primitive fails. */
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
         }
     }
 
