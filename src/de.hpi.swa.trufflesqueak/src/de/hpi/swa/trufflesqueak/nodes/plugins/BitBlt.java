@@ -7,7 +7,6 @@
 package de.hpi.swa.trufflesqueak.nodes.plugins;
 
 import java.util.Arrays;
-import java.util.function.LongBinaryOperator;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -15,17 +14,18 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
+import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
-import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
+import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.FloatObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
-import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.FORM;
-import de.hpi.swa.trufflesqueak.util.MiscUtils;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
+import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectToObjectArrayCopyNode;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 import sun.misc.Unsafe;
@@ -42,6 +42,7 @@ public final class BitBlt {
 
     /* Constants */
     private static final long ALL_ONES = 0xFFFFFFFFL;
+    private static final long COMPONENTS_MASK = 0x00FF00FF00FF00FFL;
     private static final int ALPHA_INDEX = 3;
     private static final int BB_CLIP_HEIGHT_INDEX = 13;
     private static final int BB_CLIP_WIDTH_INDEX = 12;
@@ -68,7 +69,7 @@ public final class BitBlt {
     private static final int COLOR_MAP_PRESENT = 1;
     private static final int FIXED_PT1 = 0x4000;
     private static final int GREEN_INDEX = 1;
-    private static final int OP_TABLE_SIZE = 43;
+    private static final int OP_TABLE_SIZE = 46;
     private static final int RED_INDEX = 0;
 
     /* Return the default translation table from 1..8 bit indexed colors to 32bit */
@@ -124,10 +125,10 @@ public final class BitBlt {
     private int bbW;
     private PointersObject bitBltOop;
     private long bitCount;
-    private int clipHeight;
-    private int clipWidth;
-    private int clipX;
-    private int clipY;
+    private long clipHeight;
+    private long clipWidth;
+    private long clipX;
+    private long clipY;
     private int cmBitsPerColor;
     private int cmFlags;
     private int[] cmLookupTable;
@@ -140,12 +141,12 @@ public final class BitBlt {
     private int[] cmMaskTable;
     private int[] cmShiftTable;
     private int combinationRule;
-    /* Arguments of primitiveCopyBits for rule 41 (see BitBltSimulation>>#copyBitsRule41Test). */
-    private int rule41NumArguments;
-    private long rule41Color;
-    private long rule41Alpha;
-    private byte[] rule41GammaTable;
-    private byte[] rule41UngammaTable;
+    /*
+     * Arguments of primitiveCopyBits, which the OpenSmalltalk VM reads from the stack when a rule
+     * needs them. Other primitives of the plugin do not provide arguments for rules.
+     */
+    private int copyBitsNumArguments;
+    private final Object[] copyBitsArguments = new Object[4];
     private long componentAlphaModeAlpha;
     private long componentAlphaModeColor;
     private Object destBits;
@@ -154,14 +155,14 @@ public final class BitBlt {
     private int destDepth;
     private PointersObject destForm;
     private int destHeight;
-    private int destIndex;
+    private long destIndex;
     private long destMask;
     private boolean destMSB;
     private int destPitch;
     private int destPPW;
     private int destWidth;
-    private int destX;
-    private int destY;
+    private long destX;
+    private long destY;
     @CompilationFinal(dimensions = 1) private static final int[] DITHER_8_LOOKUP = new int[4096];
     @CompilationFinal(dimensions = 1) private static final int[] DITHER_MATRIX_4X4 = {
                     0, 8, 2, 10,
@@ -180,23 +181,23 @@ public final class BitBlt {
     private long endOfDestination;
     private long endOfSource;
     private byte[] gammaLookupTable;
-    private AbstractSqueakObject halftoneForm;
+    private Object halftoneForm;
     private int[] halftoneBits;
     private int halftoneHeight;
     private int hDir;
-    private int height;
+    private long height;
     @SuppressWarnings("unused") private boolean isWarping;
     private long mask1;
     private long mask2;
-    @CompilationFinal(dimensions = 1) private static final int[] MASK_TABLE = {
+    /* The masks are unsigned 32-bit values. */
+    @CompilationFinal(dimensions = 1) private static final long[] MASK_TABLE = {
                     0, 1, 3, 0, 15, 31, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 65535,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ALL_ONES
     };
     private static final String MODULE_NAME = "BitBltPlugin * VMMaker.oscog-eem.2480 (TruffleSqueak)";
     private boolean noHalftone;
     private boolean noSource;
     private int nWords;
-    @CompilationFinal(dimensions = 1) private final LongBinaryOperator[] opTable = new LongBinaryOperator[43];
     private boolean preload;
     private int skew;
     private long sourceAlpha;
@@ -207,12 +208,15 @@ public final class BitBlt {
     private PointersObject sourceForm;
     private int sourceHeight;
     private long sourceIndex;
+    /* Buffers for the words of a row (see mergeRow). */
+    private int[] sourceRow = new int[128];
+    private int[] destRow = new int[0];
     private boolean sourceMSB;
     private int sourcePitch;
     private int sourcePPW;
     private int sourceWidth;
-    private int sourceX;
-    private int sourceY;
+    private long sourceX;
+    private long sourceY;
     private int srcBitShift;
     private int sx;
     private int sy;
@@ -221,8 +225,11 @@ public final class BitBlt {
     private int warpAlignMask;
     private int warpAlignShift;
     private final int[] warpBitShiftTable = new int[32];
-    private int warpSrcMask;
-    private int width;
+    private long warpSrcMask;
+    /* Source position of WarpBlt in fixed point, which needs more than 32 bits for large forms. */
+    private long warpX;
+    private long warpY;
+    private long width;
 
     public BitBlt(final SqueakImageContext image) {
         this.image = image;
@@ -263,18 +270,17 @@ public final class BitBlt {
         if (destPPW == 1) {
             /* 32bpp blends include alpha */
             if (!(paintMode && sourceWord == 0)) {
-                /* painting a transparent pixel */
-                /* blendRB red and blue */
-                long blendRB = (sourceWord & 16711935) * sourceAlpha + (destinationWord & 16711935) * unAlpha + 16711935;
-                /* blendRB alpha and green */
-                long blendAG = (sourceWord >>> 8 & 16711935) * sourceAlpha + (destinationWord >>> 8 & 16711935) * unAlpha + 16711935;
+                /* blend red and blue */
+                long blendRB = (sourceWord & 0xFF00FF) * sourceAlpha + (destinationWord & 0xFF00FF) * unAlpha + 0x800080;
+                /* blend alpha and green */
+                long blendAG = (sourceWord >>> 8 & 0xFF00FF) * sourceAlpha + (destinationWord >>> 8 & 0xFF00FF) * unAlpha + 0x800080;
                 /* divide by 255 */
-                blendRB = blendRB + (blendRB - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
-                blendAG = blendAG + (blendAG - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
+                blendRB = (blendRB >>> 8 & 0xFF00FF) + blendRB >>> 8 & 0xFF00FF;
+                blendAG = (blendAG >>> 8 & 0xFF00FF) + blendAG >>> 8 & 0xFF00FF;
                 result = blendRB | blendAG << 8;
             }
         } else {
-            final int pixMask = MASK_TABLE[destDepth];
+            final long pixMask = MASK_TABLE[destDepth];
             final int bitsPerColor = 5;
             final int rgbMask = 0x1F;
             long maskShifted = destMask;
@@ -287,7 +293,10 @@ public final class BitBlt {
                     long pixBlend = 0;
                     for (int i = 1; i <= 3; i++) {
                         final long shift = (i - 1) * bitsPerColor;
-                        final long blend = div((shr(sourcePixVal, shift) & rgbMask) * sourceAlpha + (shr(destPixVal, shift) & rgbMask) * unAlpha + 0xFE, 0xFF) & rgbMask;
+                        /* +128 for rounding */
+                        long blend = (shr(sourcePixVal, shift) & rgbMask) * sourceAlpha + (shr(destPixVal, shift) & rgbMask) * unAlpha + 128;
+                        /* divide by 255 */
+                        blend = (blend >>> 8) + blend >>> 8 & rgbMask;
                         pixBlend = pixBlend | shl(blend, shift);
                     }
                     result = result & ~shl(pixMask, (j - 1) << 4) | shl(pixBlend, (j - 1) << 4);
@@ -313,15 +322,65 @@ public final class BitBlt {
     private static long alphaBlendScaledwith(final long sourceWord, final long destinationWord) {
         /* High 8 bits of source pixel is source opacity (ARGB format) */
         final long unAlpha = 0xFF - (sourceWord >>> 24);
-        /* blend red and blue components */
-        long rb = ((destinationWord & 16711935) * unAlpha >>> 8 & 16711935) + (sourceWord & 16711935);
-        /* blend alpha and green components */
-        long ag = ((destinationWord >>> 8 & 16711935) * unAlpha >>> 8 & 16711935) + (sourceWord >>> 8 & 16711935);
-        /* saturate red and blue components if there is a carry */
-        rb = rb & 16711935 | (rb & 16777472) * 0xFF >>> 8;
-        /* saturate alpha and green components if there is a carry */
-        ag = (int) ((ag & 16711935) << 8) | (ag & 16777472) * 0xFF;
-        return ag | rb;
+        /*
+         * BitBltSimulation computes red and blue in one word and alpha and green in another one.
+         * Here, all four components are in one 64-bit word with 16 bits for each of them, which
+         * needs one multiplication instead of two and computes the same values.
+         */
+        /* add 16r80 for rounding division to nearest byte */
+        long blend = spreadComponents(destinationWord) * unAlpha + 0x0080008000800080L;
+        /* divide by 255 and blend the components */
+        blend = ((blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK) + spreadComponents(sourceWord);
+        /* saturate the components if there is a carry */
+        blend = blend & COMPONENTS_MASK | (blend & 0x0100010001000100L) * 0xFF >>> 8 & COMPONENTS_MASK;
+        return packComponents(blend);
+    }
+
+    /*
+     * Blend sourceWord with destinationWord using the alpha value from both sourceWord and
+     * destinationWord. Alpha is encoded as 0 meaning 0.0, and 255 meaning 1.0. The alpha channel
+     * and color produced are
+     *
+     * srcAlpha + (destAlpha*(1-srcAlpha))
+     *
+     * (srcAlpha*srcColor + (destAlpha*(1-srcAlpha)*dstColor)) / (srcAlpha + (destAlpha*(1-srcAlpha)))
+     *
+     * In contrast to alphaBlend:with: the method does not assume that destination form is opaque.
+     * In contrast to alphaBlendScaled:with: the method does not assume that colors have been
+     * pre-scaled (muliplied) by alpha channel.
+     */
+
+    /* BitBltSimulation>>#alphaBlendUnscaled:with: */
+    private static long alphaBlendUnscaledwith(final long sourceWord, final long destinationWord) {
+        /* High 8 bits of source pixel, assuming ARGB encoding */
+        final long alpha = sourceWord >>> 24;
+        if (alpha == 0) {
+            return destinationWord;
+        }
+        if (alpha == 0xFF) {
+            return sourceWord;
+        }
+        /* blend alpha channels */
+        long blendA = 0xFF * alpha + (0xFF - alpha) * (destinationWord >>> 24) + 128;
+        /* divide by 255 */
+        blendA = (blendA >>> 8) + blendA >>> 8 & 0xFF;
+        /* blend red */
+        final long blendR = ((sourceWord & 0xFF0000) * alpha + (destinationWord & 0xFF0000) * (blendA - alpha) + (blendA << 15)) / blendA & 0xFF0000;
+        /* blend green */
+        final long blendG = ((sourceWord & 0xFF00) * alpha + (destinationWord & 0xFF00) * (blendA - alpha) + (blendA << 7)) / blendA & 0xFF00;
+        /* blend blue */
+        final long blendB = ((sourceWord & 0xFF) * alpha + (destinationWord & 0xFF) * (blendA - alpha) + (blendA >>> 1)) / blendA & 0xFF;
+        return blendR | blendB | blendG | blendA << 24;
+    }
+
+    /** Answer the components of a 32-bit pixel in a 64-bit word with 16 bits per component (alpha, green, red, blue). */
+    private static long spreadComponents(final long pixel) {
+        return (pixel & 0xFF00FF00L) << 24 | pixel & 0xFF00FF;
+    }
+
+    /** The inverse of spreadComponents. */
+    private static long packComponents(final long components) {
+        return components >>> 24 & 0xFF00FF00L | components & 0xFF00FF;
     }
 
     /*
@@ -343,14 +402,11 @@ public final class BitBlt {
             return sourceWord;
         }
         final long unAlpha = 0xFF - alpha;
-        /* blend red and blue */
-        long blendRB = (sourceWord & 16711935) * alpha + (destinationWord & 16711935) * unAlpha + 16711935;
-        /* blend alpha and green */
-        long blendAG = ((sourceWord >>> 8 | 0xFF0000) & 16711935) * alpha + (destinationWord >>> 8 & 16711935) * unAlpha + 16711935;
+        /* blend the four components at once (see alphaBlendScaledwith), the alpha of the source counts as 255 */
+        long blend = spreadComponents(sourceWord | 0xFF000000L) * alpha + spreadComponents(destinationWord) * unAlpha + 0x0080008000800080L;
         /* divide by 255 */
-        blendRB = blendRB + (blendRB - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
-        blendAG = blendAG + (blendAG - 65537 >>> 8 & 16711935) >>> 8 & 16711935;
-        return blendRB | blendAG << 8;
+        blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+        return packComponents(blend);
     }
 
     /* BitBltSimulation>>#alphaPaintConst:with: */
@@ -359,6 +415,24 @@ public final class BitBlt {
             return destinationWord;
         }
         return alphaBlendConstwithpaintMode(sourceWord, destinationWord, true);
+    }
+
+    /*
+     * Scale (premultiply) the destination with its alpha channel. Note that sourceWord is ignored.
+     */
+
+    /* BitBltSimulation>>#alphaScale:with: */
+    private static long alphaScalewith(@SuppressWarnings("unused") final long sourceWord, final long destinationWord) {
+        /* High 8 bits is opacity (ARGB format) */
+        final long alpha = destinationWord >>> 24;
+        /* scale red and blue components */
+        long rb = (destinationWord & 0xFF00FF) * alpha + 0x800080;
+        /* scale green component */
+        long g = (destinationWord & 0xFF00) * alpha + 0x8000;
+        /* divide by 255 */
+        rb = (rb >>> 8 & 0xFF00FF) + rb >>> 8 & 0xFF00FF;
+        g = (g >>> 8 & 0xFF00) + g >>> 8 & 0xFF00;
+        return g | rb | destinationWord & 0xFF000000L;
     }
 
     /*
@@ -381,8 +455,8 @@ public final class BitBlt {
         /* This is the outer loop */
         mask1 = shl(0xFFFF, 16 - srcShift);
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 2 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 2 << 2);
             final int ditherBase = (dstY & 3) << 2;
             /* For pre-increment */
             int ditherIndex = (sx & 3) - 1;
@@ -471,8 +545,8 @@ public final class BitBlt {
         /* This is the outer loop */
         int dstY = dy;
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx << 2);
             /* So we can pre-decrement */
             /* This is the inner loop */
             int deltaX = bbW + 1;
@@ -545,8 +619,8 @@ public final class BitBlt {
         }
         while (--deltaY > 0) {
             adjust = adjust ^ 522133279;
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 4 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 4 << 2);
             /* So we can pre-decrement */
             int deltaX = bbW + 1;
             long srcShift = mask1;
@@ -595,6 +669,37 @@ public final class BitBlt {
             srcY++;
             dstY++;
         }
+    }
+
+    /*
+     * Unscale (divide) the destination with its alpha channel. Note that sourceWord is ignored.
+     */
+
+    /* BitBltSimulation>>#alphaUnscale:with: */
+    private static long alphaUnscalewith(@SuppressWarnings("unused") final long sourceWord, final long destinationWord) {
+        /* High 8 bits is opacity (ARGB format) */
+        final long alpha = destinationWord >>> 24;
+        if (alpha == 0) {
+            return 0;
+        }
+        if (alpha == 0xFF) {
+            return destinationWord;
+        }
+        /* 16 bits fixed point ceiling of 255/alpha */
+        final long invAlpha = (0xFEFFFF + alpha) / alpha;
+        /* unscale red components */
+        final long r = (destinationWord >>> 16 & 0xFF) * invAlpha + 0x8000 >>> 16;
+        /* unscale green component */
+        final long g = (destinationWord >>> 8 & 0xFF) * invAlpha + 0x8000 >>> 16;
+        /* unscale blue components */
+        final long b = (destinationWord & 0xFF) * invAlpha + 0x8000 >>> 16;
+        long carry = (r & 0xFF00) << 8 | g & 0xFF00 | (b & 0xFF00) >>> 8;
+        carry = carry | (carry & 0xAAAAAA) >>> 1 | (carry & 0x555555) << 1;
+        carry = carry | (carry & 0xCCCCCC) >>> 2 | (carry & 0x333333) << 2;
+        carry = carry | (carry & 0xF0F0F0) >>> 4 | (carry & 0xF0F0F) << 4;
+        /* saturate RGB components if division overflows */
+        final long rgb = (r & 0xFF) << 16 | (g & 0xFF) << 8 | b & 0xFF | carry;
+        return rgb | destinationWord & 0xFF000000L;
     }
 
     /* BitBltSimulation>>#bitAndInvert:with: */
@@ -683,7 +788,7 @@ public final class BitBlt {
                     }
                 }
             }
-            destIndex = dy * destPitch + (div(dx, destPPW) << 2);
+            destIndex = (long) dy * destPitch + (div(dx, destPPW) << 2);
             destDelta = destPitch * vDir - 4 * (nWords * hDir);
         }
     }
@@ -698,59 +803,79 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#clipRange */
     private void clipRange() {
+        /*
+         * The OpenSmalltalk VM clips with 64-bit values. Do the same, so that the sums cannot
+         * overflow for positions and extents that are far outside of the forms.
+         */
+        long clippedSx;
+        long clippedDx;
+        long clippedW;
         if (destX >= clipX) {
-            sx = sourceX;
-            dx = destX;
-            bbW = width;
+            clippedSx = sourceX;
+            clippedDx = destX;
+            clippedW = width;
         } else {
-            sx = sourceX + clipX - destX;
-            bbW = width - (clipX - destX);
-            dx = clipX;
+            clippedSx = sourceX + (clipX - destX);
+            clippedW = width - (clipX - destX);
+            clippedDx = clipX;
         }
-        if (dx + bbW > clipX + clipWidth) {
-            bbW -= dx + bbW - (clipX + clipWidth);
+        if (clippedDx + clippedW > clipX + clipWidth) {
+            clippedW -= clippedDx + clippedW - (clipX + clipWidth);
         }
+        long clippedSy;
+        long clippedDy;
+        long clippedH;
         if (destY >= clipY) {
-            sy = sourceY;
-            dy = destY;
-            bbH = height;
+            clippedSy = sourceY;
+            clippedDy = destY;
+            clippedH = height;
         } else {
-            sy = sourceY + clipY - destY;
-            bbH = height - (clipY - destY);
-            dy = clipY;
+            clippedSy = sourceY + (clipY - destY);
+            clippedH = height - (clipY - destY);
+            clippedDy = clipY;
         }
-        if (dy + bbH > clipY + clipHeight) {
-            bbH -= dy + bbH - (clipY + clipHeight);
+        if (clippedDy + clippedH > clipY + clipHeight) {
+            clippedH -= clippedDy + clippedH - (clipY + clipHeight);
         }
-        if (noSource) {
+        if (!noSource) {
+            if (clippedSx < 0) {
+                clippedDx -= clippedSx;
+                clippedW += clippedSx;
+                clippedSx = 0;
+            }
+            if (clippedSx + clippedW > sourceWidth) {
+                clippedW -= clippedSx + clippedW - sourceWidth;
+            }
+            if (clippedSy < 0) {
+                clippedDy -= clippedSy;
+                clippedH += clippedSy;
+                clippedSy = 0;
+            }
+            if (clippedSy + clippedH > sourceHeight) {
+                clippedH -= clippedSy + clippedH - sourceHeight;
+            }
+        }
+        if (clippedW <= 0 || clippedH <= 0) {
+            /* Nothing to do, the values below are not used. */
+            bbW = bbH = 0;
             return;
         }
-        if (sx < 0) {
-            dx -= sx;
-            bbW += sx;
-            sx = 0;
-        }
-        if (sx + bbW > sourceWidth) {
-            bbW -= sx + bbW - sourceWidth;
-        }
-        if (sy < 0) {
-            dy -= sy;
-            bbH += sy;
-            sy = 0;
-        }
-        if (sy + bbH > sourceHeight) {
-            bbH -= sy + bbH - sourceHeight;
-        }
+        /* A non-empty rectangle is inside of the destination and of the source, if there is one. */
+        assert 0 <= clippedDx && clippedDx + clippedW <= destWidth && 0 <= clippedDy && clippedDy + clippedH <= destHeight;
+        assert noSource || 0 <= clippedSx && clippedSx + clippedW <= sourceWidth && 0 <= clippedSy && clippedSy + clippedH <= sourceHeight;
+        dx = (int) clippedDx;
+        dy = (int) clippedDy;
+        bbW = (int) clippedW;
+        bbH = (int) clippedH;
+        /* Without a source, the source position is not used. */
+        sx = (int) clippedSx;
+        sy = (int) clippedSy;
     }
 
     /* This function is exported for the Balloon engine */
 
     /* BitBltSimulation>>#copyBits */
     private void copyBits() {
-        copyBits(-1);
-    }
-
-    private void copyBits(final long factor) {
         clipRange();
         if (bbW <= 0 || bbH <= 0) {
             /* zero width or height; noop */
@@ -760,7 +885,7 @@ public final class BitBlt {
         if (!lockSurfaces()) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        copyBitsLockedAndClipped(factor);
+        copyBitsLockedAndClipped();
         unlockSurfaces();
     }
 
@@ -783,10 +908,6 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyBitsLockedAndClipped */
     private void copyBitsLockedAndClipped() {
-        copyBitsLockedAndClipped(-1);
-    }
-
-    private void copyBitsLockedAndClipped(final long factorOrMinusOne) {
         copyBitsRule41Test();
         if (failed()) {
             throw PrimitiveFailed.andTransferToInterpreter();
@@ -796,18 +917,20 @@ public final class BitBlt {
         }
         if (combinationRule >= 30 && combinationRule <= 0x1F) {
             /* Check and fetch source alpha parameter for alpha blend */
-            if (factorOrMinusOne == -1) {
+            if (!(copyBitsNumArguments == 1 && copyBitsArguments[0] instanceof final Long alpha && 0 <= alpha && alpha <= 0xFF)) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            sourceAlpha = factorOrMinusOne;
-            if (failed() || sourceAlpha < 0 || sourceAlpha > 0xFF) {
-                throw PrimitiveFailed.andTransferToInterpreter();
-            }
+            sourceAlpha = alpha;
         }
         /* Choose and perform the actual copy loop. */
         bitCount = 0;
         performCopyLoop();
-        if (combinationRule >= 30 && combinationRule <= 0x1F) {
+        /*
+         * The OpenSmalltalk VM answers an empty rectangle for the rules 30 and 31 here, which looks
+         * like a mistake: these rules change the destination, while the rules 22 and 32 only count.
+         * Its fast path for ARM does it as follows.
+         */
+        if (combinationRule == 22 || combinationRule == 32) {
             /* zero width and height; just return the count */
             affectedL = affectedR = affectedT = affectedB = 0;
         } else {
@@ -841,17 +964,358 @@ public final class BitBlt {
             componentAlphaModeColor = 0xFFFFFF;
             gammaLookupTable = null;
             ungammaLookupTable = null;
-            if (rule41NumArguments >= 2) {
-                componentAlphaModeAlpha = rule41Alpha;
-                componentAlphaModeColor = rule41Color;
-                if (rule41NumArguments == 4) {
-                    gammaLookupTable = rule41GammaTable;
-                    ungammaLookupTable = rule41UngammaTable;
+            if (copyBitsNumArguments >= 2) {
+                if (!(copyBitsArguments[1] instanceof final Long alpha && copyBitsArguments[0] instanceof final Long color)) {
+                    throw PrimitiveFailed.andTransferToInterpreter();
                 }
-            } else if (rule41NumArguments == 1) {
-                componentAlphaModeColor = rule41Color;
+                componentAlphaModeAlpha = alpha;
+                componentAlphaModeColor = color;
+                if (copyBitsNumArguments == 4) {
+                    gammaLookupTable = lookupTableOrNull(copyBitsArguments[2]);
+                    ungammaLookupTable = lookupTableOrNull(copyBitsArguments[3]);
+                }
+            } else if (copyBitsNumArguments == 1 && copyBitsArguments[0] instanceof final Long color) {
+                componentAlphaModeColor = color;
             } else {
                 throw PrimitiveFailed.andTransferToInterpreter();
+            }
+        }
+    }
+
+    /** The OpenSmalltalk VM does not check the size of the tables, tables that are too small are ignored here. */
+    private static byte[] lookupTableOrNull(final Object table) {
+        return table instanceof final NativeObject bytes && isBytes(bytes) && bytes.getByteLength() >= 256 ? bytes.getByteStorage() : null;
+    }
+
+    /*
+     * COPY LOOPS
+     *
+     * The copy loops of BitBltSimulation fetch a word of the source, merge it into a word of the
+     * destination with the function of the combination rule, and continue with the next word.
+     * Here, a loop first fetches all source words of a row (shifted, color mapped and combined with
+     * the halftone) into a buffer, and then merges the buffer into the row of the destination. This
+     * has two advantages:
+     *
+     * - The source is fetched in one loop per kind of source and merged in one loop per rule (see
+     * mergeWords), instead of calling the merge function of the rule for each word. These loops are
+     * small enough for compilers to inline the merge functions and to vectorize the simple ones.
+     *
+     * - A row of the source is read completely before the destination is written, so that copies
+     * within a form work in all directions, also in the loop that maps pixels.
+     */
+
+    private int[] sourceRowOfSize(final int size) {
+        if (sourceRow.length < size) {
+            sourceRow = new int[Math.max(size, sourceRow.length * 2)];
+        }
+        return sourceRow;
+    }
+
+    /** Answer the mask of the leftmost word of a row (checkSourceOverlap swaps the masks). */
+    private long leftMask() {
+        return hDir > 0 || nWords == 1 ? mask1 : mask2;
+    }
+
+    /** Answer the mask of the rightmost word of a row with more than one word. */
+    private long rightMask() {
+        return hDir > 0 ? mask2 : mask1;
+    }
+
+    /**
+     * Merge the words of a row into the destination. The first and the last word are merged
+     * through their masks. The loops that map pixels (copyLoopPixMap and warpLoop) pass the masked
+     * destination to the merge function for these words.
+     */
+    private void mergeRow(final int rule, final int[] source, final long destWordIndex, final long firstMask, final long lastMask, final boolean maskDestination) {
+        final int count = nWords;
+        final int[] dest;
+        final int destStart;
+        if (destBits instanceof final int[] destWords) {
+            dest = destWords;
+            destStart = (int) destWordIndex;
+        } else {
+            /* Bits that are not kept in words are rare, merge a copy of their row. */
+            if (destRow.length < count) {
+                destRow = new int[Math.max(count, destRow.length * 2)];
+            }
+            dest = destRow;
+            destStart = 0;
+            for (int i = 0; i < count; i++) {
+                dest[i] = (int) dstLongAt(destWordIndex + i << 2);
+            }
+        }
+        mergeEdgeWord(rule, source[0], dest, destStart, firstMask, maskDestination);
+        if (count > 2) {
+            destMask = ALL_ONES;
+            mergeWords(rule, source, 1, dest, destStart + 1, count - 2);
+        }
+        if (count > 1) {
+            mergeEdgeWord(rule, source[count - 1], dest, destStart + count - 1, lastMask, maskDestination);
+        }
+        if (dest != destBits) {
+            for (int i = 0; i < count; i++) {
+                dstLongAtput(destWordIndex + i << 2, dest[i]);
+            }
+        }
+    }
+
+    private void mergeEdgeWord(final int rule, final int sourceWord, final int[] dest, final int destWordIndex, final long mask, final boolean maskDestination) {
+        destMask = mask;
+        final long destWord = Integer.toUnsignedLong(dest[destWordIndex]);
+        final long mergeWord = mergewith(rule, Integer.toUnsignedLong(sourceWord), maskDestination && mask != ALL_ONES ? destWord & mask : destWord);
+        dest[destWordIndex] = (int) (mask & mergeWord | destWord & ~mask);
+    }
+
+    /**
+     * Merge complete words. Each rule has its own loop, so that its merge function is called
+     * directly or is written out in the loop. The loops of the most common rules are methods of
+     * their own, which gives compilers small units to optimize.
+     */
+    private void mergeWords(final int rule, final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        switch (rule) {
+            case 0 -> Arrays.fill(dest, destStart, destStart + count, 0);
+            case 1 -> mergeAnd(source, sourceStart, dest, destStart, count);
+            case 2 -> mergeAndInvert(source, sourceStart, dest, destStart, count);
+            case 3 -> System.arraycopy(source, sourceStart, dest, destStart, count);
+            case 4 -> mergeInvertAnd(source, sourceStart, dest, destStart, count);
+            case 5, 15, 16, 17 -> {
+                /* destinationWord:with: */
+            }
+            case 6 -> mergeXor(source, sourceStart, dest, destStart, count);
+            case 7 -> mergeOr(source, sourceStart, dest, destStart, count);
+            case 8 -> mergeInvertAndInvert(source, sourceStart, dest, destStart, count);
+            case 9 -> mergeInvertXor(source, sourceStart, dest, destStart, count);
+            case 10 -> {
+                for (int i = destStart; i < destStart + count; i++) {
+                    dest[i] = ~dest[i];
+                }
+            }
+            case 11 -> mergeOrInvert(source, sourceStart, dest, destStart, count);
+            case 12 -> mergeInvertSource(source, sourceStart, dest, destStart, count);
+            case 13 -> mergeInvertOr(source, sourceStart, dest, destStart, count);
+            case 14 -> mergeInvertOrInvert(source, sourceStart, dest, destStart, count);
+            case 18 -> mergeAdd(source, sourceStart, dest, destStart, count);
+            case 19 -> mergeSub(source, sourceStart, dest, destStart, count);
+            case 20 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbAddwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 21 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbSubwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 22 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) oLDrgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 23 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) oLDtallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 26 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) pixMaskwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 27 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMaxwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 28 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMinwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 29 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMinInvertwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 30 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) alphaBlendConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 31 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) alphaPaintConstwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 32 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbDiffwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 33 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) tallyIntoMapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 37 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbMulwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 38 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) pixSwapwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 39 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) pixClearwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 40 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) fixAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 41 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) rgbComponentAlphawith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            case 24 -> mergeAlphaBlend(source, sourceStart, dest, destStart, count);
+            case 25 -> {
+                if (destDepth == 32) {
+                    mergePixPaint32(source, sourceStart, dest, destStart, count);
+                } else {
+                    for (int i = 0; i < count; i++) {
+                        dest[destStart + i] = (int) pixPaintwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                    }
+                }
+            }
+            case 34, 35, 36 -> mergeAlphaBlendScaled(source, sourceStart, dest, destStart, count);
+            case 42 -> {
+                for (int i = destStart; i < destStart + count; i++) {
+                    dest[i] = (int) alphaScalewith(0, Integer.toUnsignedLong(dest[i]));
+                }
+            }
+            case 43 -> {
+                for (int i = destStart; i < destStart + count; i++) {
+                    dest[i] = (int) alphaUnscalewith(0, Integer.toUnsignedLong(dest[i]));
+                }
+            }
+            case 44 -> {
+                for (int i = 0; i < count; i++) {
+                    dest[destStart + i] = (int) alphaBlendUnscaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+                }
+            }
+            default -> throw SqueakException.create("Unexpected combination rule:", rule);
+        }
+    }
+
+    private static void mergeAnd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] & dest[destStart + i];
+        }
+    }
+
+    private static void mergeAndInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] & ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertAnd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] & dest[destStart + i];
+        }
+    }
+
+    private static void mergeXor(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] ^ dest[destStart + i];
+        }
+    }
+
+    private static void mergeOr(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] | dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertAndInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] & ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertXor(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] ^ dest[destStart + i];
+        }
+    }
+
+    private static void mergeOrInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] | ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertSource(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i];
+        }
+    }
+
+    private static void mergeInvertOr(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] | dest[destStart + i];
+        }
+    }
+
+    private static void mergeInvertOrInvert(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = ~source[sourceStart + i] | ~dest[destStart + i];
+        }
+    }
+
+    private static void mergeAdd(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] + dest[destStart + i];
+        }
+    }
+
+    private static void mergeSub(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = source[sourceStart + i] - dest[destStart + i];
+        }
+    }
+
+    /** alphaBlend:with: for each word. */
+    private static void mergeAlphaBlend(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            final long sourceWord = Integer.toUnsignedLong(source[sourceStart + i]);
+            final long alpha = sourceWord >>> 24;
+            if (alpha == 0xFF) {
+                dest[destStart + i] = (int) sourceWord;
+            } else if (alpha != 0) {
+                long blend = spreadComponents(sourceWord | 0xFF000000L) * alpha + spreadComponents(Integer.toUnsignedLong(dest[destStart + i])) * (0xFF - alpha) + 0x0080008000800080L;
+                blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+                dest[destStart + i] = (int) packComponents(blend);
+            }
+        }
+    }
+
+    private static void mergeAlphaBlendScaled(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            dest[destStart + i] = (int) alphaBlendScaledwith(Integer.toUnsignedLong(source[sourceStart + i]), Integer.toUnsignedLong(dest[destStart + i]));
+        }
+    }
+
+    /** pixPaint:with: for words that are pixels: the source replaces the destination unless it is zero. */
+    private static void mergePixPaint32(final int[] source, final int sourceStart, final int[] dest, final int destStart, final int count) {
+        for (int i = 0; i < count; i++) {
+            final int sourceWord = source[sourceStart + i];
+            if (sourceWord != 0) {
+                dest[destStart + i] = sourceWord;
             }
         }
     }
@@ -870,7 +1334,8 @@ public final class BitBlt {
         final long skewMask;
         if (skew < 0) {
             unskew = skew + 32;
-            skewMask = shl(ALL_ONES, -skew);
+            /* skewMask is an unsigned 32-bit value. */
+            skewMask = shl(ALL_ONES, -skew) & ALL_ONES;
         } else {
             if (skew == 0) {
                 unskew = 0;
@@ -880,151 +1345,77 @@ public final class BitBlt {
                 skewMask = shr(ALL_ONES, skew);
             }
         }
-        final long halftoneWord;
         final long notSkewMask = ~skewMask;
-        if (noHalftone) {
-            halftoneWord = ALL_ONES;
-            halftoneHeight = 0;
-        } else {
-            halftoneWord = halftoneLongAt(0);
-        }
-
-        /*
-         * Here is the vertical loop, in two versions, one for the combinationRule = 3 copy mode,
-         * one for the general case.
-         */
-        if (combinationRule == 3) {
-            copyLoopCombinationRule3(halftoneWord, hInc, notSkewMask, skewMask, unskew);
-        } else {
-            copyLoopGeneralCase(halftoneWord, hInc, notSkewMask, skewMask, unskew);
-        }
-    }
-
-    private void copyLoopCombinationRule3(final long initialHalftoneWord, final int hInc, final long notSkewMask, final long skewMask, final int unskew) {
-        long halftoneWord = initialHalftoneWord;
-        int y = dy;
-        /* A preloaded shifter can represent an aligned copy with a skew of +/-32. */
-        final boolean copyWholeWords = (preload ? skew == -32 || skew == 32 : skew == 0) &&
-                        (mask1 & ALL_ONES) == ALL_ONES && (nWords == 1 || (mask2 & ALL_ONES) == ALL_ONES);
-        for (int i = 1; i <= bbH; i++) {
-            /*
-             * here is the vertical loop for combinationRule = 3 copy mode; no need to call merge
-             */
-            if (halftoneHeight > 1) {
-                /* Otherwise, its always the same */
-                halftoneWord = halftoneLongAt(y);
-                y += vDir;
-            }
-            if (copyWholeWords && halftoneWord == ALL_ONES && tryCopyWords(nWords, hInc)) {
-                if (preload) {
-                    /* sourceDelta compensates for the shifter's extra source word. */
-                    sourceIndex += hInc;
-                }
-                destMask = nWords > 1 ? mask2 : ALL_ONES;
+        final int rule = combinationRule;
+        final int count = nWords;
+        /* we don't need more bits for the last word if they will all come from prevWord */
+        final boolean lastWordNeedsSource = count == 1 || ((skew < 0 ? skewMask >> -skew : skewMask << skew) & mask2) != 0;
+        final boolean aligned = skew == 0 && !preload && lastWordNeedsSource;
+        final long firstMask = leftMask();
+        final long lastMask = rightMask();
+        int firstRow = 0;
+        if (rule == 3 && aligned && noHalftone && firstMask == ALL_ONES && (count == 1 || lastMask == ALL_ONES)) {
+            /* Just move words. This is the common case of copying 32-bit forms and of scrolling. */
+            while (firstRow < bbH && tryCopyWords(count, hInc)) {
                 sourceIndex += sourceDelta;
                 destIndex += destDelta;
-                continue;
+                firstRow++;
             }
-            long prevWord;
-            if (preload) {
-                /* load the 64-bit shifter */
-                prevWord = srcLongAt(sourceIndex);
-                sourceIndex += hInc;
+        }
+        /* The index of the leftmost word of the next row, the words are processed in the direction of hDir. */
+        final long firstOffset = hDir > 0 ? 0 : count - 1;
+        long sourceRowIndex = (sourceIndex >> 2) - firstOffset;
+        long destRowIndex = (destIndex >> 2) - firstOffset;
+        final int[] row = sourceRowOfSize(count);
+        int y = dy + firstRow * vDir;
+        for (int i = firstRow; i < bbH; i++) {
+            final long halftoneWord = noHalftone ? ALL_ONES : halftoneLongAt(y);
+            y += vDir;
+            if (aligned && halftoneWord == ALL_ONES && sourceBits instanceof final int[] sourceWords) {
+                System.arraycopy(sourceWords, (int) sourceRowIndex, row, 0, count);
             } else {
-                prevWord = 0;
-            }
-            destMask = mask1;
-            /* pick up next word */
-            long thisWord = srcLongAt(sourceIndex);
-            sourceIndex += hInc;
-            /* 32-bit rotate */
-            long skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-            prevWord = thisWord;
-            long destWord = dstLongAt(destIndex);
-            destWord = destMask & skewWord & halftoneWord | destWord & ~destMask;
-            dstLongAtput(destIndex, destWord);
-            destIndex += hInc;
-            destMask = ALL_ONES;
-            if (skew == 0 && halftoneWord == ALL_ONES) {
-                /* Very special inner loop for STORE mode with no skew -- just move words */
-                if (preload && hDir == 1) {
-                    for (int word = 2; word < nWords; word++) {
-                        /* Note loop starts with prevWord loaded (due to preload) */
-                        dstLongAtput(destIndex, prevWord);
-                        destIndex += hInc;
-                        prevWord = srcLongAt(sourceIndex);
-                        sourceIndex += hInc;
-                    }
-                } else if (preload || !tryCopyWords(nWords - 2, hInc)) {
-                    for (int word = 2; word < nWords; word++) {
-                        thisWord = srcLongAt(sourceIndex);
-                        sourceIndex += hInc;
-                        dstLongAtput(destIndex, thisWord);
-                        destIndex += hInc;
-                    }
-                    prevWord = thisWord;
-                }
-            } else {
-                for (int word = 2; word < nWords; word++) {
-                    thisWord = srcLongAt(sourceIndex);
-                    sourceIndex += hInc;
-                    /* 32-bit rotate */
-                    skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-                    prevWord = thisWord;
-                    dstLongAtput(destIndex, skewWord & halftoneWord);
-                    destIndex += hInc;
-                }
-            }
-            if (nWords > 1) {
-                destMask = mask2;
-                if (((skew < 0 ? skewMask >> -skew : skewMask << skew) & mask2) == 0) {
-                    /* we don't need more bits, they will all come from prevWord */
-                    thisWord = 0;
+                long index = sourceRowIndex + firstOffset << 2;
+                long prevWord;
+                if (preload) {
+                    /* load the 64-bit shifter */
+                    prevWord = srcLongAt(index);
+                    index += hInc;
                 } else {
-                    thisWord = srcLongAt(sourceIndex);
+                    prevWord = 0;
                 }
-                sourceIndex += hInc;
-                /* 32-bit rotate */
-                skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-                destWord = dstLongAt(destIndex);
-                destWord = destMask & skewWord & halftoneWord | destWord & ~destMask;
-                dstLongAtput(destIndex, destWord);
-                destIndex += hInc;
+                int rowIndex = (int) firstOffset;
+                for (int word = 1; word <= count; word++) {
+                    /* pick up next word */
+                    final long thisWord = word < count || lastWordNeedsSource ? srcLongAt(index) : 0;
+                    index += hInc;
+                    /* 32-bit rotate */
+                    final long skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
+                    prevWord = thisWord;
+                    row[rowIndex] = (int) (skewWord & halftoneWord);
+                    rowIndex += hDir;
+                }
             }
-            sourceIndex += sourceDelta;
-            destIndex += destDelta;
+            mergeRow(rule, row, destRowIndex, firstMask, lastMask, false);
+            sourceRowIndex += (sourcePitch >> 2) * vDir;
+            destRowIndex += (destPitch >> 2) * vDir;
         }
     }
 
     /**
-     * Copy complete words when arraycopy preserves the scalar loop's behavior. With zero skew, the
-     * caller does not need the last source word for its final edge-word merge.
+     * Move the words of a row with arraycopy, which has the semantics of the scalar loop unless
+     * distinct forms share their bits (checkSourceOverlap does not adjust the direction then).
      */
     private boolean tryCopyWords(final int wordCount, final int hInc) {
-        if (wordCount <= 0) {
-            return false;
-        }
         final long byteCount = (long) wordCount * Integer.BYTES;
         final long offset = hInc < 0 ? byteCount - Integer.BYTES : 0;
         final long sourceStart = sourceIndex - offset;
         final long destStart = destIndex - offset;
         final long sourceEnd = sourceStart + byteCount;
         final long destEnd = destStart + byteCount;
-        if (sourceStart < 0 || destStart < 0 || ((sourceStart | destStart) & 3) != 0 ||
-                        sourceEnd - Integer.BYTES > endOfSource || destEnd > Integer.MAX_VALUE ||
-                        (destEnd - Integer.BYTES) >>> 2 >= endOfDestination) {
+        if (sourceStart < 0 || destStart < 0 || ((sourceStart | destStart) & 3) != 0 || sourceEnd > endOfSource || destEnd > endOfDestination) {
             return false;
         }
-        if (preload) {
-            /* Preserve the scalar loop's bounds checks for its otherwise unused source word. */
-            final long extraSourceIndex = sourceIndex + (long) wordCount * hInc;
-            if (extraSourceIndex < 0 || extraSourceIndex > endOfSource) {
-                return false;
-            }
-        }
-        /* Distinct Forms may share bits without checkSourceOverlap having adjusted the direction. */
-        if (sourceBits == destBits && Math.abs(sourceStart - destStart) < byteCount &&
-                        (hInc > 0 ? destStart > sourceStart : destStart < sourceStart)) {
+        if (sourceBits == destBits && sourceForm != destForm && Math.abs(sourceStart - destStart) < byteCount) {
             return false;
         }
         if (sourceBits instanceof final int[] sourceWords && destBits instanceof final int[] destWords) {
@@ -1041,78 +1432,8 @@ public final class BitBlt {
             return false;
         }
         sourceIndex += (long) wordCount * hInc;
-        destIndex += wordCount * hInc;
+        destIndex += (long) wordCount * hInc;
         return true;
-    }
-
-    private void copyLoopGeneralCase(final long initialHalftoneWord, final int hInc, final long notSkewMask, final long skewMask, final int unskew) {
-        long halftoneWord = initialHalftoneWord;
-        int y = dy;
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
-        assert mergeFnwith != null : "Unexpected `null` value";
-
-        for (int i = 1; i <= bbH; i++) {
-            /* here is the vertical loop for the general case (combinationRule ~= 3) */
-            if (halftoneHeight > 1) {
-                /* Otherwise, its always the same */
-                halftoneWord = halftoneLongAt(y);
-                y += vDir;
-            }
-            long prevWord;
-            if (preload) {
-                /* load the 64-bit shifter */
-                prevWord = srcLongAt(sourceIndex);
-                sourceIndex += hInc;
-            } else {
-                prevWord = 0;
-            }
-            destMask = mask1;
-            /* pick up next word */
-            long thisWord = srcLongAt(sourceIndex);
-            sourceIndex += hInc;
-            /* 32-bit rotate */
-            long skewWord = shift(prevWord & notSkewMask, unskew) | shift(thisWord & skewMask, skew);
-            prevWord = thisWord;
-            long destWord = dstLongAt(destIndex);
-            long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord);
-            destWord = destMask & mergeWord | destWord & ~destMask;
-            dstLongAtput(destIndex, destWord);
-            destIndex += hInc;
-            destMask = ALL_ONES;
-            for (int word = 2; word < nWords; word++) {
-                /* Normal inner loop does merge: */
-                /* pick up next word */
-                thisWord = srcLongAt(sourceIndex);
-                sourceIndex += hInc;
-                /* 32-bit rotate */
-                skewWord = (unskew < 0 ? (prevWord & notSkewMask) >>> -unskew : (prevWord & notSkewMask) << unskew) |
-                                (skew < 0 ? (thisWord & skewMask) >>> -skew : (thisWord & skewMask) << skew);
-                prevWord = thisWord;
-                mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, dstLongAt(destIndex));
-                dstLongAtput(destIndex, mergeWord);
-                destIndex += hInc;
-            }
-            if (nWords > 1) {
-                destMask = mask2;
-                if (((skew < 0 ? skewMask >> -skew : skewMask << skew) & mask2) == 0) {
-                    /* we don't need more bits, they will all come from prevWord */
-                    thisWord = 0;
-                } else {
-                    thisWord = srcLongAt(sourceIndex);
-                }
-                sourceIndex += hInc;
-                /* 32-bit rotate */
-                skewWord = (unskew < 0 ? (prevWord & notSkewMask) >>> -unskew : (prevWord & notSkewMask) << unskew) |
-                                (skew < 0 ? (thisWord & skewMask) >>> -skew : (thisWord & skewMask) << skew);
-                destWord = dstLongAt(destIndex);
-                mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord);
-                destWord = destMask & mergeWord | destWord & ~destMask;
-                dstLongAtput(destIndex, destWord);
-                destIndex += hInc;
-            }
-            sourceIndex += sourceDelta;
-            destIndex += destDelta;
-        }
     }
 
     /*
@@ -1122,56 +1443,54 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyLoopNoSource */
     private void copyLoopNoSource() {
-        long halftoneWord = 0;
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
-        assert mergeFnwith != null : "Unexpected `null` value";
-        if (noHalftone) {
-            halftoneWord = ALL_ONES;
+        final int rule = combinationRule;
+        final int count = nWords;
+        long destRowIndex = destIndex >> 2;
+        final int destPitchWords = destPitch >> 2;
+        if (destBits instanceof final int[] dest) {
+            if (count == 1) {
+                /* A single word per row, as for the points of a line: no need for a buffer. */
+                for (int i = 0; i < bbH; i++) {
+                    mergeEdgeWord(rule, noHalftone ? -1 : halftoneBits[mod(dy + i, halftoneHeight)], dest, (int) destRowIndex, mask1, false);
+                    destRowIndex += destPitchWords;
+                }
+                return;
+            } else if (rule == 24 && destDepth == 32) {
+                /* Translucent colors are drawn like this. The words are pixels, so there are no masks. */
+                for (int i = 0; i < bbH; i++) {
+                    fillAlphaBlend(noHalftone ? ALL_ONES : halftoneLongAt(dy + i), dest, (int) destRowIndex, count);
+                    destRowIndex += destPitchWords;
+                }
+                return;
+            }
         }
-        for (int i = 1; i <= bbH; i++) {
+        final int[] row = sourceRowOfSize(count);
+        long rowWord = 0;
+        for (int i = 0; i < bbH; i++) {
             /* here is the vertical loop */
-            if (!noHalftone) {
-                halftoneWord = halftoneLongAt(dy + i - 1);
+            final long halftoneWord = noHalftone ? ALL_ONES : halftoneLongAt(dy + i);
+            if (i == 0 || halftoneWord != rowWord) {
+                Arrays.fill(row, 0, count, (int) halftoneWord);
+                rowWord = halftoneWord;
             }
-            destMask = mask1;
-            long destWord = dstLongAt(destIndex);
-            long mergeWord = mergeFnwith.applyAsLong(halftoneWord, destWord);
-            destWord = destMask & mergeWord | destWord & ~destMask;
-            dstLongAtput(destIndex, destWord);
-            destIndex += 4;
-            destMask = ALL_ONES;
-            if (combinationRule == 3) {
-                /* Special inner loop for STORE */
-                if (nWords > 2 && destBits instanceof final int[] destWords) {
-                    final int fromWord = destIndex >>> 2;
-                    Arrays.fill(destWords, fromWord, fromWord + nWords - 2, (int) halftoneWord);
-                    destIndex += (nWords - 2) * 4;
-                } else {
-                    destWord = halftoneWord;
-                    for (int word = 2; word < nWords; word++) {
-                        dstLongAtput(destIndex, destWord);
-                        destIndex += 4;
-                    }
-                }
-            } else {
-                /* Normal inner loop does merge */
-                for (int word = 2; word < nWords; word++) {
-                    /* Normal inner loop does merge */
-                    destWord = dstLongAt(destIndex);
-                    mergeWord = mergeFnwith.applyAsLong(halftoneWord, destWord);
-                    dstLongAtput(destIndex, mergeWord);
-                    destIndex += 4;
-                }
+            mergeRow(rule, row, destRowIndex, mask1, mask2, false);
+            destRowIndex += destPitchWords;
+        }
+    }
+
+    /** alphaBlend:with: of one source word with each word, with the products of the source computed once. */
+    private static void fillAlphaBlend(final long sourceWord, final int[] dest, final int destStart, final int count) {
+        final long alpha = sourceWord >>> 24;
+        if (alpha == 0xFF) {
+            Arrays.fill(dest, destStart, destStart + count, (int) sourceWord);
+        } else if (alpha != 0) {
+            final long unAlpha = 0xFF - alpha;
+            final long source = spreadComponents(sourceWord | 0xFF000000L) * alpha + 0x0080008000800080L;
+            for (int i = destStart; i < destStart + count; i++) {
+                long blend = source + spreadComponents(Integer.toUnsignedLong(dest[i])) * unAlpha;
+                blend = (blend >>> 8 & COMPONENTS_MASK) + blend >>> 8 & COMPONENTS_MASK;
+                dest[i] = (int) packComponents(blend);
             }
-            if (nWords > 1) {
-                destMask = mask2;
-                destWord = dstLongAt(destIndex);
-                mergeWord = mergeFnwith.applyAsLong(halftoneWord, destWord);
-                destWord = destMask & mergeWord | destWord & ~destMask;
-                dstLongAtput(destIndex, destWord);
-                destIndex += 4;
-            }
-            destIndex += destDelta;
         }
     }
 
@@ -1190,30 +1509,26 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#copyLoopPixMap */
     private void copyLoopPixMap() {
-        long halftoneWord = 0;
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
-        assert mergeFnwith != null : "Unexpected `null` value";
+        final int rule = combinationRule;
         sourcePPW = div(32, sourceDepth);
-        final int sourcePixMask = MASK_TABLE[sourceDepth];
-        final int destPixMask = MASK_TABLE[destDepth];
+        final long sourcePixMask = MASK_TABLE[sourceDepth];
+        final long destPixMask = MASK_TABLE[destDepth];
         final int mapperFlags = cmFlags & ~COLOR_MAP_NEW_STYLE;
-        sourceIndex = sy * sourcePitch + (div(sx, sourcePPW) << 2);
-        final int scrStartBits = sourcePPW - (sx & sourcePPW - 1);
-        final int nSourceIncs;
-        if (bbW < scrStartBits) {
-            nSourceIncs = 0;
-        } else {
-            nSourceIncs = div(bbW - scrStartBits, sourcePPW) + 1;
-        }
-        /* Note following two items were already calculated in destmask setup! */
-        sourceDelta = sourcePitch - (nSourceIncs << 2);
-        int startBits = destPPW - (dx & destPPW - 1);
-        final int endBits = (dx + bbW - 1 & destPPW - 1) + 1;
+        /*
+         * This loop always goes from left to right, so undo what checkSourceOverlap did to the
+         * positions for a copy within a form. The rows are processed in the direction of vDir.
+         */
+        final int leftSx = hDir > 0 ? sx : sx - (bbW - 1);
+        final int leftDx = hDir > 0 ? dx : dx - (bbW - 1);
+        final long firstMask = leftMask();
+        final long lastMask = rightMask();
+        int startBits = destPPW - (leftDx & destPPW - 1);
+        final int endBits = (leftDx + bbW - 1 & destPPW - 1) + 1;
         if (bbW < startBits) {
             startBits = bbW;
         }
-        int srcShift = (sx & sourcePPW - 1) * sourceDepth;
-        int dstShift = (dx & destPPW - 1) * destDepth;
+        int srcShift = (leftSx & sourcePPW - 1) * sourceDepth;
+        int dstShift = (leftDx & destPPW - 1) * destDepth;
         int srcShiftInc = sourceDepth;
         int dstShiftInc = destDepth;
         int dstShiftLeft = 0;
@@ -1226,63 +1541,68 @@ public final class BitBlt {
             dstShiftInc = -dstShiftInc;
             dstShiftLeft = 32 - destDepth;
         }
-        if (noHalftone) {
-            halftoneWord = ALL_ONES;
-        }
+        final int count = nWords;
+        final int[] row = sourceRowOfSize(count);
+        /* Pixels of a 32-bit destination that are only looked up in the color map are fetched in a tighter loop. */
+        final boolean lookupOnly = destDepth == 32 && mapperFlags == (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART) && sourceBits instanceof int[];
+        long sourceRowIndex = (long) sy * (sourcePitch >> 2) + div(leftSx, sourcePPW);
+        long destRowIndex = (long) dy * (destPitch >> 2) + div(leftDx, destPPW);
+        int y = dy;
         for (int i = 1; i <= bbH; i++) {
             /* here is the vertical loop */
-            if (!noHalftone) {
-                halftoneWord = halftoneLongAt(dy + i - 1);
-            }
-            srcBitShift = srcShift;
-            dstBitShift = dstShift;
-            destMask = mask1;
-            /* Here is the horizontal loop... */
-            int nPix = startBits;
-            int words = nWords;
-            do {
-                /* align next word to leftmost pixel */
-                final long skewWord = pickSourcePixelsflagssrcMaskdestMasksrcShiftIncdstShiftInc(nPix, mapperFlags, sourcePixMask, destPixMask, srcShiftInc, dstShiftInc);
-                dstBitShift = dstShiftLeft;
-                if (destMask == ALL_ONES) {
-                    /* avoid read-modify-write */
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, dstLongAt(destIndex));
-                    dstLongAtput(destIndex, destMask & mergeWord);
-                } else {
-                    /* General version using dest masking */
-                    long destWord = dstLongAt(destIndex);
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord & destMask);
-                    destWord = destMask & mergeWord | destWord & ~destMask;
-                    dstLongAtput(destIndex, destWord);
+            final long halftoneWord = noHalftone ? ALL_ONES : halftoneLongAt(y);
+            y += vDir;
+            if (lookupOnly) {
+                final int[] sourceWords = (int[]) sourceBits;
+                final int[] lookupTable = cmLookupTable;
+                final int lookupMask = cmMask & (int) sourcePixMask;
+                int index = (int) sourceRowIndex;
+                int sourceWord = sourceWords[index];
+                int shift = srcShift;
+                for (int word = 0; word < count; word++) {
+                    row[word] = lookupTable[sourceWord >>> shift & lookupMask] & (int) halftoneWord;
+                    if (((shift += srcShiftInc) & 0xFFFFFFE0) != 0 && word + 1 < count) {
+                        shift = sourceMSB ? shift + 32 : shift - 32;
+                        sourceWord = sourceWords[++index];
+                    }
                 }
-                destIndex += 4;
-                if (words == 2) {
+            } else if (sourceDepth == 32 && destDepth == 32 && sourceBits instanceof final int[] sourceWords) {
+                /* Words are pixels in the source and in the destination, as for most text. */
+                final int sourceStart = (int) sourceRowIndex;
+                for (int word = 0; word < count; word++) {
+                    row[word] = (int) (mapPixelflags(Integer.toUnsignedLong(sourceWords[sourceStart + word]), mapperFlags) & halftoneWord);
+                }
+            } else {
+                sourceIndex = sourceRowIndex << 2;
+                srcBitShift = srcShift;
+                dstBitShift = dstShift;
+                /* Here is the horizontal loop... */
+                int nPix = startBits;
+                for (int word = 0; word < count; word++) {
+                    /* align next word to leftmost pixel */
+                    row[word] = (int) (pickSourcePixelsflagssrcMaskdestMasksrcShiftIncdstShiftInc(nPix, mapperFlags, sourcePixMask, destPixMask, srcShiftInc, dstShiftInc) & halftoneWord);
+                    dstBitShift = dstShiftLeft;
                     /* e.g., is the next word the last word? */
-                    /* set mask for last word in this row */
-                    destMask = mask2;
-                    nPix = endBits;
-                } else {
-                    /* use fullword mask for inner loop */
-                    destMask = ALL_ONES;
-                    nPix = destPPW;
+                    nPix = word == count - 2 ? endBits : destPPW;
                 }
-            } while (--words > 0);
-            sourceIndex += sourceDelta;
-            destIndex += destDelta;
+            }
+            mergeRow(rule, row, destRowIndex, firstMask, lastMask, true);
+            sourceRowIndex += (sourcePitch >> 2) * vDir;
+            destRowIndex += (destPitch >> 2) * vDir;
         }
     }
 
     /* Utility routine for computing Warp increments. */
 
     /* BitBltSimulation>>#deltaFrom:to:nSteps: */
-    private static int deltaFromtonSteps(final int x1, final int x2, final int n) {
+    private static long deltaFromtonSteps(final long x1, final long x2, final long n) {
         if (x2 > x1) {
-            return div(x2 - x1 + FIXED_PT1, n + 1) + 1;
+            return (x2 - x1 + FIXED_PT1) / (n + 1) + 1;
         } else {
             if (x2 == x1) {
                 return 0;
             }
-            return -(div(x1 - x2 + FIXED_PT1, n + 1) + 1);
+            return -((x1 - x2 + FIXED_PT1) / (n + 1) + 1);
         }
     }
 
@@ -1301,12 +1621,13 @@ public final class BitBlt {
         /* how many pixels in last word */
         final long startBits = destPPW - (dx & pixPerM1);
         final long endBits = (dx + bbW - 1 & pixPerM1) + 1;
+        /* The masks are unsigned 32-bit values, so they must not be sign-extended. */
         if (destMSB) {
-            mask1 = (int) shr(ALL_ONES, 32 - startBits * destDepth);
-            mask2 = (int) shl(ALL_ONES, 32 - endBits * destDepth) & ALL_ONES;
+            mask1 = shr(ALL_ONES, 32 - startBits * destDepth);
+            mask2 = shl(ALL_ONES, 32 - endBits * destDepth) & ALL_ONES;
         } else {
-            mask1 = (int) shl(ALL_ONES, 32 - startBits * destDepth) & ALL_ONES;
-            mask2 = (int) shr(ALL_ONES, 32 - endBits * destDepth);
+            mask1 = shl(ALL_ONES, 32 - startBits * destDepth) & ALL_ONES;
+            mask2 = shr(ALL_ONES, 32 - endBits * destDepth);
         }
         if (bbW <= startBits) {
             mask1 = mask1 & mask2;
@@ -1319,7 +1640,7 @@ public final class BitBlt {
         /* calculate byte addr and delta, based on first word of data */
         /* Note pitch is bytes and nWords is longs, not bytes */
         hDir = vDir = 1;
-        destIndex = dy * destPitch + (div(dx, destPPW) << 2);
+        destIndex = (long) dy * destPitch + (div(dx, destPPW) << 2);
         /* byte addr delta */
         destDelta = destPitch * vDir - 4 * (nWords * hDir);
     }
@@ -1363,8 +1684,8 @@ public final class BitBlt {
                 dy1 = -1;
             }
         }
-        final int px = Math.abs(MiscUtils.toIntExact(yDelta));
-        final int py = Math.abs(MiscUtils.toIntExact(xDelta));
+        final long px = Math.abs(yDelta);
+        final long py = Math.abs(xDelta);
         /* init null rectangle */
         int affL = 9999;
         int affR = -9999;
@@ -1372,8 +1693,8 @@ public final class BitBlt {
         int affB = -9999;
         if (py > px) {
             /* more horizontal */
-            int p = py / 2;
-            for (int i = 1; i <= py; i++) {
+            long p = py / 2;
+            for (long i = 1; i <= py; i++) {
                 destX += dx1;
                 if ((p -= px) < 0) {
                     destY += dy1;
@@ -1406,8 +1727,8 @@ public final class BitBlt {
             }
         } else {
             /* more vertical */
-            int p = px / 2;
-            for (int i = 1; i <= px; i++) {
+            long p = px / 2;
+            for (long i = 1; i <= px; i++) {
                 destY += dy1;
                 if ((p -= py) < 0) {
                     destX += dx1;
@@ -1487,15 +1808,20 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#fetchIntOrFloat:ofObject: */
-    private static int fetchIntOrFloatofObject(final int fieldIndex, final PointersObject objectPointer) {
-        final Object fieldOop = fetchPointerofObject(fieldIndex, objectPointer);
+    private static long fetchIntOrFloatofObject(final int fieldIndex, final AbstractPointersObject objectPointer) {
+        return intOrFloatValueOf(fetchPointerofObject(fieldIndex, objectPointer));
+    }
+
+    private static long intOrFloatValueOf(final Object fieldOop) {
         if (fieldOop instanceof final Long longValue) {
-            final int intValue = longValue.intValue();
-            if (intValue == longValue) {
-                return intValue;
-            }
-            throw PrimitiveFailed.andTransferToInterpreter(); // Fail because value is too big.
-        } else if (fieldOop instanceof final FloatObject o) {
+            return checkSmallInteger(longValue);
+        } else {
+            return floatValueOf(fieldOop);
+        }
+    }
+
+    private static long floatValueOf(final Object fieldOop) {
+        if (fieldOop instanceof final FloatObject o) {
             return floatToLong(o.getValue());
         } else if (fieldOop instanceof final Double d) {
             return floatToLong(d);
@@ -1504,11 +1830,11 @@ public final class BitBlt {
         throw PrimitiveFailed.andTransferToInterpreter();
     }
 
-    private static int floatToLong(final double floatValue) {
+    private static long floatToLong(final double floatValue) {
         if (!(-2.147483648e9 <= floatValue && floatValue <= 2.147483647e9)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        return (int) floatValue;
+        return (long) floatValue;
     }
 
     /*
@@ -1518,26 +1844,9 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#fetchIntOrFloat:ofObject:ifNil: */
-    private static int fetchIntOrFloatofObjectifNil(final int fieldIndex, final PointersObject objectPointer, final long defaultValue) {
+    private static long fetchIntOrFloatofObjectifNil(final int fieldIndex, final AbstractPointersObject objectPointer, final long defaultValue) {
         final Object fieldOop = fetchPointerofObject(fieldIndex, objectPointer);
-        if (fieldOop instanceof final Long longValue) {
-            final int intValue = longValue.intValue();
-            if (intValue == longValue) {
-                return intValue;
-            } else {
-                throw PrimitiveFailed.andTransferToInterpreter(); // Fail because longValue is too
-                                                                  // big.
-            }
-        }
-        if (fieldOop == NilObject.SINGLETON) {
-            return (int) defaultValue;
-        } else if (fieldOop instanceof final Double d) {
-            return floatToLong(d);
-        } else if (fieldOop instanceof final FloatObject o) {
-            return floatToLong(o.getValue());
-        }
-        /* Fail if the value is not an int or float (e.g. Fraction). */
-        throw PrimitiveFailed.andTransferToInterpreter();
+        return fieldOop == NilObject.SINGLETON ? defaultValue : intOrFloatValueOf(fieldOop);
     }
 
     /*
@@ -1573,54 +1882,63 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#ignoreSourceOrHalftone: */
     private boolean ignoreSourceOrHalftone(final Object formPointer) {
-        return formPointer == null || combinationRule == 0 || combinationRule == 5 || combinationRule == 10 || combinationRule == 15;
+        return formPointer == NilObject.SINGLETON || combinationRule == 0 || combinationRule == 5 || combinationRule == 10 || combinationRule == 15;
     }
 
-    /* BitBltSimulation>>#initBBOpTable */
-    private void initBBOpTable() {
-        CompilerDirectives.transferToInterpreterAndInvalidate();
-        opTable[0 + 1] = BitBlt::clearWordwith;
-        opTable[1 + 1] = BitBlt::bitAndwith;
-        opTable[2 + 1] = BitBlt::bitAndInvertwith;
-        opTable[3 + 1] = BitBlt::sourceWordwith;
-        opTable[4 + 1] = BitBlt::bitInvertAndwith;
-        opTable[5 + 1] = BitBlt::destinationWordwith;
-        opTable[6 + 1] = BitBlt::bitXorwith;
-        opTable[7 + 1] = BitBlt::bitOrwith;
-        opTable[8 + 1] = BitBlt::bitInvertAndInvertwith;
-        opTable[9 + 1] = BitBlt::bitInvertXorwith;
-        opTable[10 + 1] = BitBlt::bitInvertDestinationwith;
-        opTable[11 + 1] = BitBlt::bitOrInvertwith;
-        opTable[12 + 1] = BitBlt::bitInvertSourcewith;
-        opTable[13 + 1] = BitBlt::bitInvertOrwith;
-        opTable[14 + 1] = BitBlt::bitInvertOrInvertwith;
-        opTable[15 + 1] = BitBlt::destinationWordwith;
-        opTable[16 + 1] = BitBlt::destinationWordwith;
-        opTable[17 + 1] = BitBlt::destinationWordwith;
-        opTable[18 + 1] = BitBlt::addWordwith;
-        opTable[19 + 1] = BitBlt::subWordwith;
-        opTable[20 + 1] = this::rgbAddwith;
-        opTable[21 + 1] = this::rgbSubwith;
-        opTable[22 + 1] = this::oLDrgbDiffwith;
-        opTable[23 + 1] = this::oLDtallyIntoMapwith;
-        opTable[24 + 1] = BitBlt::alphaBlendwith;
-        opTable[25 + 1] = this::pixPaintwith;
-        opTable[26 + 1] = this::pixMaskwith;
-        opTable[27 + 1] = this::rgbMaxwith;
-        opTable[28 + 1] = this::rgbMinwith;
-        opTable[29 + 1] = this::rgbMinInvertwith;
-        opTable[30 + 1] = this::alphaBlendConstwith;
-        opTable[31 + 1] = this::alphaPaintConstwith;
-        opTable[32 + 1] = this::rgbDiffwith;
-        opTable[33 + 1] = this::tallyIntoMapwith;
-        opTable[34 + 1] = BitBlt::alphaBlendScaledwith;
-        opTable[35 + 1] = BitBlt::alphaBlendScaledwith;
-        opTable[36 + 1] = BitBlt::alphaBlendScaledwith;
-        opTable[37 + 1] = this::rgbMulwith;
-        opTable[38 + 1] = this::pixSwapwith;
-        opTable[39 + 1] = this::pixClearwith;
-        opTable[40 + 1] = this::fixAlphawith;
-        opTable[41 + 1] = this::rgbComponentAlphawith;
+    /* BitBltSimulation>>#mergeFn:with: (instead of the opTable of BitBltSimulation>>#initBBOpTable) */
+    /**
+     * The OpenSmalltalk VM calls the merge function of a rule through a table of function pointers.
+     * This is used for single words, mergeWords has the loops for whole rows.
+     */
+    private long mergewith(final int rule, final long sourceWord, final long destinationWord) {
+        return switch (rule) {
+            case 0 -> clearWordwith(sourceWord, destinationWord);
+            case 1 -> bitAndwith(sourceWord, destinationWord);
+            case 2 -> bitAndInvertwith(sourceWord, destinationWord);
+            case 3 -> sourceWordwith(sourceWord, destinationWord);
+            case 4 -> bitInvertAndwith(sourceWord, destinationWord);
+            case 5 -> destinationWordwith(sourceWord, destinationWord);
+            case 6 -> bitXorwith(sourceWord, destinationWord);
+            case 7 -> bitOrwith(sourceWord, destinationWord);
+            case 8 -> bitInvertAndInvertwith(sourceWord, destinationWord);
+            case 9 -> bitInvertXorwith(sourceWord, destinationWord);
+            case 10 -> bitInvertDestinationwith(sourceWord, destinationWord);
+            case 11 -> bitOrInvertwith(sourceWord, destinationWord);
+            case 12 -> bitInvertSourcewith(sourceWord, destinationWord);
+            case 13 -> bitInvertOrwith(sourceWord, destinationWord);
+            case 14 -> bitInvertOrInvertwith(sourceWord, destinationWord);
+            case 15 -> destinationWordwith(sourceWord, destinationWord);
+            case 16 -> destinationWordwith(sourceWord, destinationWord);
+            case 17 -> destinationWordwith(sourceWord, destinationWord);
+            case 18 -> addWordwith(sourceWord, destinationWord);
+            case 19 -> subWordwith(sourceWord, destinationWord);
+            case 20 -> rgbAddwith(sourceWord, destinationWord);
+            case 21 -> rgbSubwith(sourceWord, destinationWord);
+            case 22 -> oLDrgbDiffwith(sourceWord, destinationWord);
+            case 23 -> oLDtallyIntoMapwith(sourceWord, destinationWord);
+            case 24 -> alphaBlendwith(sourceWord, destinationWord);
+            case 25 -> pixPaintwith(sourceWord, destinationWord);
+            case 26 -> pixMaskwith(sourceWord, destinationWord);
+            case 27 -> rgbMaxwith(sourceWord, destinationWord);
+            case 28 -> rgbMinwith(sourceWord, destinationWord);
+            case 29 -> rgbMinInvertwith(sourceWord, destinationWord);
+            case 30 -> alphaBlendConstwith(sourceWord, destinationWord);
+            case 31 -> alphaPaintConstwith(sourceWord, destinationWord);
+            case 32 -> rgbDiffwith(sourceWord, destinationWord);
+            case 33 -> tallyIntoMapwith(sourceWord, destinationWord);
+            case 34 -> alphaBlendScaledwith(sourceWord, destinationWord);
+            case 35 -> alphaBlendScaledwith(sourceWord, destinationWord);
+            case 36 -> alphaBlendScaledwith(sourceWord, destinationWord);
+            case 37 -> rgbMulwith(sourceWord, destinationWord);
+            case 38 -> pixSwapwith(sourceWord, destinationWord);
+            case 39 -> pixClearwith(sourceWord, destinationWord);
+            case 40 -> fixAlphawith(sourceWord, destinationWord);
+            case 41 -> rgbComponentAlphawith(sourceWord, destinationWord);
+            case 42 -> alphaScalewith(sourceWord, destinationWord);
+            case 43 -> alphaUnscalewith(sourceWord, destinationWord);
+            case 44 -> alphaBlendUnscaledwith(sourceWord, destinationWord);
+            default -> throw SqueakException.create("Unexpected combination rule:", rule);
+        };
     }
 
     /* BitBltSimulation>>#initDither8Lookup */
@@ -1634,8 +1952,7 @@ public final class BitBlt {
     }
 
     /* BitBltSimulation>>#initialiseModule */
-    private void initialiseModule() {
-        initBBOpTable();
+    private static void initialiseModule() {
         initDither8Lookup();
     }
 
@@ -1648,6 +1965,14 @@ public final class BitBlt {
         }
         return shifts[RED_INDEX] == 0 && shifts[GREEN_INDEX] == 0 && shifts[BLUE_INDEX] == 0 && shifts[ALPHA_INDEX] == 0 &&
                         masks[RED_INDEX] == 0xFF0000 && masks[GREEN_INDEX] == 0xFF00 && masks[BLUE_INDEX] == 0xFF && masks[ALPHA_INDEX] == 0xFF000000;
+    }
+
+    /**
+     * The OpenSmalltalk VM does not check depths. Other depths than these make it divide by zero
+     * or compute with masks that do not match the pixels.
+     */
+    private static boolean isValidDepth(final int depth) {
+        return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
     }
 
     /*
@@ -1668,20 +1993,23 @@ public final class BitBlt {
         if (!(destMSB = destDepth > 0)) {
             destDepth = -destDepth;
         }
+        if (!isValidDepth(destDepth)) {
+            return false;
+        }
         final Object destBitsValue = fetchPointerofObject(FORM.BITS, destForm);
         if (!(destBitsValue instanceof final NativeObject destBitsNative)) {
-            if (destBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
-            } else {
-                return false;
-            }
+            /*
+             * An integer is the handle of a surface (see BitBltSimulation>>#queryDestSurface).
+             * Surfaces are not supported, so fail like a VM without the SurfacePlugin.
+             */
+            return false;
         }
         destPPW = div(32, destDepth);
-        destPitch = div(destWidth + destPPW - 1, destPPW) << 2;
-        final int destBitsSize;
+        destPitch = toIntOrFail(((long) destWidth + destPPW - 1) / destPPW << 2);
+        final long destBitsSize;
         if (isWords(destBitsNative)) {
             destBits = destBitsNative.getIntStorage();
-            destBitsSize = destBitsNative.getIntLength() * Integer.BYTES;
+            destBitsSize = (long) destBitsNative.getIntLength() * Integer.BYTES;
             destBitsBaseOffset = Unsafe.ARRAY_INT_BASE_OFFSET;
         } else if (isBytes(destBitsNative)) {
             destBits = destBitsNative.getByteStorage();
@@ -1689,14 +2017,14 @@ public final class BitBlt {
             destBitsBaseOffset = Unsafe.ARRAY_BYTE_BASE_OFFSET;
         } else if (destBitsNative.isLongType()) {
             destBits = destBitsNative.getLongStorage();
-            destBitsSize = destBitsNative.getLongLength() * Long.BYTES;
+            destBitsSize = (long) destBitsNative.getLongLength() * Long.BYTES;
             destBitsBaseOffset = Unsafe.ARRAY_LONG_BASE_OFFSET;
         } else {
             destBits = destBitsNative.getShortStorage();
-            destBitsSize = destBitsNative.getShortLength() * Short.BYTES;
+            destBitsSize = (long) destBitsNative.getShortLength() * Short.BYTES;
             destBitsBaseOffset = Unsafe.ARRAY_SHORT_BASE_OFFSET;
         }
-        return destBitsSize >= destPitch * destHeight;
+        return destBitsSize >= (long) destPitch * destHeight;
     }
 
     /*
@@ -1705,6 +2033,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#loadBitBltFrom: */
     protected boolean loadBitBltFrom(final PointersObject bbObj) {
+        assert copyBitsNumArguments == 0;
         return loadBitBltFromwarping(bbObj, false);
     }
 
@@ -1716,6 +2045,9 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#loadBitBltFrom:warping: */
     private boolean loadBitBltFromwarping(final PointersObject bbObj, final boolean aBool) {
+        if (slotSizeOf(bbObj) <= BB_COLOR_MAP_INDEX) {
+            return false;
+        }
         bitBltOop = bbObj;
         isWarping = aBool;
         combinationRule = fetchIntegerofObject(BB_RULE_INDEX, bitBltOop);
@@ -1725,11 +2057,13 @@ public final class BitBlt {
         if (combinationRule >= 16 && combinationRule <= 17) {
             return false;
         }
-        sourceForm = fetchPointerofObjectOrNull(BB_SOURCE_FORM_INDEX, bitBltOop);
-        noSource = ignoreSourceOrHalftone(sourceForm);
-        halftoneForm = (AbstractSqueakObject) fetchPointerofObject(BB_HALFTONE_FORM_INDEX, bitBltOop);
-        noHalftone = ignoreSourceOrHalftone(halftoneForm == NilObject.SINGLETON ? null : halftoneForm);
-        destForm = fetchPointerofObjectOrNull(BB_DEST_FORM_INDEX, bitBltOop);
+        final Object sourceFormOop = fetchPointerofObject(BB_SOURCE_FORM_INDEX, bitBltOop);
+        noSource = ignoreSourceOrHalftone(sourceFormOop);
+        /* Forms are pointers objects, loading the source fails for anything else. */
+        sourceForm = sourceFormOop instanceof final PointersObject form ? form : null;
+        halftoneForm = fetchPointerofObject(BB_HALFTONE_FORM_INDEX, bitBltOop);
+        noHalftone = ignoreSourceOrHalftone(halftoneForm);
+        destForm = fetchPointerofObject(BB_DEST_FORM_INDEX, bitBltOop) instanceof final PointersObject form ? form : null;
         if (!loadBitBltDestForm()) {
             return false;
         }
@@ -1791,8 +2125,8 @@ public final class BitBlt {
         if (!(isPointers(sourceForm) && slotSizeOf(sourceForm) >= 4)) {
             return false;
         }
-        sourceWidth = fetchIntOrFloatofObject(FORM.WIDTH, sourceForm);
-        sourceHeight = fetchIntOrFloatofObject(FORM.HEIGHT, sourceForm);
+        sourceWidth = toIntOrFail(fetchIntOrFloatofObject(FORM.WIDTH, sourceForm));
+        sourceHeight = toIntOrFail(fetchIntOrFloatofObject(FORM.HEIGHT, sourceForm));
         if (!(sourceWidth >= 0 && sourceHeight >= 0)) {
             return false;
         }
@@ -1800,20 +2134,20 @@ public final class BitBlt {
         if (!(sourceMSB = sourceDepth > 0)) {
             sourceDepth = -sourceDepth;
         }
+        if (!isValidDepth(sourceDepth)) {
+            return false;
+        }
         final Object sourceBitsValue = fetchPointerofObject(FORM.BITS, sourceForm);
         if (!(sourceBitsValue instanceof final NativeObject sourceBitsNative)) {
-            if (sourceBitsValue instanceof Long) {
-                throw SqueakException.create("Not supported: Query for actual surface dimensions");
-            } else {
-                return false;
-            }
+            /* Surfaces are not supported (see loadBitBltDestForm). */
+            return false;
         }
         sourcePPW = div(32, sourceDepth);
-        sourcePitch = div(sourceWidth + sourcePPW - 1, sourcePPW) << 2;
-        final int sourceBitsSize;
+        sourcePitch = toIntOrFail(((long) sourceWidth + sourcePPW - 1) / sourcePPW << 2);
+        final long sourceBitsSize;
         if (isWords(sourceBitsNative)) {
             sourceBits = sourceBitsNative.getIntStorage();
-            sourceBitsSize = sourceBitsNative.getIntLength() * Integer.BYTES;
+            sourceBitsSize = (long) sourceBitsNative.getIntLength() * Integer.BYTES;
             sourceBitsBaseOffset = Unsafe.ARRAY_INT_BASE_OFFSET;
         } else if (isBytes(sourceBitsNative)) {
             sourceBits = sourceBitsNative.getByteStorage();
@@ -1821,14 +2155,14 @@ public final class BitBlt {
             sourceBitsBaseOffset = Unsafe.ARRAY_BYTE_BASE_OFFSET;
         } else if (sourceBitsNative.isLongType()) {
             sourceBits = sourceBitsNative.getLongStorage();
-            sourceBitsSize = sourceBitsNative.getLongLength() * Long.BYTES;
+            sourceBitsSize = (long) sourceBitsNative.getLongLength() * Long.BYTES;
             sourceBitsBaseOffset = Unsafe.ARRAY_LONG_BASE_OFFSET;
         } else {
             sourceBits = sourceBitsNative.getShortStorage();
-            sourceBitsSize = sourceBitsNative.getShortLength() * Short.BYTES;
+            sourceBitsSize = (long) sourceBitsNative.getShortLength() * Short.BYTES;
             sourceBitsBaseOffset = Unsafe.ARRAY_SHORT_BASE_OFFSET;
         }
-        return sourceBitsSize >= sourcePitch * sourceHeight;
+        return sourceBitsSize >= (long) sourcePitch * sourceHeight;
     }
 
     /*
@@ -1861,16 +2195,16 @@ public final class BitBlt {
             if (!(cmOop instanceof final PointersObject cmOopPointers && slotSizeOf(cmOopPointers) >= 3)) {
                 return false;
             }
-            cmShiftTable = loadColorMapShiftOrMaskFrom(fetchNativeofObjectOrNull(0, cmOopPointers));
-            cmMaskTable = loadColorMapShiftOrMaskFrom(fetchNativeofObjectOrNull(1, cmOopPointers));
-            final NativeObject oop = fetchNativeofObjectOrNull(2, cmOopPointers);
-            if (oop == null) {
+            cmShiftTable = loadColorMapShiftOrMaskFrom(fetchPointerofObject(0, cmOopPointers));
+            cmMaskTable = loadColorMapShiftOrMaskFrom(fetchPointerofObject(1, cmOopPointers));
+            final Object oop = fetchPointerofObject(2, cmOopPointers);
+            if (oop == NilObject.SINGLETON) {
                 cmSize = 0;
             } else {
-                if (!isWords(oop)) {
+                if (!(oop instanceof final NativeObject colors && isWords(colors))) {
                     return false;
                 }
-                cmLookupTable = oop.getIntStorage();
+                cmLookupTable = colors.getIntStorage();
                 cmSize = cmLookupTable.length;
             }
             cmFlags = cmFlags | COLOR_MAP_NEW_STYLE;
@@ -1909,44 +2243,46 @@ public final class BitBlt {
     }
 
     /* BitBltSimulation>>#loadColorMapShiftOrMaskFrom: */
-    private static int[] loadColorMapShiftOrMaskFrom(final NativeObject mapOop) {
-        if (mapOop == null) {
+    private static int[] loadColorMapShiftOrMaskFrom(final Object mapOop) {
+        if (mapOop == NilObject.SINGLETON) {
             return null;
         }
-        if (!(isWords(mapOop) && slotSizeOfWords(mapOop) == 4)) {
+        if (!(mapOop instanceof final NativeObject map && isWords(map) && slotSizeOfWords(map) == 4)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        return mapOop.getIntStorage();
+        return map.getIntStorage();
     }
 
     /* Load the halftone form */
 
     /* BitBltSimulation>>#loadHalftoneForm */
     private boolean loadHalftoneForm() {
+        halftoneBits = null;
         if (noHalftone) {
-            halftoneBits = null;
             return true;
         }
-        final NativeObject halftoneBitsValue;
-        if (halftoneForm instanceof final VariablePointersObject hfvpo && slotSizeOf(hfvpo) >= 4) {
+        if (halftoneForm instanceof final AbstractPointersObject form && form.size() >= 4) {
             /* Old-style 32xN monochrome halftone Forms */
-            halftoneBitsValue = fetchNativeofObjectOrNull(FORM.BITS, hfvpo);
-            halftoneHeight = fetchIntegerofObject(FORM.HEIGHT, hfvpo);
-            if (!isWords(halftoneBitsValue)) {
-                noHalftone = true;
+            halftoneHeight = fetchIntegerofObject(FORM.HEIGHT, form);
+            if (fetchPointerofObject(FORM.BITS, form) instanceof final NativeObject bits && isWords(bits)) {
+                halftoneBits = bits.getIntStorage();
             } else {
-                halftoneBits = halftoneBitsValue.getIntStorage();
+                noHalftone = true;
+                return true;
             }
         } else {
             /* New spec accepts, basically, a word array */
-            if (!(halftoneForm instanceof final NativeObject hfno && isWords(hfno))) {
+            if (!(halftoneForm instanceof final NativeObject bits && isWords(bits))) {
                 return false;
             }
-            halftoneBitsValue = hfno;
-            halftoneBits = halftoneBitsValue.getIntStorage();
+            halftoneBits = bits.getIntStorage();
             halftoneHeight = halftoneBits.length;
         }
-        return true;
+        /*
+         * The OpenSmalltalk VM does not check the height. It divides by zero for an empty halftone
+         * and reads behind the bits of a form that is higher than its bits.
+         */
+        return 0 < halftoneHeight && halftoneHeight <= halftoneBits.length;
     }
 
     /* BitBltSimulation>>#loadSurfacePlugin not needed for TruffleSqueak */
@@ -1962,8 +2298,8 @@ public final class BitBlt {
         assert destBits != null : "Unexpected `null` value";
         assert sourceBits != null || noSource;
 
-        endOfSource = noSource || sourceBits == null ? 0 : sourcePitch * sourceHeight;
-        endOfDestination = destPitch * destHeight;
+        endOfSource = noSource || sourceBits == null ? 0 : (long) sourcePitch * sourceHeight;
+        endOfDestination = (long) destPitch * destHeight;
         return destBits != null && (sourceBits != null || noSource);
     }
 
@@ -2010,7 +2346,7 @@ public final class BitBlt {
         if (destDepth < 16) {
             /* Just xor and count differing bits if not RGB */
             long diff = sourceWord ^ destinationWord;
-            final int pixMask = MASK_TABLE[destDepth];
+            final long pixMask = MASK_TABLE[destDepth];
             while (diff != 0) {
                 if ((diff & pixMask) != 0) {
                     bitCount++;
@@ -2046,7 +2382,7 @@ public final class BitBlt {
         }
         if (destDepth < 16) {
             /* loop through all packed pixels. */
-            final int pixMask = MASK_TABLE[destDepth] & cmMask;
+            final long pixMask = MASK_TABLE[destDepth] & cmMask;
             long shiftWord = destinationWord;
             for (int i = 1; i <= destPPW; i++) {
                 tallyMapAtput(shiftWord & pixMask);
@@ -2348,21 +2684,21 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#pickWarpPixelAtX:y: */
-    private int pickWarpPixelAtXy(final int xx, final int yy) {
+    private long pickWarpPixelAtXy(final long xx, final long yy) {
         /*
          * note: it would be much faster if we could just avoid these stupid tests for being inside
          * sourceForm.
          */
-        final int x = xx >>> BINARY_POINT;
-        final int y = yy >>> BINARY_POINT;
-        if (xx < 0 || yy < 0 || x >= sourceWidth || y >= sourceHeight) {
+        if (xx < 0 || yy < 0 || xx >> BINARY_POINT >= sourceWidth || yy >> BINARY_POINT >= sourceHeight) {
             return 0;
         }
+        final int x = (int) (xx >> BINARY_POINT);
+        final int y = (int) (yy >> BINARY_POINT);
         final long srcIndex = (long) y * sourcePitch + ((x >>> warpAlignShift) << 2);
         /* Extract pixel from word */
         final long sourceWord = srcLongAt(srcIndex);
         srcBitShift = warpBitShiftTable[x & warpAlignMask];
-        return (int) shr(sourceWord, srcBitShift) & warpSrcMask;
+        return shr(sourceWord, srcBitShift) & warpSrcMask;
     }
 
     /*
@@ -2397,7 +2733,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#pixMask:with: */
     private long pixMaskwith(final long sourceWord, final long destinationWord) {
-        return partitionedANDtonBitsnPartitions(~sourceWord, destinationWord, destDepth, destPPW);
+        return partitionedANDtonBitsnPartitions(~sourceWord & ALL_ONES, destinationWord, destDepth, destPPW);
     }
 
     /* BitBltSimulation>>#pixPaint:with: */
@@ -2405,7 +2741,7 @@ public final class BitBlt {
         if (sourceWord == 0) {
             return destinationWord;
         }
-        return sourceWord | partitionedANDtonBitsnPartitions(~sourceWord, destinationWord, destDepth, destPPW);
+        return sourceWord | partitionedANDtonBitsnPartitions(~sourceWord & ALL_ONES, destinationWord, destDepth, destPPW);
     }
 
     /* Swap the pixels in destWord */
@@ -2439,40 +2775,30 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#primitiveCopyBits */
+    /**
+     * The primitive accepts any number of arguments. Rules 30 and 31 need one (the alpha value),
+     * rule 41 one, two or four (color, alpha, and tables for gamma correction), all other rules
+     * ignore them.
+     */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public long primitiveCopyBits(final PointersObject bbObj, final long factor) {
-        rule41NumArguments = factor == -1 ? 0 : 1;
-        rule41Color = factor;
-        return primitiveCopyBitsInternal(bbObj, factor);
-    }
-
-    /** primitiveCopyBits with a color and an alpha value, and optionally gamma tables, for rule 41 (rgbComponentAlpha). */
-    @TruffleBoundary(transferToInterpreterOnException = false)
-    public long primitiveCopyBits(final PointersObject bbObj, final long color, final long alpha, final byte[] gammaTableOrNull, final byte[] ungammaTableOrNull, final int numArguments) {
-        rule41NumArguments = numArguments;
-        rule41Color = color;
-        rule41Alpha = alpha;
-        rule41GammaTable = gammaTableOrNull;
-        rule41UngammaTable = ungammaTableOrNull;
-        try {
-            return primitiveCopyBitsInternal(bbObj, -1);
-        } finally {
-            rule41GammaTable = null;
-            rule41UngammaTable = null;
-        }
-    }
-
-    private long primitiveCopyBitsInternal(final PointersObject bbObj, final long factor) {
-        if (!loadBitBltFromwarping(bbObj, false)) {
-            throw PrimitiveFailed.andTransferToInterpreter();
+    public long primitiveCopyBits(final PointersObject bbObj, final int numArguments, final Object argument0, final Object argument1, final Object argument2, final Object argument3) {
+        copyBitsNumArguments = numArguments;
+        if (numArguments > 0) {
+            copyBitsArguments[0] = argument0;
+            copyBitsArguments[1] = argument1;
+            copyBitsArguments[2] = argument2;
+            copyBitsArguments[3] = argument3;
         }
         try {
-            copyBits(factor);
-            assert !failed();
+            if (!loadBitBltFromwarping(bbObj, false)) {
+                throw PrimitiveFailed.andTransferToInterpreter();
+            }
+            copyBits();
             showDisplayBits();
-            assert !failed();
         } catch (final AssertionError e) {
             throw PrimitiveFailed.andTransferToInterpreterWithError(e);
+        } finally {
+            clearCopyBitsArguments();
         }
         if (combinationRule == 22 || combinationRule == 32) {
             return bitCount;
@@ -2481,55 +2807,55 @@ public final class BitBlt {
         }
     }
 
+    private void clearCopyBitsArguments() {
+        if (copyBitsNumArguments > 0) {
+            copyBitsNumArguments = 0;
+            Arrays.fill(copyBitsArguments, null);
+        }
+    }
+
     /* BitBltSimulation>>#primitiveDisplayString */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public void primitiveDisplayString(final PointersObject bbObj, final NativeObject sourceString, final long startIndex, final long stopIndex, final long[] glyphMap,
-                    final long[] xTable, final int kernDelta) {
-        /**
-         * Most checks moved to guard of specialization in {@link PrimDisplayStringNode}.
-         *
-         * <pre>
-         * if (!(slotSizeOf(glyphMap) == 256 && isBytes(sourceString) && startIndex > 0 && stopIndex >= 0 &&
-         *              stopIndex <= sourceString.getByteLength() && loadBitBltFromwarping(bbObj, false) && combinationRule != 30 && combinationRule != 0x1F)) {
-         * </pre>
-         */
-        if (!(loadBitBltFromwarping(bbObj, false) && combinationRule != 30 && combinationRule != 0x1F)) {
+    public void primitiveDisplayString(final PointersObject bbObj, final NativeObject sourceString, final long startIndex, final long stopIndex, final ArrayObject glyphMapOop,
+                    final ArrayObject xTableOop, final long kernDeltaValue) {
+        assert copyBitsNumArguments == 0;
+        final long kernDelta = checkSmallInteger(kernDeltaValue);
+        if (!loadBitBltFromwarping(bbObj, false)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        /**
-         * Check moved to guard of specialization in {@link PrimDisplayStringNode}.
-         *
-         * <pre>
-         * if (stopIndex == 0) {
-         *     return bbObj;
-         * }
-         * </pre>
-         */
-
+        if (!(ArrayObjectSizeNode.executeUncached(glyphMapOop) == 256 && isBytes(sourceString) && startIndex > 0 && stopIndex >= 0 &&
+                        stopIndex <= sourceString.getByteLength() && combinationRule != 30 && combinationRule != 0x1F)) {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+        if (stopIndex == 0) {
+            return;
+        }
+        final long[] glyphMap = longStorageOrFail(glyphMapOop);
+        final long[] xTable = longStorageOrFail(xTableOop);
         /* See if we can go directly into copyLoopPixMap (usually we can) */
         final long maxGlyph = xTable.length - 2;
         /* no point using slower version */
         final boolean quickBlt = destBits != null && sourceBits != null &&
                         !noSource && sourceForm != destForm && (cmFlags != 0 || sourceMSB != destMSB || sourceDepth != destDepth);
         if (quickBlt) {
-            endOfSource = sourcePitch * sourceHeight;
-            endOfDestination = destPitch * destHeight;
+            endOfSource = (long) sourcePitch * sourceHeight;
+            endOfDestination = (long) destPitch * destHeight;
         } else {
             if (!lockSurfaces()) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
         }
-        final int left = destX;
+        final long left = destX;
         final byte[] sourceStringBytes = sourceString.getByteStorage();
-        for (int charIndex = (int) startIndex; charIndex <= stopIndex; charIndex++) {
-            final int ascii = Byte.toUnsignedInt(sourceStringBytes[charIndex - 1]);
-            final int glyphIndex = (int) glyphMap[ascii];
+        for (long charIndex = startIndex; charIndex <= stopIndex; charIndex++) {
+            final int ascii = Byte.toUnsignedInt(sourceStringBytes[(int) charIndex - 1]);
+            final long glyphIndex = glyphMap[ascii];
             if (glyphIndex < 0 || glyphIndex > maxGlyph) {
                 throw PrimitiveFailed.andTransferToInterpreter();
             }
-            sourceX = (int) xTable[glyphIndex];
-            width = (int) (xTable[glyphIndex + 1] - sourceX);
-            assert !failed();
+            /* The checks fail for nil and for integers that are no SmallIntegers in the image. */
+            sourceX = checkSmallInteger(xTable[(int) glyphIndex]);
+            width = checkSmallInteger(xTable[(int) glyphIndex + 1]) - sourceX;
             clipRange();
             if (bbW > 0 && bbH > 0) {
                 if (quickBlt) {
@@ -2543,10 +2869,9 @@ public final class BitBlt {
                     copyBitsLockedAndClipped();
                 }
             }
-            assert !failed();
-            destX = destX + width + kernDelta;
+            destX = checkSmallInteger(destX + width + kernDelta);
         }
-        affectedL = left;
+        affectedL = clampToInt(left);
         if (!quickBlt) {
             unlockSurfaces();
         }
@@ -2554,18 +2879,40 @@ public final class BitBlt {
         storeIntegerofObjectwithValue(BB_DEST_X_INDEX, bbObj, destX);
     }
 
+    /**
+     * Answer the elements of an Array of SmallIntegers. Arrays of fonts are used over and over
+     * again, so keep their elements as long values after the first use.
+     */
+    private static long[] longStorageOrFail(final ArrayObject array) {
+        if (!array.isLongType()) {
+            final Object[] values = ArrayObjectToObjectArrayCopyNode.executeUncached(array);
+            final long[] longs = new long[values.length];
+            for (int i = 0; i < values.length; i++) {
+                /* Other numbers (Floats) must not be converted, as that changes the Array. */
+                if (values[i] instanceof final Long value) {
+                    longs[i] = value;
+                } else {
+                    throw PrimitiveFailed.andTransferToInterpreter();
+                }
+            }
+            array.setStorage(longs);
+        }
+        return array.getLongStorage();
+    }
+
     /* Invoke the line drawing primitive. */
 
     /* BitBltSimulation>>#primitiveDrawLoop */
     @TruffleBoundary(transferToInterpreterOnException = false)
     public void primitiveDrawLoop(final PointersObject bbObj, final long xDelta, final long yDelta) {
+        assert copyBitsNumArguments == 0;
+        checkSmallInteger(xDelta);
+        checkSmallInteger(yDelta);
         if (!loadBitBltFromwarping(bbObj, false)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        if (!failed()) {
-            drawLoopXY(xDelta, yDelta);
-            showDisplayBits();
-        }
+        drawLoopXY(xDelta, yDelta);
+        showDisplayBits();
     }
 
     /*
@@ -2576,57 +2923,95 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#primitivePixelValueAtX:y: */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public long primitivePixelValueAt(final PointersObject bbObj, final long xVal, final long yVal) {
-        assert !(xVal < 0 || yVal < 0) : "Precondition not checked in guard";
-        assert isPointers(bbObj) && slotSizeOf(bbObj) >= FORM.OFFSET : "Precondition not checked in guard";
-
-        final NativeObject bitmap = fetchNativeofObjectOrNull(FORM.BITS, bbObj);
-        final boolean isWords = isWords(bitmap);
-        if (!(isWords || isBytes(bitmap))) {
-            throw PrimitiveFailed.andTransferToInterpreter();
-        }
-        width = fetchIntegerofObject(FORM.WIDTH, bbObj);
-        height = fetchIntegerofObject(FORM.HEIGHT, bbObj);
-        /* if width/height/depth are not integer, fail */
-        assert !failed();
-        if (xVal >= width || yVal >= height) {
+    public static long primitivePixelValueAt(final PointersObject rcvr, final long xVal, final long yVal) {
+        /* possible quick exit if x or y is -ve */
+        if (xVal < 0 || yVal < 0) {
             return 0L;
         }
-        final int depth = fetchIntegerofObject(FORM.DEPTH, bbObj);
-        if (depth < 0) {
+        final NativeObject bitmap = fetchBitmapOfForm(rcvr);
+        /* if width/height/depth are not integer, fail */
+        final int formWidth = fetchIntegerofObject(FORM.WIDTH, rcvr);
+        final int formHeight = fetchIntegerofObject(FORM.HEIGHT, rcvr);
+        final int depth = fetchIntegerofObject(FORM.DEPTH, rcvr);
+        /*
+         * possible quick exit if x or y is >= extent of form. This also catches cases where the
+         * width/height are < 0
+         */
+        if (xVal >= formWidth || yVal >= formHeight) {
+            return 0L;
+        }
+        final int index = pixelWordIndex(bitmap, formWidth, formHeight, depth, xVal, yVal);
+        final long word = Integer.toUnsignedLong(isWords(bitmap) ? bitmap.getIntStorage()[index] : VarHandleUtils.getInt(bitmap.getByteStorage(), index));
+        /* shift, mask and dim the lights */
+        return shr(word, pixelShift(depth, xVal)) & shr(ALL_ONES, 32 - depth);
+    }
+
+    /*
+     * Sets the single pixel at x@y. Answers the previous value of the pixel. It does not handle LSB
+     * bitmaps right now. Fail if the rcvr doesn't seem to be a Form, or x|y seem wrong
+     */
+
+    /* BitBltSimulation>>#primitivePixelValueAtX:y:put: */
+    @TruffleBoundary(transferToInterpreterOnException = false)
+    public static long primitivePixelValueAtPut(final PointersObject rcvr, final long xVal, final long yVal, final long pixel) {
+        final NativeObject bitmap = fetchBitmapOfForm(rcvr);
+        /* if width/height/depth are not integer, fail */
+        final int formWidth = fetchIntegerofObject(FORM.WIDTH, rcvr);
+        final int formHeight = fetchIntegerofObject(FORM.HEIGHT, rcvr);
+        final int depth = fetchIntegerofObject(FORM.DEPTH, rcvr);
+        if (xVal < 0 || xVal >= formWidth || yVal < 0 || yVal >= formHeight || pixel < 0) {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+        final int index = pixelWordIndex(bitmap, formWidth, formHeight, depth, xVal, yVal);
+        final long word = Integer.toUnsignedLong(isWords(bitmap) ? bitmap.getIntStorage()[index] : VarHandleUtils.getInt(bitmap.getByteStorage(), index));
+        final long mask = shr(ALL_ONES, 32 - depth);
+        final int shift = pixelShift(depth, xVal);
+        /*
+         * The OpenSmalltalk VM does not mask the new value, so that a value with more bits than a
+         * pixel changes the pixels to the left of it. Store the bits of one pixel only, like the
+         * fallback code of images does.
+         */
+        final int newWord = (int) (word & ~shl(mask, shift) | shl(pixel & mask, shift));
+        if (isWords(bitmap)) {
+            bitmap.getIntStorage()[index] = newWord;
+        } else {
+            VarHandleUtils.putInt(bitmap.getByteStorage(), index, newWord);
+        }
+        return shr(word, shift) & mask;
+    }
+
+    /** Check that rcvr is plausibly a Form or subclass and answer its bits. */
+    private static NativeObject fetchBitmapOfForm(final PointersObject rcvr) {
+        if (slotSizeOf(rcvr) >= 4 && fetchPointerofObject(FORM.BITS, rcvr) instanceof final NativeObject bitmap && (isWords(bitmap) || isBytes(bitmap))) {
+            return bitmap;
+        } else {
+            throw PrimitiveFailed.andTransferToInterpreter();
+        }
+    }
+
+    /** Answer the index of the word that contains the pixel at x@y, which is inside of the form. */
+    private static int pixelWordIndex(final NativeObject bitmap, final int formWidth, final int formHeight, final int depth, final long xVal, final long yVal) {
+        /* we don't handle LSB Forms yet */
+        if (!isValidDepth(depth)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
         /* pixels in each word */
-        final int ppW = div(32, depth);
+        final int ppW = 32 / depth;
         /* how many words per row of pixels */
-        final int stride = div(width + ppW - 1, ppW);
-        final int bitsSize;
-        if (isWords) {
-            bitsSize = bitmap.getIntLength() * Integer.SIZE;
-        } else {
-            bitsSize = bitmap.getByteLength();
-        }
-        if (bitsSize < stride * height * 4) {
-            /* bytes per word */
+        final long stride = ((long) formWidth + ppW - 1) / ppW;
+        final long bitsSize = isWords(bitmap) ? (long) bitmap.getIntLength() * Integer.BYTES : bitmap.getByteLength();
+        if (bitsSize < stride * formHeight * Integer.BYTES) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        /* load the word that contains our target */
-        final long index = yVal * stride + div(xVal, ppW);
-        final long word;
-        if (isWords) {
-            word = Integer.toUnsignedLong(bitmap.getIntStorage()[(int) index]);
-        } else {
-            word = Integer.toUnsignedLong(VarHandleUtils.getInt(bitmap.getByteStorage(), (int) index));
-        }
-        /* make a mask to isolate the pixel within that word */
-        final long mask = shr(0xFFFFFFFFL, 32 - depth);
-        /*
-         * this is the tricky MSB part - we mask the xVal to find how far into the word we need,
-         * then add 1 for the pixel we're looking for, then * depth to get the bit shift
-         */
-        final long shift = 32 - ((xVal & ppW - 1) + 1) * depth;
-        /* shift, mask and dim the lights */
-        return shr(word, shift) & mask;
+        return (int) (yVal * stride + xVal / ppW);
+    }
+
+    /*
+     * this is the tricky MSB part - we mask the xVal to find how far into the word we need, then
+     * add 1 for the pixel we're looking for, then * depth to get the bit shift
+     */
+    private static int pixelShift(final int depth, final long xVal) {
+        return 32 - (((int) xVal & 32 / depth - 1) + 1) * depth;
     }
 
     /*
@@ -2635,11 +3020,13 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#primitiveWarpBits */
     @TruffleBoundary(transferToInterpreterOnException = false)
-    public void primitiveWarpBits(final PointersObject bbObj, final int n, final AbstractSqueakObject sourceMap) {
+    public void primitiveWarpBits(final PointersObject bbObj, final long n, final Object sourceMap) {
+        assert copyBitsNumArguments == 0;
         if (!loadWarpBltFrom(bbObj)) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        warpBits(n, sourceMap);
+        /* The loops run n * n times per pixel, so there is no point in supporting larger values. */
+        warpBits(toIntOrFail(n), sourceMap);
         assert !failed();
         showDisplayBits();
         assert !failed();
@@ -2684,8 +3071,8 @@ public final class BitBlt {
         /* This is the outer loop */
         mask1 = shl(0xFFFF, 16 - srcShift);
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 2 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 2 << 2);
             final int ditherBase = (dstY & 3) << 2;
             /* For pre-increment */
             int ditherIndex = (sx & 3) - 1;
@@ -2763,8 +3150,8 @@ public final class BitBlt {
         /* This is the outer loop */
         int dstY = dy;
         while (--deltaY > 0) {
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx << 2);
             /* So we can pre-decrement */
             /* This is the inner loop */
             long deltaX = bbW + 1;
@@ -2910,8 +3297,8 @@ public final class BitBlt {
         }
         while (--deltaY != 0) {
             adjust = adjust ^ 522133279;
-            long srcIndex = srcY * sourcePitch + (sx << 2);
-            long dstIndex = dstY * destPitch + (dx / 4 << 2);
+            long srcIndex = (long) srcY * sourcePitch + ((long) sx << 2);
+            long dstIndex = (long) dstY * destPitch + (dx / 4 << 2);
             /* So we can pre-decrement */
             int deltaX = bbW + 1;
             long srcShift = mask1;
@@ -2979,9 +3366,11 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#rgbComponentAlpha:with: */
     private long rgbComponentAlphawith(final long sourceWord, final long destinationWord) {
-        if (sourceWord == 0) {
-            return destinationWord;
-        }
+        /*
+         * Answering destinationWord for a sourceWord of zero is not a valid optimisation, because
+         * alpha == 0 can change the destination due to rounding errors in blending and/or in gamma
+         * lookup round-trip.
+         */
         return partitionedRgbComponentAlphadestnBitsnPartitions(sourceWord, destinationWord, destDepth, destPPW);
     }
 
@@ -2992,7 +3381,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#rgbDiff:with: */
     private long rgbDiffwith(final long sourceWord, final long destinationWord) {
-        final int pixMask = MASK_TABLE[destDepth];
+        final long pixMask = MASK_TABLE[destDepth];
         final int bitsPerColor;
         final long rgbMask;
         if (destDepth == 16) {
@@ -3134,7 +3523,7 @@ public final class BitBlt {
 
     /* BitBltSimulation>>#rgbMinInvert:with: */
     private long rgbMinInvertwith(final long wordToInvert, final long destinationWord) {
-        final long sourceWord = ~wordToInvert;
+        final long sourceWord = ~wordToInvert & ALL_ONES;
         if (destDepth < 16) {
             /* Min each pixel separately */
             return partitionedMinwithnBitsnPartitions(sourceWord, destinationWord, destDepth, destPPW);
@@ -3180,8 +3569,25 @@ public final class BitBlt {
                             (partitionedMulwithnBitswordBits(sourceWord >>> 16, destinationWord >>> 16, 5, 16) << 16);
         } else {
             /* Mul RGBA components of the pixel separately */
-            return partitionedMulwithnBitswordBits(sourceWord, destinationWord, 8, 32);
+            return rgbMul32(sourceWord, destinationWord);
         }
+    }
+
+    /**
+     * partitionedMul: sourceWord with: destinationWord nBits: 8 wordBits: 32 without its loops, for
+     * the pixels of 32-bit forms (text with subpixel rendering is drawn with rgbMul).
+     */
+    private static long rgbMul32(final long sourceWord, final long destinationWord) {
+        long b = (sourceWord & 0xFF) * (destinationWord & 0xFF) + 0x80;
+        long g = (sourceWord >>> 8 & 0xFF) * (destinationWord >>> 8 & 0xFF) + 0x80;
+        long r = (sourceWord >>> 16 & 0xFF) * (destinationWord >>> 16 & 0xFF) + 0x80;
+        long a = (sourceWord >>> 24) * (destinationWord >>> 24) + 0x80;
+        /* Divide each channel by 255, i.e. (x + (x >> 8)) >> 8 */
+        b = (b >>> 8) + b >>> 8;
+        g = (g >>> 8) + g >>> 8;
+        r = (r >>> 8) + r >>> 8;
+        a = (a >>> 8) + a >>> 8;
+        return a << 24 | r << 16 | g << 8 | b;
     }
 
     /* BitBltSimulation>>#rgbSub:with: */
@@ -3299,7 +3705,7 @@ public final class BitBlt {
             skew = skew < 0 ? skew + 32 : skew - 32;
         }
         /* calculate increments from end of 1 line to start of next */
-        sourceIndex = sy * sourcePitch + (sx / sourcePPW << 2);
+        sourceIndex = (long) sy * sourcePitch + (sx / sourcePPW << 2);
         sourceDelta = sourcePitch * vDir - 4 * (nWords * hDir);
         if (preload) {
             /* Compensate for extra source word fetched */
@@ -3330,7 +3736,7 @@ public final class BitBlt {
         if ((cmFlags & (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART)) != (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART)) {
             return destinationWord;
         }
-        final int pixMask = MASK_TABLE[destDepth];
+        final long pixMask = MASK_TABLE[destDepth];
         long destShifted = destinationWord;
         long maskShifted = destMask;
         for (int i = 1; i <= destPPW; i++) {
@@ -3434,7 +3840,7 @@ public final class BitBlt {
     }
 
     /* BitBltSimulation>>#warpBits */
-    private void warpBits(final int smoothingCount, final AbstractSqueakObject sourceMap) {
+    private void warpBits(final int smoothingCount, final Object sourceMap) {
         final boolean ns = noSource;
         noSource = true;
         clipRange();
@@ -3472,35 +3878,35 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#warpLoop */
-    private void warpLoop(final int smoothingCountValue, final AbstractSqueakObject sourceMapOopValue) {
+    private void warpLoop(final int smoothingCountValue, final Object sourceMapOopValue) {
         if (slotSizeOf(bitBltOop) < BB_WARP_BASE + 12) {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
-        int nSteps = height - 1;
+        long nSteps = height - 1;
         if (nSteps <= 0) {
             nSteps = 1;
         }
-        int pAx = fetchIntOrFloatofObject(BB_WARP_BASE, bitBltOop);
-        int words = fetchIntOrFloatofObject(BB_WARP_BASE + 3, bitBltOop);
-        final int deltaP12x = deltaFromtonSteps(pAx, words, nSteps);
+        long pAx = fetchIntOrFloatofObject(BB_WARP_BASE, bitBltOop);
+        long words = fetchIntOrFloatofObject(BB_WARP_BASE + 3, bitBltOop);
+        final long deltaP12x = deltaFromtonSteps(pAx, words, nSteps);
         if (deltaP12x < 0) {
             pAx = words - nSteps * deltaP12x;
         }
-        int pAy = fetchIntOrFloatofObject(BB_WARP_BASE + 1, bitBltOop);
+        long pAy = fetchIntOrFloatofObject(BB_WARP_BASE + 1, bitBltOop);
         words = fetchIntOrFloatofObject(BB_WARP_BASE + 4, bitBltOop);
-        final int deltaP12y = deltaFromtonSteps(pAy, words, nSteps);
+        final long deltaP12y = deltaFromtonSteps(pAy, words, nSteps);
         if (deltaP12y < 0) {
             pAy = words - nSteps * deltaP12y;
         }
-        int pBx = fetchIntOrFloatofObject(BB_WARP_BASE + 9, bitBltOop);
+        long pBx = fetchIntOrFloatofObject(BB_WARP_BASE + 9, bitBltOop);
         words = fetchIntOrFloatofObject(BB_WARP_BASE + 6, bitBltOop);
-        final int deltaP43x = deltaFromtonSteps(pBx, words, nSteps);
+        final long deltaP43x = deltaFromtonSteps(pBx, words, nSteps);
         if (deltaP43x < 0) {
             pBx = words - nSteps * deltaP43x;
         }
-        int pBy = fetchIntOrFloatofObject(BB_WARP_BASE + 10, bitBltOop);
+        long pBy = fetchIntOrFloatofObject(BB_WARP_BASE + 10, bitBltOop);
         words = fetchIntOrFloatofObject(BB_WARP_BASE + 7, bitBltOop);
-        final int deltaP43y = deltaFromtonSteps(pBy, words, nSteps);
+        final long deltaP43y = deltaFromtonSteps(pBy, words, nSteps);
         if (deltaP43y < 0) {
             pBy = words - nSteps * deltaP43y;
         }
@@ -3520,21 +3926,26 @@ public final class BitBlt {
                 sourceMap = null;
                 sourceMapIsWords = false;
             } else {
-                final NativeObject sourceMapNative = (NativeObject) sourceMapOopValue;
-                final int sourceMapSize;
-                if (sourceMapNative.isIntType()) {
+                /*
+                 * sourceMap must be long enough for sourceDepth. The OpenSmalltalk VM only compares
+                 * the number of slots of the map, although it reads a word per pixel value, and
+                 * thus reads behind the end of maps that are not word arrays.
+                 */
+                final long sourceMapWords;
+                if (sourceMapOopValue instanceof final NativeObject sourceMapNative && sourceMapNative.isIntType()) {
                     sourceMapIsWords = true;
                     final int[] ints = sourceMapNative.getIntStorage();
                     sourceMap = ints;
-                    sourceMapSize = ints.length * Integer.BYTES;
-                } else {
+                    sourceMapWords = ints.length;
+                } else if (sourceMapOopValue instanceof final NativeObject sourceMapNative && sourceMapNative.isByteType()) {
                     sourceMapIsWords = false;
                     final byte[] bytes = sourceMapNative.getByteStorage();
                     sourceMap = bytes;
-                    sourceMapSize = bytes.length;
+                    sourceMapWords = bytes.length / Integer.BYTES;
+                } else {
+                    throw PrimitiveFailed.andTransferToInterpreter();
                 }
-                if (sourceMapSize < shl(1, sourceDepth)) {
-                    /* sourceMap must be long enough for sourceDepth */
+                if (sourceMapWords < shl(1, sourceDepth)) {
                     throw PrimitiveFailed.andTransferToInterpreter();
                 }
             }
@@ -3569,7 +3980,10 @@ public final class BitBlt {
                 setupColorMasksFromto(8, cmBitsPerColor);
             }
         }
-        final LongBinaryOperator mergeFnwith = opTable[combinationRule + 1];
+        final int rule = combinationRule;
+        final int count = nWords;
+        final int[] row = sourceRowOfSize(count);
+        long destRowIndex = destIndex >> 2;
         final int mapperFlags = cmFlags & ~COLOR_MAP_NEW_STYLE;
         final int dstShiftInc;
         final int dstShiftLeft;
@@ -3586,17 +4000,17 @@ public final class BitBlt {
         }
         for (int i = 1; i <= bbH; i++) {
             /* here is the vertical loop... */
-            final int xDelta = deltaFromtonSteps(pAx, pBx, nSteps);
+            final long xDelta = deltaFromtonSteps(pAx, pBx, nSteps);
             if (xDelta >= 0) {
-                sx = pAx;
+                warpX = pAx;
             } else {
-                sx = pBx - nSteps * xDelta;
+                warpX = pBx - nSteps * xDelta;
             }
-            final int yDelta = deltaFromtonSteps(pAy, pBy, nSteps);
+            final long yDelta = deltaFromtonSteps(pAy, pBy, nSteps);
             if (yDelta >= 0) {
-                sy = pAy;
+                warpY = pAy;
             } else {
-                sy = pBy - nSteps * yDelta;
+                warpY = pBy - nSteps * yDelta;
             }
             if (destMSB) {
                 dstBitShift = 32 - ((dx & destPPW - 1) + 1) * destDepth;
@@ -3605,17 +4019,15 @@ public final class BitBlt {
             }
             if (destX < clipX) {
                 /* Advance increments if there was clipping in x */
-                sx += (clipX - destX) * xDelta;
-                sy += (clipX - destX) * yDelta;
+                warpX += (clipX - destX) * xDelta;
+                warpY += (clipX - destX) * yDelta;
             }
             if (!noHalftone) {
                 halftoneWord = halftoneLongAt(dy + i - 1);
             }
-            destMask = mask1;
             /* Here is the inner loop... */
             int nPix = startBits;
-            words = nWords;
-            do {
+            for (int word = 0; word < count; word++) {
                 final long skewWord;
                 if (smoothingCount == 1) {
                     /* Faster if not smoothing */
@@ -3625,40 +4037,17 @@ public final class BitBlt {
                     skewWord = warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(nPix, xDelta, yDelta, deltaP12x, deltaP12y, sourceMap, sourceMapIsWords, smoothingCount,
                                     dstShiftInc);
                 }
+                row[word] = (int) (skewWord & halftoneWord);
                 dstBitShift = dstShiftLeft;
-                if (destMask == ALL_ONES) {
-                    /* avoid read-modify-write */
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, dstLongAt(destIndex));
-                    /* begin dstLongAt:put: */
-                    dstLongAtput(destIndex, destMask & mergeWord);
-                } else {
-                    /* General version using dest masking */
-                    /* begin dstLongAt: */
-                    long destWord = dstLongAt(destIndex);
-                    final long mergeWord = mergeFnwith.applyAsLong(skewWord & halftoneWord, destWord & destMask);
-                    destWord = destMask & mergeWord | destWord & ~destMask;
-                    /* begin dstLongAt:put: */
-                    dstLongAtput(destIndex, destWord);
-                }
-                /* begin incDestIndex: */
-                destIndex += 4;
-                if (words == 2) {
-                    /* e.g., is the next word the last word? */
-                    /* set mask for last word in this row */
-                    destMask = mask2;
-                    nPix = endBits;
-                } else {
-                    /* use fullword mask for inner loop */
-                    destMask = ALL_ONES;
-                    nPix = destPPW;
-                }
-            } while (--words > 0);
+                /* e.g., is the next word the last word? */
+                nPix = word == count - 2 ? endBits : destPPW;
+            }
+            mergeRow(rule, row, destRowIndex, mask1, mask2, true);
+            destRowIndex += destPitch >> 2;
             pAx += deltaP12x;
             pAy += deltaP12y;
             pBx += deltaP43x;
             pBy += deltaP43y;
-            /* begin incDestIndex: */
-            destIndex += destDelta;
         }
     }
 
@@ -3700,15 +4089,15 @@ public final class BitBlt {
      * BitBltSimulation>>#warpPickSmoothPixels:xDeltah:yDeltah:xDeltav:yDeltav:sourceMap:smoothing:
      * dstShiftInc:
      */
-    private long warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(final int nPixels, final int xDeltah, final int yDeltah, final int xDeltav,
-                    final int yDeltav, final Object sourceMap, final boolean sourceMapIsWords, final int n, final int dstShiftInc) {
+    private long warpPickSmoothPixelsxDeltahyDeltahxDeltavyDeltavsourceMapsmoothingdstShiftInc(final int nPixels, final long xDeltah, final long yDeltah, final long xDeltav,
+                    final long yDeltav, final Object sourceMap, final boolean sourceMapIsWords, final int n, final int dstShiftInc) {
         /* nope - too much stuff in here */
-        final int dstMask = MASK_TABLE[destDepth];
+        final long dstMask = MASK_TABLE[destDepth];
         long destWord = 0;
-        final int xdh;
-        final int xdv;
-        final int ydh;
-        final int ydv;
+        final long xdh;
+        final long xdv;
+        final long ydh;
+        final long ydv;
         if (n == 2) {
             /* Try avoiding divides for most common n (divide by 2 is generated as shift) */
             xdh = xDeltah / 2;
@@ -3716,15 +4105,15 @@ public final class BitBlt {
             xdv = xDeltav / 2;
             ydv = yDeltav / 2;
         } else {
-            xdh = div(xDeltah, n);
-            ydh = div(yDeltah, n);
-            xdv = div(xDeltav, n);
-            ydv = div(yDeltav, n);
+            xdh = xDeltah / n;
+            ydh = yDeltah / n;
+            xdv = xDeltav / n;
+            ydv = yDeltav / n;
         }
         int i = nPixels;
         do {
-            int x = sx;
-            int y = sy;
+            long x = warpX;
+            long y = warpY;
             /* Pick and average n*n subpixels */
             int a = 0;
             int r = 0;
@@ -3734,27 +4123,28 @@ public final class BitBlt {
             int nPix = 0;
             long j = n;
             do {
-                int xx = x;
-                int yy = y;
+                long xx = x;
+                long yy = y;
                 long k = n;
                 do {
-                    int rgb = pickWarpPixelAtXy(xx, yy);
-                    if (!(combinationRule == 25 && rgb == 0)) {
+                    final long pixel = pickWarpPixelAtXy(xx, yy);
+                    if (!(combinationRule == 25 && pixel == 0)) {
                         /* If not clipped and not transparent, then tally rgb values */
                         nPix++;
+                        final int rgb;
                         if (sourceDepth < 16) {
                             /* Get RGBA values from sourcemap table */
                             if (sourceMapIsWords) {
-                                rgb = UnsafeUtils.getInt((int[]) sourceMap, rgb);
+                                rgb = ((int[]) sourceMap)[(int) pixel];
                             } else {
-                                rgb = VarHandleUtils.getInt((byte[]) sourceMap, rgb);
+                                rgb = VarHandleUtils.getInt((byte[]) sourceMap, (int) pixel);
                             }
                         } else {
                             /* Already in RGB format */
                             if (sourceDepth == 16) {
-                                rgb = rgbMap16To32(rgb);
+                                rgb = rgbMap16To32((int) pixel);
                             } else {
-                                rgb = rgbMap32To32(rgb);
+                                rgb = rgbMap32To32((int) pixel);
                             }
                         }
                         b += rgb & 0xFF;
@@ -3787,7 +4177,7 @@ public final class BitBlt {
                     a = div(a, nPix);
                 }
                 /* map the pixel */
-                rgb = (a << 24) + (r << 16) + (g << 8) + b;
+                rgb = ((long) a << 24) + (r << 16) + (g << 8) + b;
                 if (rgb == 0 && r + g + b + a > 0) {
                     /* only generate zero if pixel is really transparent */
                     rgb = 1;
@@ -3796,8 +4186,8 @@ public final class BitBlt {
             }
             destWord = destWord | shl(rgb & dstMask, dstBitShift);
             dstBitShift += dstShiftInc;
-            sx += xDeltah;
-            sy += yDeltah;
+            warpX += xDeltah;
+            warpY += yDeltah;
         } while (--i > 0);
         return destWord;
     }
@@ -3808,30 +4198,30 @@ public final class BitBlt {
      */
 
     /* BitBltSimulation>>#warpPickSourcePixels:xDeltah:yDeltah:xDeltav:yDeltav:dstShiftInc:flags: */
-    private long warpPickSourcePixelsxDeltahyDeltahxDeltavyDeltavdstShiftIncflags(final int nPixels, final int xDeltah, final int yDeltah, final int dstShiftInc, final int mapperFlags) {
-        final int dstMask = MASK_TABLE[destDepth];
+    private long warpPickSourcePixelsxDeltahyDeltahxDeltavyDeltavdstShiftIncflags(final int nPixels, final long xDeltah, final long yDeltah, final int dstShiftInc, final int mapperFlags) {
+        final long dstMask = MASK_TABLE[destDepth];
         long destWord = 0;
         int nPix = nPixels;
         if (mapperFlags == (COLOR_MAP_PRESENT | COLOR_MAP_INDEXED_PART)) {
             /* a little optimization for (pretty crucial) blits using indexed lookups only */
             /* grab, colormap and mix in pixel */
             do {
-                final long sourcePix = pickWarpPixelAtXy(sx, sy);
+                final long sourcePix = pickWarpPixelAtXy(warpX, warpY);
                 final long destPix = cmLookupTable[(int) (sourcePix & cmMask)];
                 destWord = destWord | shl(destPix & dstMask, dstBitShift);
                 dstBitShift += dstShiftInc;
-                sx += xDeltah;
-                sy += yDeltah;
+                warpX += xDeltah;
+                warpY += yDeltah;
             } while (--nPix > 0);
         } else {
             /* grab, colormap and mix in pixel */
             do {
-                final long sourcePix = pickWarpPixelAtXy(sx, sy);
+                final long sourcePix = pickWarpPixelAtXy(warpX, warpY);
                 final long destPix = mapPixelflags(sourcePix, mapperFlags);
                 destWord = destWord | shl(destPix & dstMask, dstBitShift);
                 dstBitShift += dstShiftInc;
-                sx += xDeltah;
-                sy += yDeltah;
+                warpX += xDeltah;
+                warpY += yDeltah;
             } while (--nPix > 0);
         }
         return destWord;
@@ -3841,35 +4231,43 @@ public final class BitBlt {
      * POLYFILLS
      */
 
+    /**
+     * The OpenSmalltalk VM computes with 64-bit values. Values that are not needed in full are
+     * kept in 32 bits here, so fail for values that do not fit instead of truncating them.
+     */
     private static int fetchIntegerofObject(final int index, final AbstractPointersObject object) {
         final Object value = fetchPointerofObject(index, object);
-        if (value instanceof final Long l) {
-            return MiscUtils.toIntExact(l);
+        if (value instanceof final Long l && (int) (long) l == l) {
+            return (int) (long) l;
         } else {
             throw PrimitiveFailed.andTransferToInterpreter();
         }
     }
 
-    private static PointersObject fetchPointerofObjectOrNull(final int index, final AbstractPointersObject object) {
-        final Object value = fetchPointerofObject(index, object);
-        if (value == NilObject.SINGLETON) {
-            return null;
+    /** Fail for integers that are LargeIntegers in the OpenSmalltalk VM. */
+    private static long checkSmallInteger(final long value) {
+        if (SqueakImageConstants.SMALL_INTEGER_MIN_VAL <= value && value <= SqueakImageConstants.SMALL_INTEGER_MAX_VAL) {
+            return value;
         } else {
-            return (PointersObject) value;
+            throw PrimitiveFailed.andTransferToInterpreter();
         }
     }
 
-    private static NativeObject fetchNativeofObjectOrNull(final int index, final AbstractPointersObject object) {
-        final Object value = fetchPointerofObject(index, object);
-        if (value == NilObject.SINGLETON) {
-            return null;
+    private static int toIntOrFail(final long value) {
+        if ((int) value == value) {
+            return (int) value;
         } else {
-            return (NativeObject) value;
+            throw PrimitiveFailed.andTransferToInterpreter();
         }
     }
 
+    private static int clampToInt(final long value) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, value));
+    }
+
+    /** Reads a field like the uncached AbstractPointersObjectReadNode, without going through the node. */
     private static Object fetchPointerofObject(final int index, final AbstractPointersObject object) {
-        return object.instVarAt0Slow(index);
+        return object.getLayout().getLocation(index).read(object);
     }
 
     private static boolean isBytes(final NativeObject object) {
@@ -3882,10 +4280,6 @@ public final class BitBlt {
 
     private static int slotSizeOfWords(final NativeObject object) {
         return object.getIntLength();
-    }
-
-    private static int slotSizeOf(final VariablePointersObject object) {
-        return object.size();
     }
 
     private static int slotSizeOf(final PointersObject object) {
@@ -3934,7 +4328,7 @@ public final class BitBlt {
     }
 
     private long dstLongAt(final long index) {
-        assert index >>> 2 < endOfDestination;
+        assert 0 <= index && index + Integer.BYTES <= endOfDestination : "Read outside of destination";
         return Integer.toUnsignedLong(UnsafeUtils.getIntAt(destBits, destBitsBaseOffset + (index >>> 2) * Integer.BYTES));
     }
 
@@ -3950,6 +4344,7 @@ public final class BitBlt {
     }
 
     private void dstLongAtput(final long index, final long value) {
+        assert 0 <= index && index + Integer.BYTES <= endOfDestination : "Write outside of destination";
         UnsafeUtils.putIntAt(destBits, destBitsBaseOffset + (index >>> 2) * Integer.BYTES, (int) value);
     }
 
@@ -3958,12 +4353,7 @@ public final class BitBlt {
     }
 
     private long srcLongAt(final long index) {
-        /**
-         * BitBlt sometimes tries to read past the end or before the start of {@link sourceBits}
-         * sometimes. An example is #testPivelValueAt (confirmed by SqueakJS's BitBltPlugin) or
-         * `PolygonMorph arrowPrototype`.
-         */
-        assert 0 <= index && index <= endOfSource;
+        assert 0 <= index && index + Integer.BYTES <= endOfSource : "Read outside of source";
         return Integer.toUnsignedLong(UnsafeUtils.getIntAt(sourceBits, sourceBitsBaseOffset + (index >>> 2) * Integer.BYTES));
     }
 }
