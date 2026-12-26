@@ -116,7 +116,8 @@ public final class PrimExternalCallNode extends AbstractPrimitiveNode
         return doExternalCall(receiverAndArguments);
     }
 
-    @TruffleBoundary
+    /* The external primitive may fail, do not transfer to the interpreter in that case. */
+    @TruffleBoundary(transferToInterpreterOnException = false)
     private Object doExternalCall(final Object[] receiverAndArguments) {
         assert receiverAndArguments.length == numReceiverAndArguments;
         /* InterpreterProxy uses receiverAndArguments as the stack. */

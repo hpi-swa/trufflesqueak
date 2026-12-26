@@ -68,7 +68,11 @@ public final class ResumeContextRootNode extends AbstractRootNode {
         }
     }
 
-    @TruffleBoundary
+    /*
+     * Resumed contexts regularly complete with a non-local return or a process switch. Do not
+     * speculate that this call never throws, which would invalidate the code on the first one.
+     */
+    @TruffleBoundary(transferToInterpreterOnException = false)
     private Object interpretBytecodeWithBoundary(final MaterializedFrame truffleFrame, final int pc, final int sp) {
         return interpreterNode.execute(truffleFrame, pc, sp);
     }
