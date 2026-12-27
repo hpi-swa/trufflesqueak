@@ -118,7 +118,6 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     protected static final int UNCACHED_THRESHOLD = Integer.getInteger("trufflesqueak.bytecode-dsl.uncached-threshold", 16);
 
     private static final int CONTEXT_SLOT = DSLFrameInfo.THIS_CONTEXT;
-    private static final int PC_AND_SP_SLOT = DSLFrameInfo.PC_AND_SP;
     private static final int STACK_START = DSLFrameInfo.STACK_START;
 
     private final DSLFrameInfo frameInfo;
@@ -378,7 +377,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                 target.setObject(STACK_START + i, NilObject.nullToNil(FrameAccess.getStackValue(source, i)));
             }
             /* The values of virtual slots have been stored above. */
-            target.setLong(PC_AND_SP_SLOT, DSLFrameInfo.encodePCAndSP(FrameAccess.getInstructionPointer(source), sp));
+            context.setDSLState(DSLFrameInfo.encodePCAndSP(FrameAccess.getInstructionPointer(source), sp));
             target.setObject(CONTEXT_SLOT, context);
             context.replaceTruffleFrame(target);
         }
@@ -390,7 +389,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class ResumePCLessThan {
         @Specialization
         static boolean doCheck(final VirtualFrame frame, final int pc) {
-            return DSLFrameInfo.decodePC((int) frame.getLong(PC_AND_SP_SLOT)) < pc;
+            return DSLFrameInfo.decodePC(FrameAccess.getContext(frame).getDSLState()) < pc;
         }
     }
 
@@ -402,7 +401,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class ResumeDone {
         @Specialization
         static void doClear(final VirtualFrame frame) {
-            frame.clear(PC_AND_SP_SLOT);
+            FrameAccess.getContext(frame).clearDSLState();
         }
     }
 
@@ -413,7 +412,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
     private static int currentState(final VirtualFrame frame) {
         /* Only the pc and the sp. Terminated frames do not match any state. */
-        return (int) frame.getLong(PC_AND_SP_SLOT) & (Integer.MIN_VALUE | DSLFrameInfo.encodePCAndSP(DSLFrameInfo.MAX_PC, DSLFrameInfo.MAX_SP));
+        return FrameAccess.getContext(frame).getDSLState() & (Integer.MIN_VALUE | DSLFrameInfo.encodePCAndSP(DSLFrameInfo.MAX_PC, DSLFrameInfo.MAX_SP));
     }
 
     @Operation(storeBytecodeIndex = false)
@@ -439,7 +438,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class SetState {
         @Specialization
         static void doSet(final VirtualFrame frame, @SuppressWarnings("unused") final int pcAndSp) {
-            frame.setLong(PC_AND_SP_SLOT, pcAndSp);
+            FrameAccess.getOrCreateContextWithFrame(frame).setDSLState(pcAndSp);
         }
     }
 
@@ -470,54 +469,6 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
      * Pushes
      * ========================================================================================
      */
-
-    /**
-     * Pushes a temporary variable and follows its forwarding pointer. This is a single instruction
-     * (instead of a load followed by a check) to keep the number of dispatches low.
-     */
-    @Operation(storeBytecodeIndex = false)
-    @ConstantOperand(type = int.class, name = "slot")
-    public static final class PushTemp {
-        /*
-         * The frame slot is read directly (and not through a LocalAccessor) because stack slots
-         * are also written from outside of the bytecode (context modifications).
-         */
-        /*
-         * Two specializations for objects, so that compiled code only checks for forwarding
-         * pointers if the temporary has held an object that can be forwarded.
-         */
-        @Specialization(guards = {"frame.isObject(slot)", "isForwardable(frame.getObject(slot))"})
-        static Object doForwardable(final VirtualFrame frame, final int slot) {
-            return DSLSendNodes.followForwarded((AbstractSqueakObjectWithClassAndHash) frame.getObject(slot));
-        }
-
-        @Specialization(guards = {"frame.isObject(slot)", "!isForwardable(frame.getObject(slot))"})
-        static Object doOther(final VirtualFrame frame, final int slot) {
-            /* Slots with an object never hold null. */
-            return frame.getObject(slot);
-        }
-
-        @Specialization(guards = "frame.isLong(slot)")
-        static long doLong(final VirtualFrame frame, final int slot) {
-            return frame.getLong(slot);
-        }
-
-        @Specialization(guards = "frame.isDouble(slot)")
-        static double doDouble(final VirtualFrame frame, final int slot) {
-            return frame.getDouble(slot);
-        }
-
-        @Specialization(guards = "frame.isBoolean(slot)")
-        static boolean doBoolean(final VirtualFrame frame, final int slot) {
-            return frame.getBoolean(slot);
-        }
-
-        @Fallback
-        @SuppressWarnings("unused")
-        static Object doUnset(final VirtualFrame frame, final int slot) {
-            return NilObject.SINGLETON;
-        }
-    }
 
     /**
      * Pushes the receiver, an argument, or a copied value. These are not stored in frame slots:
@@ -846,7 +797,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     private static SqueakException sendMustBeBoolean(final VirtualFrame frame, final int pcAndSp, final Object value, final SqueakBytecodeRootNode root) {
         CompilerDirectives.transferToInterpreter();
         /* A send without a call node, and with another state than the one of the instruction: store it. */
-        frame.setLong(PC_AND_SP_SLOT, pcAndSp);
+        FrameAccess.getOrCreateContextWithFrame(frame).setDSLState(pcAndSp);
         final SqueakImageContext image = root.image;
         image.mustBeBooleanSelector.executeAsSymbolSlow(image, frame, value);
         throw SqueakException.create("Should not be reached");

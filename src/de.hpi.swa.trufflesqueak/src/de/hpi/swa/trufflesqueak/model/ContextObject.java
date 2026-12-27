@@ -62,6 +62,8 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
      * 4. {@link SqueakImageChunk}: A transient bootstrap state used exclusively during image load.
      */
     private Object senderOrFrameOrState;
+    private int dslState = FrameAccess.DSLFrameInfo.UNSET;
+    private Object dslPendingPush;
 
     public enum FrameHandling {
         /** Enumerate live objects in Truffle frames (Read-Only). */
@@ -196,9 +198,42 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
             senderOrFrameOrState = copyFrame;
             FrameAccess.copySlotsExceptContext(originalFrame, copyFrame);
             FrameAccess.setContext(copyFrame, this);
+            if (FrameAccess.BYTECODE_DSL) {
+                /* The copy is not running: it gets the current pc and sp of the original. */
+                dslState = FrameAccess.currentDSLState(originalFrame);
+            }
         }
         // A newly created copy lives on the heap and is not active on the Truffle stack.
         markAsInactiveOnTruffleStack();
+    }
+
+    /*
+     * Bytecode DSL mode: the pc and sp of the context if they are stored explicitly (see FrameAccess).
+     * Running frames do not store them, they are derived from the bytecode index in the frame.
+     */
+
+    public int getDSLState() {
+        return dslState;
+    }
+
+    public void setDSLState(final int pcAndSp) {
+        dslState = pcAndSp;
+    }
+
+    public void clearDSLState() {
+        dslState = FrameAccess.DSLFrameInfo.UNSET;
+    }
+
+    /** A value that a primitive has left to be pushed when the running frame is unwound. */
+    public void setDSLPendingPush(final Object value) {
+        assert dslPendingPush == null : "Only one value can be pushed";
+        dslPendingPush = value;
+    }
+
+    public Object removeDSLPendingPush() {
+        final Object value = dslPendingPush;
+        dslPendingPush = null;
+        return value;
     }
 
     public static ContextObject createVirtual(final VirtualFrame frame) {
@@ -480,24 +515,12 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     public Object getInstructionPointer(final InlinedConditionProfile nilProfile, final Node node) {
-        final int pc = getInstructionPointer(node);
+        final int pc = FrameAccess.getInstructionPointer(getTruffleFrame());
         if (nilProfile.profile(node, pc < NIL_PC_THRESHOLD)) {
             return NilObject.SINGLETON;
         } else {
             return getCodeObject().getInitialPC() + (long) pc; // Must be a long.
         }
-    }
-
-    /**
-     * The pc and the sp of a running frame of the Bytecode DSL interpreter are found through its
-     * location. The node locates the frame if it is the one that the node executes in.
-     */
-    private int getInstructionPointer(final Node node) {
-        return FrameAccess.getInstructionPointer(getTruffleFrame(), node);
-    }
-
-    public int getStackPointer(final Node node) {
-        return FrameAccess.getStackPointer(getTruffleFrame(), node);
     }
 
     public int getInstructionPointerForBytecodeLoop() {

@@ -708,7 +708,7 @@ public final class SqueakBytecodeTranslator implements BytecodeParser<SqueakByte
         b = builder;
         b.beginRoot();
         for (int i = 0; i < DSLFrameInfo.NUM_RESERVED_LOCALS; i++) {
-            b.createLocal(); // context, pc and sp
+            b.createLocal(); // context
         }
         stack = new BytecodeLocal[numStackSlots];
         for (int i = 0; i < numStackSlots; i++) {

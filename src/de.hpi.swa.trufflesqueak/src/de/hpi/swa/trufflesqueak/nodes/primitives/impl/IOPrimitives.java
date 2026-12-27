@@ -136,19 +136,11 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
         private void writeImage(final SqueakImageContext image, final ContextObject thisContext) {
             /* Ensure all forwarded objects are removed. */
             image.objectGraphUtils.unfollow();
-            /* A frame of the Bytecode DSL interpreter is running: store its pc and sp while the image is written. */
-            final boolean located = FrameAccess.BYTECODE_DSL && FrameAccess.locateDSLFrame(thisContext.getTruffleFrame(), this);
-            try {
-                /* Push true on stack for saved snapshot. */
-                thisContext.push(BooleanObject.TRUE);
-                SqueakImageWriter.write(getContext(), thisContext);
-                /* Pop true again. */
-                thisContext.pop();
-            } finally {
-                if (located) {
-                    FrameAccess.unlocateDSLFrame(thisContext.getTruffleFrame());
-                }
-            }
+            /* Push true on stack for saved snapshot. */
+            thisContext.push(BooleanObject.TRUE);
+            SqueakImageWriter.write(getContext(), thisContext);
+            /* Pop true again. */
+            thisContext.pop();
         }
     }
 
