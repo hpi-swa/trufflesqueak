@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
+import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateInline;
@@ -25,7 +26,24 @@ import de.hpi.swa.trufflesqueak.util.FrameAccess;
 @GenerateInline(false)
 public abstract class DispatchValueWithArgNode extends AbstractNode {
 
+    private static final int MEGAMORPHIC_REPORT_MASK = (1 << 6) - 1;
+
+    /** Counts megamorphic calls in the interpreter (see reportMegamorphicCallInInterpreter). */
+    private int megamorphicCallCount;
+
     protected DispatchValueWithArgNode() {
+    }
+
+    /**
+     * Reports a megamorphic call site again while it executes in the interpreter. Truffle marks a
+     * call target for splitting when one of its nodes becomes polymorphic, but only if the target
+     * has several known callers at that moment; otherwise the one-time event is lost and the site
+     * stays megamorphic for all callers. Reporting again lets later callers get their own copy.
+     */
+    private void reportMegamorphicCallInInterpreter() {
+        if (CompilerDirectives.inInterpreter() && (++megamorphicCallCount & MEGAMORPHIC_REPORT_MASK) == 0) {
+            reportPolymorphicSpecialize();
+        }
     }
 
     public abstract Object execute(VirtualFrame frame, Object receiver, Object arg1);
@@ -47,8 +65,9 @@ public abstract class DispatchValueWithArgNode extends AbstractNode {
 
     @ReportPolymorphism.Megamorphic
     @Specialization(guards = {"closure.getNumArgs() == 1"}, replaces = "doBlock")
-    protected static final Object doBlockMegamorphic(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1,
+    protected final Object doBlockMegamorphic(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1,
                     @Cached final IndirectCallNode indirectCallNode) {
+        reportMegamorphicCallInInterpreter();
         final CompiledCodeObject block = closure.getCompiledBlock();
         final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 1);
         FrameAccess.fillClosureTemplateWith(closureArgs, arg1);
