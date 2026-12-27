@@ -145,6 +145,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         doesNotNeedThisContext = theCode.getDoesNotNeedThisContextAssumption();
         /* Never let shadow blocks escape, use their outer method instead. */
         frameInfo.setRoot(this);
+        FrameAccess.addDSLAuxiliarySlots(getFrameDescriptor());
         frameInfo.initialize(theCode.getOuterMethod(), theCode.getMaxNumStackSlots(), numArgsAndCopied, theCode.getInitialSP(), virtualSlots == null || virtualSlots.isEmpty() ? null : virtualSlots);
     }
 
@@ -377,7 +378,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
                 target.setObject(STACK_START + i, NilObject.nullToNil(FrameAccess.getStackValue(source, i)));
             }
             /* The values of virtual slots have been stored above. */
-            context.setDSLState(DSLFrameInfo.encodePCAndSP(FrameAccess.getInstructionPointer(source), sp));
+            FrameAccess.setExplicitDSLState(target, DSLFrameInfo.encodePCAndSP(FrameAccess.getInstructionPointer(source), sp));
             target.setObject(CONTEXT_SLOT, context);
             context.replaceTruffleFrame(target);
         }
@@ -389,7 +390,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class ResumePCLessThan {
         @Specialization
         static boolean doCheck(final VirtualFrame frame, final int pc) {
-            return DSLFrameInfo.decodePC(FrameAccess.getContext(frame).getDSLState()) < pc;
+            return DSLFrameInfo.decodePC(FrameAccess.explicitDSLState(frame)) < pc;
         }
     }
 
@@ -401,7 +402,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class ResumeDone {
         @Specialization
         static void doClear(final VirtualFrame frame) {
-            FrameAccess.getContext(frame).clearDSLState();
+            FrameAccess.clearExplicitDSLState(frame);
         }
     }
 
@@ -412,7 +413,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
 
     private static int currentState(final VirtualFrame frame) {
         /* Only the pc and the sp. Terminated frames do not match any state. */
-        return FrameAccess.getContext(frame).getDSLState() & (Integer.MIN_VALUE | DSLFrameInfo.encodePCAndSP(DSLFrameInfo.MAX_PC, DSLFrameInfo.MAX_SP));
+        return FrameAccess.explicitDSLState(frame) & (Integer.MIN_VALUE | DSLFrameInfo.encodePCAndSP(DSLFrameInfo.MAX_PC, DSLFrameInfo.MAX_SP));
     }
 
     @Operation(storeBytecodeIndex = false)
@@ -438,7 +439,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     public static final class SetState {
         @Specialization
         static void doSet(final VirtualFrame frame, @SuppressWarnings("unused") final int pcAndSp) {
-            FrameAccess.getOrCreateContextWithFrame(frame).setDSLState(pcAndSp);
+            FrameAccess.setExplicitDSLState(frame, pcAndSp);
         }
     }
 
@@ -797,7 +798,7 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
     private static SqueakException sendMustBeBoolean(final VirtualFrame frame, final int pcAndSp, final Object value, final SqueakBytecodeRootNode root) {
         CompilerDirectives.transferToInterpreter();
         /* A send without a call node, and with another state than the one of the instruction: store it. */
-        FrameAccess.getOrCreateContextWithFrame(frame).setDSLState(pcAndSp);
+        FrameAccess.setExplicitDSLState(frame, pcAndSp);
         final SqueakImageContext image = root.image;
         image.mustBeBooleanSelector.executeAsSymbolSlow(image, frame, value);
         throw SqueakException.create("Should not be reached");
