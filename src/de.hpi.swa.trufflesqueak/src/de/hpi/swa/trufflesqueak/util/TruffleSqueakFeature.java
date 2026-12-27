@@ -74,7 +74,7 @@ public final class TruffleSqueakFeature implements Feature {
                         EmptyObject.class, FloatObject.class, NativeObject.class, NilObject.class, PointersObject.class, VariablePointersObject.class,
                         WeakVariablePointersObject.class,
                         // TruffleSqueak's object layout
-                        ObjectLayout.class, SlotLocation.class,
+                        ObjectLayout.class, SlotLocation.class, SlotLocation.PrimitiveLocation.class, SlotLocation.PrimitiveKind.class,
                         // TruffleSqueak utils
                         MiscUtils.class,
                         // Java types used by interop
