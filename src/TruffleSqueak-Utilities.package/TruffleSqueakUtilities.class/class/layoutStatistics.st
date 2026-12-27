@@ -9,11 +9,10 @@ layoutStatistics
 	allLocations do: [ :ea |
 		ea asCollection do: [ :slot |
 			slot isUninitialized ifTrue: [ allLocationsTypes at: 1 put: (allLocationsTypes at: 1) + 1 ].
-			slot isPrimitive ifTrue: [ allLocationsTypes at: 2 put: (allLocationsTypes at: 2) + 1 ].
-			slot isBool ifTrue: [ allLocationsTypes at: 3 put: (allLocationsTypes at: 3) + 1 ].
-			slot isChar ifTrue: [ allLocationsTypes at: 4 put: (allLocationsTypes at: 4) + 1 ].
-			slot isLong ifTrue: [ allLocationsTypes at: 5 put: (allLocationsTypes at: 5) + 1 ].
-			slot isDouble ifTrue: [ allLocationsTypes at: 6 put: (allLocationsTypes at: 6) + 1 ].
+			slot isPrimitive ifTrue: [ | kindIndex |
+				allLocationsTypes at: 2 put: (allLocationsTypes at: 2) + 1.
+				kindIndex := 2 + (#('BOOL' 'CHAR' 'LONG' 'DOUBLE') indexOf: slot getKind toString asString).
+				allLocationsTypes at: kindIndex put: (allLocationsTypes at: kindIndex) + 1 ].
 			slot isGeneric ifTrue: [ allLocationsTypes at: 7 put: (allLocationsTypes at: 7) + 1 ].
 			slot isExtension ifTrue: [
 				slot isPrimitive
