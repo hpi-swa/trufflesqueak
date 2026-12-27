@@ -19,6 +19,7 @@ import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
+import de.hpi.swa.trufflesqueak.model.layout.ObjectLayout;
 import de.hpi.swa.trufflesqueak.model.layout.SlotLocation;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectReadNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
@@ -159,6 +160,39 @@ public final class ObjectLayoutTest extends AbstractSqueakTestCaseWithDummyImage
             assertSame(object, image.specialObjectsArray);
         }
         assertUnsetPrimitiveFields(obj);
+    }
+
+    @Test
+    public void testPrimitiveValuesRoundTrip() {
+        final Object[] values = {false, true, '\0', 'a', '\uffff', 0L, -1L, Long.MIN_VALUE, Long.MAX_VALUE, 0.0D, -0.0D, Double.MIN_VALUE, Double.NEGATIVE_INFINITY,
+                        Double.longBitsToDouble(0x7ff8000000000001L)};
+        final PointersObject obj = instantiate(createFreshTestClass());
+        /* One slot per value, so that inline and extension locations of all kinds are covered. */
+        for (int i = 0; i < values.length; i++) {
+            writeAndValidate(obj, i, values[i]);
+        }
+        assertEquals(values.length - SlotLocation.NUM_PRIMITIVE_INLINE_LOCATIONS, obj.primitiveExtension.length);
+        /* Overwrite in reverse kind order within each kind, neighbors must not be affected. */
+        final Object[] newValues = {true, false, '\uffff', '\0', 'a', -1L, Long.MIN_VALUE, Long.MAX_VALUE, 0L, -0.0D, Double.MIN_VALUE, Double.NEGATIVE_INFINITY,
+                        Double.longBitsToDouble(0x7ff8000000000001L), 0.0D};
+        final ObjectLayout layout = obj.getLayout();
+        for (int i = values.length - 1; i >= 0; i--) {
+            writeAndValidate(obj, i, newValues[i]);
+        }
+        assertSame("Same-kind writes should not change layout", layout, obj.getLayout());
+        for (int i = 0; i < values.length; i++) {
+            final Object actual = AbstractPointersObjectReadNode.executeUncached(obj, i);
+            assertEquals(newValues[i], actual);
+            if (actual instanceof final Double d) {
+                assertEquals("Doubles must be stored bit for bit", Double.doubleToRawLongBits((double) newValues[i]), Double.doubleToRawLongBits(d));
+            }
+        }
+        /* Values survive a migration to another layout. */
+        writeAndValidate(obj, values.length, image.specialObjectsArray);
+        writeAndValidate(obj, 0, NilObject.SINGLETON);
+        for (int i = 1; i < values.length; i++) {
+            assertEquals(newValues[i], AbstractPointersObjectReadNode.executeUncached(obj, i));
+        }
     }
 
     private static void assertUnsetPrimitiveFields(final AbstractPointersObject obj) {

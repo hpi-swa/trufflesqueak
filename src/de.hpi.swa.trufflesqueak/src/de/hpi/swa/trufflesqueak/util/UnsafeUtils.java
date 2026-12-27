@@ -141,18 +141,9 @@ public final class UnsafeUtils {
         }
     }
 
-    public static boolean getBoolAt(final AbstractPointersObject object, final long address) {
-        return UNSAFE.getBoolean(object, address);
-    }
-
     public static boolean getBoolFromLongs(final long[] array, final long index) {
         assert inBounds(index, array.length);
         return UNSAFE.getBoolean(array, Unsafe.ARRAY_LONG_BASE_OFFSET + index * Unsafe.ARRAY_LONG_INDEX_SCALE);
-    }
-
-    public static boolean getBoolFromLongsOffset(final long[] array, final long offset) {
-        assert checkLongsOffset(array, offset);
-        return UNSAFE.getBoolean(nonNull(array), offset);
     }
 
     public static byte getByte(final byte[] storage, final long index) {
@@ -180,27 +171,9 @@ public final class UnsafeUtils {
         return UNSAFE.getChar(storage, Unsafe.ARRAY_CHAR_BASE_OFFSET + index * Unsafe.ARRAY_CHAR_INDEX_SCALE);
     }
 
-    public static char getCharAt(final AbstractPointersObject object, final long address) {
-        return UNSAFE.getChar(object, address);
-    }
-
-    public static char getCharFromLongsOffset(final long[] array, final long offset) {
-        assert checkLongsOffset(array, offset);
-        return UNSAFE.getChar(nonNull(array), offset);
-    }
-
     public static double getDouble(final double[] storage, final long index) {
         assert inBounds(index, storage.length);
         return UNSAFE.getDouble(storage, Unsafe.ARRAY_DOUBLE_BASE_OFFSET + index * Unsafe.ARRAY_DOUBLE_INDEX_SCALE);
-    }
-
-    public static double getDoubleAt(final AbstractPointersObject object, final long address) {
-        return UNSAFE.getDouble(object, address);
-    }
-
-    public static double getDoubleFromLongsOffset(final long[] array, final long offset) {
-        assert checkLongsOffset(array, offset);
-        return UNSAFE.getDouble(nonNull(array), offset);
     }
 
     public static int getInt(final int[] storage, final long index) {
@@ -280,15 +253,6 @@ public final class UnsafeUtils {
         }
     }
 
-    public static void putBoolAt(final AbstractPointersObject object, final long address, final boolean value) {
-        UNSAFE.putBoolean(object, address, value);
-    }
-
-    public static void putBoolIntoLongsOffset(final long[] array, final long offset, final boolean value) {
-        assert checkLongsOffset(array, offset);
-        UNSAFE.putBoolean(nonNull(array), offset, value);
-    }
-
     public static void putByte(final byte[] storage, final long index, final byte value) {
         assert inBounds(index, storage.length);
         UNSAFE.putByte(storage, Unsafe.ARRAY_BYTE_BASE_OFFSET + index * Unsafe.ARRAY_BYTE_INDEX_SCALE, value);
@@ -299,27 +263,9 @@ public final class UnsafeUtils {
         UNSAFE.putChar(storage, Unsafe.ARRAY_CHAR_BASE_OFFSET + index * Unsafe.ARRAY_CHAR_INDEX_SCALE, value);
     }
 
-    public static void putCharAt(final AbstractPointersObject object, final long address, final char value) {
-        UNSAFE.putChar(object, address, value);
-    }
-
-    public static void putCharIntoLongsOffset(final long[] array, final long offset, final char value) {
-        assert checkLongsOffset(array, offset);
-        UNSAFE.putChar(nonNull(array), offset, value);
-    }
-
     public static void putDouble(final double[] storage, final long index, final double value) {
         assert inBounds(index, storage.length);
         UNSAFE.putDouble(storage, Unsafe.ARRAY_DOUBLE_BASE_OFFSET + index * Unsafe.ARRAY_DOUBLE_INDEX_SCALE, value);
-    }
-
-    public static void putDoubleAt(final AbstractPointersObject object, final long address, final double value) {
-        UNSAFE.putDouble(object, address, value);
-    }
-
-    public static void putDoubleIntoLongsOffset(final long[] array, final long offset, final double value) {
-        assert checkLongsOffset(array, offset);
-        UNSAFE.putDouble(nonNull(array), offset, value);
     }
 
     public static void putInt(final int[] storage, final long index, final int value) {
