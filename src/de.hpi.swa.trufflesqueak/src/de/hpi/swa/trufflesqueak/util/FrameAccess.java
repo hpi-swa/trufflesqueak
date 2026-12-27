@@ -110,6 +110,8 @@ public final class FrameAccess {
      *                       +-------------------------------------+
      * thisContext        -> | ContextObject (or nil)              |
      *                       +-------------------------------------+
+     * state              -> | explicit pc and sp (see below)      |
+     *                       +-------------------------------------+
      * stackSlots         -> | temporaries and stack values        |
      *                       +-------------------------------------+
      *                       | operand stack of the Bytecode DSL   |
@@ -120,42 +122,36 @@ public final class FrameAccess {
      * activation, are not used: these temporaries only live in the arguments of the frame.
      * Stack slots are not static, values may be stored unboxed. An unset stack slot holds nil.
      * <p>
-     * The frame has no slot for the pc and the sp. The code that executes in a frame never stores
-     * them: the state of a running frame is derived from the bytecode index that the generated
-     * interpreter keeps in slot 0 (see {@code runningDSLPCAndSP}). The sp is a function of the pc.
+     * The code that executes in a frame never stores its pc or sp: the state of a running frame is
+     * derived from the bytecode index that the generated interpreter keeps in slot 0 (see
+     * {@code runningDSLPCAndSP}). The sp is a function of the pc.
      * <p>
-     * A pc and sp are only stored explicitly when the frame is unwound while it is still alive
-     * (e.g., on process switches), when its pc is changed from the outside, and when it is
-     * terminated from the outside. Frames of the generic translation always store their state. The
-     * explicit state is one int: the pc in the lower {@link #PC_BITS} bits, followed by the sp, the
-     * sign bit marks terminated frames, {@link #UNSET} stands for no explicit state. It is kept
-     * in an auxiliary slot of the frame, which is only allocated when a state is stored: neither
-     * frames nor contexts pay for it otherwise. A second auxiliary slot holds a value that is to
-     * be pushed when the running frame is unwound (see {@code pushToStack}). The sp of a running
-     * frame can be changed from the outside for as long as the frame stays at its current pc (see
-     * RUNNING_FLAG): the image pushes and pops values on contexts that wait for a send to return.
+     * A pc and sp are only stored explicitly, in the state slot, when the frame is unwound while
+     * it is still alive (e.g., on process switches), when its pc is changed from the outside, and
+     * when it returns or is terminated. Frames of the generic translation always store their
+     * state. The explicit state is one int: the pc in the lower {@link #PC_BITS} bits, followed by
+     * the sp, the sign bit marks terminated frames. It is stored as a long because the generated
+     * interpreter only supports the slot kinds that it uses for boxing elimination; any other
+     * content of the slot stands for no explicit state ({@link #UNSET}). An object in the slot is
+     * a value that is to be pushed when the running frame is unwound (see {@code pushToStack}).
+     * The sp of a running frame can be changed from the outside for as long as the frame stays at
+     * its current pc (see RUNNING_FLAG): the image pushes and pops values on contexts that wait
+     * for a send to return.
      * <p>
-     * A frame that returns is marked in slot 0, which it no longer needs for its bytecode index:
-     * the slot then holds {@link #RETURNED_BYTECODE_INDEX} minus the sp (a dead context still
-     * answers its temporaries). This is one store that compiled code only executes for frames
-     * that have been materialized.
+     * The slot is a local of the frame on purpose. Measured alternatives (2026-12): fields in
+     * ContextObject make every context larger, and a context is allocated for every send that is
+     * not inlined (up to 23 % slower compiled code on AWFY); auxiliary frame slots are allocated
+     * with every frame (3 % slower interpreter); the upper half of slot 0 is overwritten by the
+     * exception handler of the uncached interpreter before the frame can be unwound.
      */
     public static final class DSLFrameInfo {
         public static final int THIS_CONTEXT = 1;
-        public static final int STACK_START = 2;
-        /** Number of DSL locals preceding the Squeak stack (the context). */
-        public static final int NUM_RESERVED_LOCALS = 1;
+        public static final int STATE = 2;
+        public static final int STACK_START = 3;
+        /** Number of DSL locals preceding the Squeak stack (context, explicit pc and sp). */
+        public static final int NUM_RESERVED_LOCALS = 2;
         /** No explicit pc and sp: the frame is running, or it has not been started. */
         public static final int UNSET = Integer.MAX_VALUE;
-        /** Auxiliary slots: the explicit pc and sp (an Integer), and the value of a pending push. */
-        public static final int STATE_AUXILIARY_SLOT = 0;
-        public static final int PENDING_PUSH_AUXILIARY_SLOT = 1;
-        /** The slot in which the generated interpreter stores its bytecode index (as a long). */
-        public static final int BYTECODE_INDEX_SLOT = 0;
-        /** Bytecode indices from here downwards mark frames that have returned: the sp is subtracted. */
-        public static final int RETURNED_BYTECODE_INDEX = -2;
-        private static final Object STATE_KEY = new Object();
-        private static final Object PENDING_PUSH_KEY = new Object();
 
         public static final int PC_BITS = 21;
         public static final int MAX_PC = (1 << PC_BITS) - 1;
@@ -340,42 +336,21 @@ public final class FrameAccess {
         return explicit != DSLFrameInfo.UNSET && (explicit < 0 || (explicit & DSLFrameInfo.RUNNING_FLAG) == 0);
     }
 
-    /**
-     * The pc and sp that are stored explicitly for a frame, or UNSET. They are kept in an auxiliary
-     * slot of the frame, which costs nothing for frames that never store a state. A frame that has
-     * returned is marked in the slot of the bytecode index (see {@link #terminateDSLFrame}).
-     */
+    /** The pc and sp that are stored explicitly for a frame, or UNSET (see {@link DSLFrameInfo}). */
     public static int explicitDSLState(final Frame frame) {
-        final Object state = frame.getAuxiliarySlot(DSLFrameInfo.STATE_AUXILIARY_SLOT);
-        if (state != null) {
-            return (int) state;
-        }
-        if (frame.getTag(DSLFrameInfo.BYTECODE_INDEX_SLOT) == FrameSlotKind.Long.tag) {
-            final long bytecodeIndex = frame.getLong(DSLFrameInfo.BYTECODE_INDEX_SLOT);
-            if (bytecodeIndex <= DSLFrameInfo.RETURNED_BYTECODE_INDEX) {
-                return DSLFrameInfo.encodePCAndSP(0, (int) (DSLFrameInfo.RETURNED_BYTECODE_INDEX - bytecodeIndex)) | DSLFrameInfo.DEAD_FLAG;
-            }
-        }
-        return DSLFrameInfo.UNSET;
+        return frame.getTag(DSLFrameInfo.STATE) == FrameSlotKind.Long.tag ? (int) frame.getLong(DSLFrameInfo.STATE) : DSLFrameInfo.UNSET;
     }
 
     public static void setExplicitDSLState(final Frame frame, final int pcAndSp) {
-        frame.setAuxiliarySlot(DSLFrameInfo.STATE_AUXILIARY_SLOT, pcAndSp);
+        frame.setLong(DSLFrameInfo.STATE, pcAndSp);
     }
 
     public static void clearExplicitDSLState(final Frame frame) {
-        if (frame.getAuxiliarySlot(DSLFrameInfo.STATE_AUXILIARY_SLOT) != null) {
-            frame.setAuxiliarySlot(DSLFrameInfo.STATE_AUXILIARY_SLOT, null);
-        }
+        frame.clear(DSLFrameInfo.STATE);
     }
 
-    /** Registers the auxiliary slots of {@link DSLFrameInfo} in a new frame descriptor. */
-    public static void addDSLAuxiliarySlots(final FrameDescriptor descriptor) {
-        final int stateSlot = descriptor.findOrAddAuxiliarySlot(DSLFrameInfo.STATE_KEY);
-        final int pendingPushSlot = descriptor.findOrAddAuxiliarySlot(DSLFrameInfo.PENDING_PUSH_KEY);
-        if (stateSlot != DSLFrameInfo.STATE_AUXILIARY_SLOT || pendingPushSlot != DSLFrameInfo.PENDING_PUSH_AUXILIARY_SLOT) {
-            throw CompilerDirectives.shouldNotReachHere("Unexpected auxiliary slots in frame descriptor");
-        }
+    /** A value in the state slot of a running frame: pushed when the frame is unwound. */
+    private record PendingPush(Object value) {
     }
 
     /** The current pc and sp of a frame, as stored for a context that is not running. */
@@ -446,10 +421,7 @@ public final class FrameAccess {
         if (hasDSLPCAndSP(frame)) {
             return; // the state has been set explicitly
         }
-        final Object pendingValue = frame.getAuxiliarySlot(DSLFrameInfo.PENDING_PUSH_AUXILIARY_SLOT);
-        if (pendingValue != null) {
-            frame.setAuxiliarySlot(DSLFrameInfo.PENDING_PUSH_AUXILIARY_SLOT, null);
-        }
+        final Object pendingValue = frame.getTag(DSLFrameInfo.STATE) == FrameSlotKind.Object.tag && frame.getObject(DSLFrameInfo.STATE) instanceof final PendingPush pending ? pending.value() : null;
         int pcAndSp = pcAndSpAt(bytecodeNode, bytecodeIndex, frame);
         final int explicit = explicitDSLState(frame);
         if (explicit != DSLFrameInfo.UNSET) {
@@ -504,9 +476,7 @@ public final class FrameAccess {
             builder.defaultValueIllegal();
             builder.info(new DSLFrameInfo(code, numStackSlots, numArgsAndCopied, code.getInitialSP()));
             builder.addSlots(DSLFrameInfo.STACK_START + numStackSlots, FrameSlotKind.Illegal);
-            final FrameDescriptor descriptor = builder.build();
-            addDSLAuxiliarySlots(descriptor);
-            return descriptor;
+            return builder.build();
         }
         final int numSlots = SlotIndices.STACK_START + numStackSlots;
         final Builder builder = FrameDescriptor.newBuilder(numSlots).info(code);
@@ -1054,8 +1024,8 @@ public final class FrameAccess {
              * The frame is running: its sp is only known when it is unwound by the process switch
              * that follows. Leave the value for externalizeUnwoundDSLFrame.
              */
-            assert frame.getAuxiliarySlot(DSLFrameInfo.PENDING_PUSH_AUXILIARY_SLOT) == null : "Only one value can be pushed";
-            frame.setAuxiliarySlot(DSLFrameInfo.PENDING_PUSH_AUXILIARY_SLOT, value);
+            assert !(frame.getTag(DSLFrameInfo.STATE) == FrameSlotKind.Object.tag && frame.getObject(DSLFrameInfo.STATE) instanceof PendingPush) : "Only one value can be pushed";
+            frame.setObject(DSLFrameInfo.STATE, new PendingPush(value));
             return;
         }
         final int stackPointer = getStackPointer(frame) + 1;
@@ -1071,21 +1041,9 @@ public final class FrameAccess {
      */
     public static void terminateDSLFrame(final Frame frame, final int sp) {
         assert BYTECODE_DSL;
-        /*
-         * The frame no longer needs its bytecode index: the slot marks it as returned and keeps the
-         * sp. This is a single store, which compiled code only executes for materialized frames.
-         */
-        frame.setLong(DSLFrameInfo.BYTECODE_INDEX_SLOT, DSLFrameInfo.RETURNED_BYTECODE_INDEX - sp);
-        if (frame.getAuxiliarySlot(DSLFrameInfo.STATE_AUXILIARY_SLOT) != null) {
-            /* A state that has been stored explicitly would hide the mark. */
-            terminateDSLFrameWithState(frame.materialize(), sp);
-        }
-        setSender(frame, NilObject.SINGLETON);
-    }
-
-    @TruffleBoundary
-    private static void terminateDSLFrameWithState(final MaterializedFrame frame, final int sp) {
+        /* A single store, which compiled code only executes for materialized frames. */
         setExplicitDSLState(frame, DSLFrameInfo.encodePCAndSP(0, sp) | DSLFrameInfo.DEAD_FLAG);
+        setSender(frame, NilObject.SINGLETON);
     }
 
     /** Terminates a running frame of the Bytecode DSL interpreter whose sp is not known. */

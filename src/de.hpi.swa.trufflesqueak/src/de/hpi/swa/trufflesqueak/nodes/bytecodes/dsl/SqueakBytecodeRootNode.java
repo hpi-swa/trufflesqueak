@@ -145,7 +145,6 @@ public abstract class SqueakBytecodeRootNode extends RootNode implements Bytecod
         doesNotNeedThisContext = theCode.getDoesNotNeedThisContextAssumption();
         /* Never let shadow blocks escape, use their outer method instead. */
         frameInfo.setRoot(this);
-        FrameAccess.addDSLAuxiliarySlots(getFrameDescriptor());
         frameInfo.initialize(theCode.getOuterMethod(), theCode.getMaxNumStackSlots(), numArgsAndCopied, theCode.getInitialSP(), virtualSlots == null || virtualSlots.isEmpty() ? null : virtualSlots);
     }
 
