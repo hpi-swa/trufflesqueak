@@ -333,41 +333,32 @@ public abstract class SlotLocation {
             }
         }
 
+        /*
+         * Always access the whole word: the fields and the extension are declared as longs, and
+         * Graal only turns Unsafe accesses into field and array accesses (which it can then
+         * read-eliminate and virtualize) if the access kind matches the declared kind.
+         */
         private Object readValue(final AbstractPointersObject object) {
-            if (isExtension()) {
-                final long[] extension = object.primitiveExtension;
-                return switch (kind) {
-                    case BOOL -> UnsafeUtils.getBoolFromLongsOffset(extension, offset);
-                    case CHAR -> UnsafeUtils.getCharFromLongsOffset(extension, offset);
-                    case LONG -> UnsafeUtils.getLongOffset(extension, offset);
-                    case DOUBLE -> UnsafeUtils.getDoubleFromLongsOffset(extension, offset);
-                };
-            } else {
-                return switch (kind) {
-                    case BOOL -> UnsafeUtils.getBoolAt(object, offset);
-                    case CHAR -> UnsafeUtils.getCharAt(object, offset);
-                    case LONG -> UnsafeUtils.getLongAt(object, offset);
-                    case DOUBLE -> UnsafeUtils.getDoubleAt(object, offset);
-                };
-            }
+            final long word = isExtension() ? UnsafeUtils.getLongOffset(object.primitiveExtension, offset) : UnsafeUtils.getLongAt(object, offset);
+            return switch (kind) {
+                case BOOL -> word != 0;
+                case CHAR -> (char) word;
+                case LONG -> word;
+                case DOUBLE -> Double.longBitsToDouble(word);
+            };
         }
 
         private void writeValue(final AbstractPointersObject object, final Object value) {
+            final long word = switch (kind) {
+                case BOOL -> (boolean) value ? 1L : 0L;
+                case CHAR -> (char) value;
+                case LONG -> (long) value;
+                case DOUBLE -> Double.doubleToRawLongBits((double) value);
+            };
             if (isExtension()) {
-                final long[] extension = object.primitiveExtension;
-                switch (kind) {
-                    case BOOL -> UnsafeUtils.putBoolIntoLongsOffset(extension, offset, (boolean) value);
-                    case CHAR -> UnsafeUtils.putCharIntoLongsOffset(extension, offset, (char) value);
-                    case LONG -> UnsafeUtils.putLongOffset(extension, offset, (long) value);
-                    case DOUBLE -> UnsafeUtils.putDoubleIntoLongsOffset(extension, offset, (double) value);
-                }
+                UnsafeUtils.putLongOffset(object.primitiveExtension, offset, word);
             } else {
-                switch (kind) {
-                    case BOOL -> UnsafeUtils.putBoolAt(object, offset, (boolean) value);
-                    case CHAR -> UnsafeUtils.putCharAt(object, offset, (char) value);
-                    case LONG -> UnsafeUtils.putLongAt(object, offset, (long) value);
-                    case DOUBLE -> UnsafeUtils.putDoubleAt(object, offset, (double) value);
-                }
+                UnsafeUtils.putLongAt(object, offset, word);
             }
         }
 
