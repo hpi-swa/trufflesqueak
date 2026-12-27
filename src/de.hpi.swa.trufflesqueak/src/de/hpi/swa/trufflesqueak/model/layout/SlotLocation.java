@@ -26,17 +26,15 @@ import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
 public abstract class SlotLocation {
     public static final int NUM_PRIMITIVE_INLINE_LOCATIONS = 2;
-    public static final int NUM_PRIMITIVE_EXTENSION_LOCATIONS = Integer.SIZE - NUM_PRIMITIVE_INLINE_LOCATIONS;
+    /** Limited by the number of bits in {@link AbstractPointersObject#primitiveUsedMap}. */
+    public static final int NUM_PRIMITIVE_LOCATIONS = Integer.SIZE;
     public static final int NUM_OBJECT_INLINE_LOCATIONS = 3;
 
     @CompilationFinal(dimensions = 1) private static final long[] PRIMITIVE_ADDRESSES = new long[NUM_PRIMITIVE_INLINE_LOCATIONS];
     @CompilationFinal(dimensions = 1) private static final long[] OBJECT_ADDRESSES = new long[NUM_OBJECT_INLINE_LOCATIONS];
 
     public static final UninitializedSlotLocation UNINITIALIZED_LOCATION = new UninitializedSlotLocation();
-    public static final SlotLocation[] BOOL_LOCATIONS = new SlotLocation[NUM_PRIMITIVE_INLINE_LOCATIONS + NUM_PRIMITIVE_EXTENSION_LOCATIONS];
-    public static final SlotLocation[] CHAR_LOCATIONS = new SlotLocation[NUM_PRIMITIVE_INLINE_LOCATIONS + NUM_PRIMITIVE_EXTENSION_LOCATIONS];
-    public static final SlotLocation[] LONG_LOCATIONS = new SlotLocation[NUM_PRIMITIVE_INLINE_LOCATIONS + NUM_PRIMITIVE_EXTENSION_LOCATIONS];
-    public static final SlotLocation[] DOUBLE_LOCATIONS = new SlotLocation[NUM_PRIMITIVE_INLINE_LOCATIONS + NUM_PRIMITIVE_EXTENSION_LOCATIONS];
+    private static final PrimitiveLocation[][] PRIMITIVE_LOCATIONS = new PrimitiveLocation[PrimitiveKind.values().length][NUM_PRIMITIVE_LOCATIONS];
     public static final EconomicMap<Integer, SlotLocation> OBJECT_LOCATIONS = EconomicMap.create();
 
     /**
@@ -52,18 +50,10 @@ public abstract class SlotLocation {
         PRIMITIVE_ADDRESSES[0] = AbstractPointersObject.PRIMITIVE_0_ADDRESS;
         PRIMITIVE_ADDRESSES[1] = AbstractPointersObject.PRIMITIVE_1_ADDRESS;
 
-        for (int i = 0; i < NUM_PRIMITIVE_INLINE_LOCATIONS; i++) {
-            BOOL_LOCATIONS[i] = new BoolInlineSlotLocation(i);
-            CHAR_LOCATIONS[i] = new CharInlineSlotLocation(i);
-            LONG_LOCATIONS[i] = new LongInlineSlotLocation(i);
-            DOUBLE_LOCATIONS[i] = new DoubleInlineSlotLocation(i);
-        }
-
-        for (int i = NUM_PRIMITIVE_INLINE_LOCATIONS; i < NUM_PRIMITIVE_INLINE_LOCATIONS + NUM_PRIMITIVE_EXTENSION_LOCATIONS; i++) {
-            BOOL_LOCATIONS[i] = new BoolExtensionSlotLocation(i);
-            CHAR_LOCATIONS[i] = new CharExtensionSlotLocation(i);
-            LONG_LOCATIONS[i] = new LongExtensionSlotLocation(i);
-            DOUBLE_LOCATIONS[i] = new DoubleExtensionSlotLocation(i);
+        for (final PrimitiveKind kind : PrimitiveKind.values()) {
+            for (int i = 0; i < NUM_PRIMITIVE_LOCATIONS; i++) {
+                PRIMITIVE_LOCATIONS[kind.ordinal()][i] = new PrimitiveLocation(kind, i);
+            }
         }
 
         OBJECT_ADDRESSES[0] = AbstractPointersObject.OBJECT_0_ADDRESS;
@@ -72,6 +62,10 @@ public abstract class SlotLocation {
         for (int i = 0; i < NUM_OBJECT_INLINE_LOCATIONS; i++) {
             OBJECT_LOCATIONS.put(i, new ObjectInlineSlotLocation(i));
         }
+    }
+
+    public static PrimitiveLocation getPrimitiveLocation(final PrimitiveKind kind, final int fieldIndex) {
+        return PRIMITIVE_LOCATIONS[kind.ordinal()][fieldIndex];
     }
 
     public static SlotLocation getObjectLocation(final int index) {
@@ -124,22 +118,6 @@ public abstract class SlotLocation {
     }
 
     public boolean isGeneric() {
-        return false;
-    }
-
-    public boolean isBool() {
-        return false;
-    }
-
-    public boolean isChar() {
-        return false;
-    }
-
-    public boolean isLong() {
-        return false;
-    }
-
-    public boolean isDouble() {
         return false;
     }
 
@@ -276,109 +254,162 @@ public abstract class SlotLocation {
         }
     }
 
-    protected abstract static class PrimitiveLocation extends SlotLocation {
+    public enum PrimitiveKind {
+        BOOL,
+        CHAR,
+        LONG,
+        DOUBLE;
+
+        public static PrimitiveKind of(final Object value) {
+            return switch (value) {
+                case Boolean _ -> BOOL;
+                case Character _ -> CHAR;
+                case Long _ -> LONG;
+                case Double _ -> DOUBLE;
+                case null, default -> null;
+            };
+        }
+    }
+
+    /**
+     * A primitive value stored in one of the {@code long} fields of an
+     * {@link AbstractPointersObject} or in one element of its primitive extension. Whether the
+     * location is set is tracked in {@link AbstractPointersObject#primitiveUsedMap}.
+     */
+    public static final class PrimitiveLocation extends SlotLocation {
+        private final PrimitiveKind kind;
+        private final int fieldIndex;
         private final int usedMask;
+        /** Field offset for inline locations, array offset for extension locations. */
+        private final long offset;
 
-        public PrimitiveLocation(final int index) {
-            usedMask = getPrimitiveUsedMask(index);
+        private PrimitiveLocation(final PrimitiveKind kind, final int fieldIndex) {
+            this.kind = kind;
+            this.fieldIndex = fieldIndex;
+            usedMask = getPrimitiveUsedMask(fieldIndex);
+            offset = isExtension() ? UnsafeUtils.toLongsOffset(fieldIndex - NUM_PRIMITIVE_INLINE_LOCATIONS) : PRIMITIVE_ADDRESSES[fieldIndex];
         }
 
-        public abstract Object readProfiled(AbstractPointersObject object, IntValueProfile primitiveUsedMapProfile, BranchProfile nilProfile);
+        public PrimitiveKind getKind() {
+            return kind;
+        }
 
-        public abstract void writeProfiled(AbstractPointersObject object, Object value, IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException;
-
-        @Override
-        public final boolean isPrimitive() {
-            return true;
+        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
+            if ((primitiveUsedMapProfile.profile(getPrimitiveUsedMap(object)) & usedMask) != 0) {
+                return readValue(object);
+            } else {
+                nilProfile.enter();
+                return NilObject.SINGLETON;
+            }
         }
 
         @Override
-        public final boolean isSet(final AbstractPointersObject object) {
+        public Object read(final AbstractPointersObject object) {
+            CompilerAsserts.neverPartOfCompilation();
+            return isSet(object) ? readValue(object) : NilObject.SINGLETON;
+        }
+
+        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
+            if (canStore(value)) {
+                final int usedMap = primitiveUsedMapProfile.profile(getPrimitiveUsedMap(object));
+                /* Skip the store if the slot is already marked (constant-folds if the map is profiled). */
+                if ((usedMap & usedMask) == 0) {
+                    putPrimitiveUsedMap(object, usedMap | usedMask);
+                }
+                writeValue(object, value);
+            } else {
+                transferToInterpreterAndThrowIllegalWriteException();
+            }
+        }
+
+        @Override
+        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
+            CompilerAsserts.neverPartOfCompilation();
+            if (canStore(value)) {
+                putPrimitiveUsedMap(object, getPrimitiveUsedMap(object) | usedMask);
+                writeValue(object, value);
+            } else {
+                transferToInterpreterAndThrowIllegalWriteException();
+            }
+        }
+
+        private Object readValue(final AbstractPointersObject object) {
+            if (isExtension()) {
+                final long[] extension = object.primitiveExtension;
+                return switch (kind) {
+                    case BOOL -> UnsafeUtils.getBoolFromLongsOffset(extension, offset);
+                    case CHAR -> UnsafeUtils.getCharFromLongsOffset(extension, offset);
+                    case LONG -> UnsafeUtils.getLongOffset(extension, offset);
+                    case DOUBLE -> UnsafeUtils.getDoubleFromLongsOffset(extension, offset);
+                };
+            } else {
+                return switch (kind) {
+                    case BOOL -> UnsafeUtils.getBoolAt(object, offset);
+                    case CHAR -> UnsafeUtils.getCharAt(object, offset);
+                    case LONG -> UnsafeUtils.getLongAt(object, offset);
+                    case DOUBLE -> UnsafeUtils.getDoubleAt(object, offset);
+                };
+            }
+        }
+
+        private void writeValue(final AbstractPointersObject object, final Object value) {
+            if (isExtension()) {
+                final long[] extension = object.primitiveExtension;
+                switch (kind) {
+                    case BOOL -> UnsafeUtils.putBoolIntoLongsOffset(extension, offset, (boolean) value);
+                    case CHAR -> UnsafeUtils.putCharIntoLongsOffset(extension, offset, (char) value);
+                    case LONG -> UnsafeUtils.putLongOffset(extension, offset, (long) value);
+                    case DOUBLE -> UnsafeUtils.putDoubleIntoLongsOffset(extension, offset, (double) value);
+                }
+            } else {
+                switch (kind) {
+                    case BOOL -> UnsafeUtils.putBoolAt(object, offset, (boolean) value);
+                    case CHAR -> UnsafeUtils.putCharAt(object, offset, (char) value);
+                    case LONG -> UnsafeUtils.putLongAt(object, offset, (long) value);
+                    case DOUBLE -> UnsafeUtils.putDoubleAt(object, offset, (double) value);
+                }
+            }
+        }
+
+        @Override
+        public boolean canStore(final Object value) {
+            return switch (kind) {
+                case BOOL -> value instanceof Boolean;
+                case CHAR -> value instanceof Character;
+                case LONG -> value instanceof Long;
+                case DOUBLE -> value instanceof Double;
+            };
+        }
+
+        @Override
+        public boolean isSet(final AbstractPointersObject object) {
             return (getPrimitiveUsedMap(object) & usedMask) != 0;
         }
 
-        public final boolean isSet(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile) {
-            return (primitiveUsedMapProfile.profile(getPrimitiveUsedMap(object)) & usedMask) != 0;
-        }
-
-        public final void unsetMask(final AbstractPointersObject object) {
+        @Override
+        public void unset(final AbstractPointersObject object) {
+            CompilerAsserts.neverPartOfCompilation();
             putPrimitiveUsedMap(object, getPrimitiveUsedMap(object) & ~usedMask);
-        }
-
-        public final void setMask(final AbstractPointersObject object) {
-            putPrimitiveUsedMap(object, getPrimitiveUsedMap(object) | usedMask);
-        }
-
-        public final void setMask(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile) {
-            final int usedMap = primitiveUsedMapProfile.profile(getPrimitiveUsedMap(object));
-            /* Skip the store if the slot is already marked (constant-folds if the map is profiled). */
-            if ((usedMap & usedMask) == 0) {
-                putPrimitiveUsedMap(object, usedMap | usedMask);
+            if (!isExtension()) {
+                UnsafeUtils.putLongAt(object, offset, 0L);
+            } else if (object.primitiveExtension != null) {
+                object.primitiveExtension[fieldIndex - NUM_PRIMITIVE_INLINE_LOCATIONS] = 0L;
             }
         }
-    }
-
-    private abstract static class BoolLocation extends PrimitiveLocation {
-        private BoolLocation(final int index) {
-            super(index);
-        }
 
         @Override
-        public final boolean isBool() {
+        public boolean isPrimitive() {
             return true;
         }
 
         @Override
-        public final boolean canStore(final Object value) {
-            return value instanceof Boolean;
-        }
-    }
-
-    private abstract static class CharLocation extends PrimitiveLocation {
-        private CharLocation(final int index) {
-            super(index);
+        public boolean isExtension() {
+            return fieldIndex >= NUM_PRIMITIVE_INLINE_LOCATIONS;
         }
 
         @Override
-        public final boolean isChar() {
-            return true;
-        }
-
-        @Override
-        public final boolean canStore(final Object value) {
-            return value instanceof Character;
-        }
-    }
-
-    private abstract static class LongLocation extends PrimitiveLocation {
-        private LongLocation(final int index) {
-            super(index);
-        }
-
-        @Override
-        public final boolean isLong() {
-            return true;
-        }
-
-        @Override
-        public final boolean canStore(final Object value) {
-            return value instanceof Long;
-        }
-    }
-
-    private abstract static class DoubleLocation extends PrimitiveLocation {
-        private DoubleLocation(final int index) {
-            super(index);
-        }
-
-        @Override
-        public final boolean isDouble() {
-            return true;
-        }
-
-        @Override
-        public final boolean canStore(final Object value) {
-            return value instanceof Double;
+        public int getFieldIndex() {
+            return fieldIndex;
         }
     }
 
@@ -411,530 +442,6 @@ public abstract class SlotLocation {
 
     private static void putPrimitiveUsedMap(final AbstractPointersObject object, final int value) {
         UnsafeUtils.putIntAt(object, AbstractPointersObject.PRIMITIVE_USED_MAP_ADDRESS, value);
-    }
-
-    private static final class BoolInlineSlotLocation extends BoolLocation {
-        private final long address;
-
-        private BoolInlineSlotLocation(final int index) {
-            super(index);
-            address = PRIMITIVE_ADDRESSES[index];
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getBoolAt(object, address);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getBoolAt(object, address);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (value instanceof final Boolean v) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putBoolAt(object, address, v);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (value instanceof final Boolean v) {
-                setMask(object);
-                UnsafeUtils.putBoolAt(object, address, v);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            UnsafeUtils.putLongAt(object, address, 0L);
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return ArrayUtils.indexOf(PRIMITIVE_ADDRESSES, address);
-        }
-    }
-
-    private static final class BoolExtensionSlotLocation extends BoolLocation {
-        private final long offset;
-
-        private BoolExtensionSlotLocation(final int index) {
-            super(index);
-            offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getBoolFromLongsOffset(object.primitiveExtension, offset);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getBoolFromLongsOffset(object.primitiveExtension, offset);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putBoolIntoLongsOffset(object.primitiveExtension, offset, (boolean) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putBoolIntoLongsOffset(object.primitiveExtension, offset, (boolean) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            if (object.primitiveExtension != null) {
-                object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
-            }
-        }
-
-        @Override
-        public boolean isExtension() {
-            return true;
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return SlotLocation.NUM_PRIMITIVE_INLINE_LOCATIONS + (int) UnsafeUtils.fromLongsOffset(offset);
-        }
-    }
-
-    private static final class CharInlineSlotLocation extends CharLocation {
-        private final long address;
-
-        private CharInlineSlotLocation(final int index) {
-            super(index);
-            address = PRIMITIVE_ADDRESSES[index];
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getCharAt(object, address);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getCharAt(object, address);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putCharAt(object, address, (char) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putCharAt(object, address, (char) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            UnsafeUtils.putLongAt(object, address, 0L);
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return ArrayUtils.indexOf(PRIMITIVE_ADDRESSES, address);
-        }
-    }
-
-    private static final class CharExtensionSlotLocation extends CharLocation {
-        private final long offset;
-
-        private CharExtensionSlotLocation(final int index) {
-            super(index);
-            offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getCharFromLongsOffset(object.primitiveExtension, offset);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getCharFromLongsOffset(object.primitiveExtension, offset);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putCharIntoLongsOffset(object.primitiveExtension, offset, (char) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putCharIntoLongsOffset(object.primitiveExtension, offset, (char) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            if (object.primitiveExtension != null) {
-                object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
-            }
-        }
-
-        @Override
-        public boolean isExtension() {
-            return true;
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return SlotLocation.NUM_PRIMITIVE_INLINE_LOCATIONS + (int) UnsafeUtils.fromLongsOffset(offset);
-        }
-    }
-
-    private static final class LongInlineSlotLocation extends LongLocation {
-        private final long address;
-
-        private LongInlineSlotLocation(final int index) {
-            super(index);
-            address = PRIMITIVE_ADDRESSES[index];
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getLongAt(object, address);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getLongAt(object, address);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putLongAt(object, address, (long) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putLongAt(object, address, (long) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            UnsafeUtils.putLongAt(object, address, 0L);
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return ArrayUtils.indexOf(PRIMITIVE_ADDRESSES, address);
-        }
-    }
-
-    private static final class LongExtensionSlotLocation extends LongLocation {
-        private final long offset;
-
-        private LongExtensionSlotLocation(final int index) {
-            super(index);
-            offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getLongOffset(object.primitiveExtension, offset);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getLongOffset(object.primitiveExtension, offset);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putLongOffset(object.primitiveExtension, offset, (long) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putLongOffset(object.primitiveExtension, offset, (long) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            if (object.primitiveExtension != null) {
-                object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
-            }
-        }
-
-        @Override
-        public boolean isExtension() {
-            return true;
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return SlotLocation.NUM_PRIMITIVE_INLINE_LOCATIONS + (int) UnsafeUtils.fromLongsOffset(offset);
-        }
-    }
-
-    private static final class DoubleInlineSlotLocation extends DoubleLocation {
-        private final long address;
-
-        private DoubleInlineSlotLocation(final int index) {
-            super(index);
-            address = PRIMITIVE_ADDRESSES[index];
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject object, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(object, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getDoubleAt(object, address);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(object)) {
-                return UnsafeUtils.getDoubleAt(object, address);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putDoubleAt(object, address, (double) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putDoubleAt(object, address, (double) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            UnsafeUtils.putLongAt(object, address, 0L);
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return ArrayUtils.indexOf(PRIMITIVE_ADDRESSES, address);
-        }
-    }
-
-    private static final class DoubleExtensionSlotLocation extends DoubleLocation {
-        private final long offset;
-
-        private DoubleExtensionSlotLocation(final int index) {
-            super(index);
-            offset = UnsafeUtils.toLongsOffset(index - NUM_PRIMITIVE_INLINE_LOCATIONS);
-        }
-
-        @Override
-        public Object readProfiled(final AbstractPointersObject obj, final IntValueProfile primitiveUsedMapProfile, final BranchProfile nilProfile) {
-            if (isSet(obj, primitiveUsedMapProfile)) {
-                return UnsafeUtils.getDoubleFromLongsOffset(obj.primitiveExtension, offset);
-            } else {
-                nilProfile.enter();
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public Object read(final AbstractPointersObject obj) {
-            CompilerAsserts.neverPartOfCompilation();
-            if (isSet(obj)) {
-                return UnsafeUtils.getDoubleFromLongsOffset(obj.primitiveExtension, offset);
-            } else {
-                return NilObject.SINGLETON;
-            }
-        }
-
-        @Override
-        public void writeProfiled(final AbstractPointersObject object, final Object value, final IntValueProfile primitiveUsedMapProfile) throws IllegalWriteException {
-            if (canStore(value)) {
-                setMask(object, primitiveUsedMapProfile);
-                UnsafeUtils.putDoubleIntoLongsOffset(object.primitiveExtension, offset, (double) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void write(final AbstractPointersObject object, final Object value) throws IllegalWriteException {
-            CompilerAsserts.neverPartOfCompilation();
-            if (canStore(value)) {
-                setMask(object);
-                UnsafeUtils.putDoubleIntoLongsOffset(object.primitiveExtension, offset, (double) value);
-            } else {
-                transferToInterpreterAndThrowIllegalWriteException();
-            }
-        }
-
-        @Override
-        public void unset(final AbstractPointersObject object) {
-            CompilerAsserts.neverPartOfCompilation();
-            unsetMask(object);
-            if (object.primitiveExtension != null) {
-                object.primitiveExtension[(int) UnsafeUtils.fromLongsOffset(offset)] = 0L;
-            }
-        }
-
-        @Override
-        public boolean isExtension() {
-            return true;
-        }
-
-        @Override
-        public int getFieldIndex() {
-            return SlotLocation.NUM_PRIMITIVE_INLINE_LOCATIONS + (int) UnsafeUtils.fromLongsOffset(offset);
-        }
     }
 
     private static final class ObjectInlineSlotLocation extends GenericLocation {

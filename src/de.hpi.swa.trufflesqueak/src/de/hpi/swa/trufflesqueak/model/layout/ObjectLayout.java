@@ -19,6 +19,8 @@ import com.oracle.truffle.api.dsl.Idempotent;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.layout.SlotLocation.PrimitiveKind;
+import de.hpi.swa.trufflesqueak.model.layout.SlotLocation.PrimitiveLocation;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
@@ -54,12 +56,11 @@ public final class ObjectLayout {
         final SlotLocation[] newLocations = locations.clone();
         newLocations[index] = SlotLocation.UNINITIALIZED_LOCATION;
         if (oldLocation.isUninitialized()) {
-            switch (value) {
-                case Boolean _ -> assignPrimitiveLocation(newLocations, index, SlotLocation.BOOL_LOCATIONS);
-                case Character _ -> assignPrimitiveLocation(newLocations, index, SlotLocation.CHAR_LOCATIONS);
-                case Long _ -> assignPrimitiveLocation(newLocations, index, SlotLocation.LONG_LOCATIONS);
-                case Double _ -> assignPrimitiveLocation(newLocations, index, SlotLocation.DOUBLE_LOCATIONS);
-                case null, default -> assignGenericLocation(newLocations, index);
+            final PrimitiveKind kind = PrimitiveKind.of(value);
+            if (kind != null) {
+                assignPrimitiveLocation(newLocations, index, kind);
+            } else {
+                assignGenericLocation(newLocations, index);
             }
         } else {
             assignGenericLocation(newLocations, index);
@@ -104,8 +105,9 @@ public final class ObjectLayout {
         newLocations[index] = SlotLocation.getObjectLocation(SlotLocation.OBJECT_LOCATIONS.size());
     }
 
-    private static void assignPrimitiveLocation(final SlotLocation[] newLocations, final int index, final SlotLocation[] possibleLocations) {
-        for (final SlotLocation possibleLocation : possibleLocations) {
+    private static void assignPrimitiveLocation(final SlotLocation[] newLocations, final int index, final PrimitiveKind kind) {
+        for (int fieldIndex = 0; fieldIndex < SlotLocation.NUM_PRIMITIVE_LOCATIONS; fieldIndex++) {
+            final SlotLocation possibleLocation = SlotLocation.getPrimitiveLocation(kind, fieldIndex);
             if (!inUse(newLocations, possibleLocation)) {
                 newLocations[index] = possibleLocation;
                 return;
@@ -121,19 +123,8 @@ public final class ObjectLayout {
             return;
         }
         for (int i = 0; i < locations.length; i++) {
-            final SlotLocation location = locations[i];
-            if (location.isPrimitive() && location.getFieldIndex() == highestPrimitiveField) {
-                if (location.isBool()) {
-                    locations[i] = SlotLocation.BOOL_LOCATIONS[freePrimitiveLocation.getFieldIndex()];
-                } else if (location.isChar()) {
-                    locations[i] = SlotLocation.CHAR_LOCATIONS[freePrimitiveLocation.getFieldIndex()];
-                } else if (location.isLong()) {
-                    locations[i] = SlotLocation.LONG_LOCATIONS[freePrimitiveLocation.getFieldIndex()];
-                } else if (location.isDouble()) {
-                    locations[i] = SlotLocation.DOUBLE_LOCATIONS[freePrimitiveLocation.getFieldIndex()];
-                } else {
-                    throw SqueakException.create("Unexpected location type");
-                }
+            if (locations[i] instanceof final PrimitiveLocation location && location.getFieldIndex() == highestPrimitiveField) {
+                locations[i] = SlotLocation.getPrimitiveLocation(location.getKind(), freePrimitiveLocation.getFieldIndex());
             }
         }
     }
