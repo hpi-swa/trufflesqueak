@@ -44,10 +44,10 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {201, 221, /* FULL=> */ 207, 209})
     public abstract static class PrimClosureValue0Node extends AbstractClosurePrimitiveNode implements Primitive0WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedBlock.getBlockNumArgs() == 0"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedBlock.getBlockNumArgs() == 0"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 0, cachedNumCopied);
@@ -55,7 +55,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == 0"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == 0", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure,
                         @Cached final IndirectCallNode indirectCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 0);
@@ -66,10 +66,10 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {202, /* FULL=> */ 207, 209})
     public abstract static class PrimClosureValue1Node extends AbstractClosurePrimitiveNode implements Primitive1WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedBlock.getBlockNumArgs() == 1"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedBlock.getBlockNumArgs() == 1"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 1, cachedNumCopied);
@@ -78,7 +78,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == 1"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == 1", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1,
                         @Cached final IndirectCallNode indirectCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 1);
@@ -90,10 +90,10 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {203, /* FULL=> */ 207, 209})
     public abstract static class PrimClosureValue2Node extends AbstractClosurePrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedBlock.getBlockNumArgs() == 2"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedBlock.getBlockNumArgs() == 2"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 2, cachedNumCopied);
@@ -102,7 +102,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == 2"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == 2", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2,
                         @Cached final IndirectCallNode indirectCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 2);
@@ -116,10 +116,10 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {204, /* FULL=> */ 207, 209})
     public abstract static class PrimClosureValue3Node extends AbstractClosurePrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedBlock.getBlockNumArgs() == 3"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedBlock.getBlockNumArgs() == 3"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 3, cachedNumCopied);
@@ -128,7 +128,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == 3"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == 3", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3,
                         @Cached final IndirectCallNode indirectCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 3);
@@ -140,10 +140,10 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {205, /* FULL=> */ 207, 209})
     public abstract static class PrimClosureValue4Node extends AbstractClosurePrimitiveNode implements Primitive4WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedBlock.getBlockNumArgs() == 4"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedBlock.getBlockNumArgs() == 4"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 4, cachedNumCopied);
@@ -152,7 +152,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == 4"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == 4", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
                         @Cached final IndirectCallNode indirectCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplate(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 4);
@@ -164,11 +164,11 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {/* FULL=> */ 207, 209})
     public abstract static class PrimClosureValue5Node extends AbstractClosurePrimitiveNode implements Primitive5WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedBlock.getBlockNumArgs() == 5"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedBlock.getBlockNumArgs() == 5"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
                         final Object arg5,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Cached("create(cachedBlock.getCallTarget())") final DirectCallNode directCallNode) {
             final Object[] closureArgs = FrameAccess.newClosureArgumentsTemplateUnrolled(closure, FrameAccess.getOrCreateContextWithoutFrame(frame), 5, cachedNumCopied);
@@ -177,7 +177,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == 5"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == 5", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final Object arg1, final Object arg2, final Object arg3, final Object arg4,
                         final Object arg5,
                         @Cached final IndirectCallNode indirectCallNode) {
@@ -192,12 +192,12 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
     @GenerateNodeFactory
     @SqueakPrimitive(indices = {206, 222, /* FULL=> */ 208})
     public abstract static class PrimClosureValueWithArgsNode extends AbstractClosurePrimitiveNode implements Primitive1WithFallback {
-        @Specialization(guards = {"closure.getCompiledBlock() == cachedBlock", "cachedNumArgs == sizeNode.execute(node, argArray)"}, //
+        @Specialization(guards = {"closure.getCompiledBlockOrNull() == cachedBlock", "cachedBlock != null", "cachedNumArgs == sizeNode.execute(node, argArray)"}, //
                         assumptions = {"cachedBlock.getCallTargetStable()"}, limit = "INLINE_BLOCK_CACHE_LIMIT")
         protected static final Object doValueDirect(final VirtualFrame frame, final BlockClosureObject closure, final ArrayObject argArray,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Shared("sizeNode") @Cached final SqueakObjectSizeNode sizeNode,
-                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlock()") final CompiledCodeObject cachedBlock,
+                        @SuppressWarnings("unused") @Cached("closure.getCompiledBlockOrNull()") final CompiledCodeObject cachedBlock,
                         @Cached("closure.getNumArgs()") final int cachedNumArgs,
                         @Cached("closure.getNumCopied()") final int cachedNumCopied,
                         @Shared("copyIntoNode") @Cached("createForFrameArguments()") final ArrayObjectCopyIntoObjectArrayNode copyIntoNode,
@@ -208,7 +208,7 @@ public final class BlockClosurePrimitives extends AbstractPrimitiveFactoryHolder
         }
 
         @ReportPolymorphism.Megamorphic
-        @Specialization(guards = {"closure.getNumArgs() == sizeNode.execute(node, argArray)"}, replaces = "doValueDirect")
+        @Specialization(guards = {"closure.getNumArgs() == sizeNode.execute(node, argArray)", "closure.hasCompiledBlock()"}, replaces = "doValueDirect")
         protected static final Object doValueIndirect(final VirtualFrame frame, final BlockClosureObject closure, final ArrayObject argArray,
                         @SuppressWarnings("unused") @Bind final Node node,
                         @SuppressWarnings("unused") @Shared("sizeNode") @Cached final SqueakObjectSizeNode sizeNode,

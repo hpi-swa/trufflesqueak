@@ -6,6 +6,7 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.accessing;
 
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -13,6 +14,7 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 
+import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
@@ -84,6 +86,13 @@ public final class ClassObjectNodes {
         @Specialization(guards = "isOtherIndex(index)")
         protected static final void doClass(final ClassObject obj, final long index, final Object value) {
             obj.setOtherPointer((int) index, value);
+        }
+
+        @SuppressWarnings("unused")
+        @Fallback
+        protected static final void doFail(final ClassObject obj, final long index, final Object value) {
+            /* A superclass, method dictionary, or format that cannot be represented. */
+            throw PrimitiveFailed.throwBadArgumentInInterpreter();
         }
     }
 }

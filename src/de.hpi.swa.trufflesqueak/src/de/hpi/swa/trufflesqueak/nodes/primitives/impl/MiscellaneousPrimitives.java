@@ -15,6 +15,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
@@ -30,8 +31,11 @@ import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
 import de.hpi.swa.trufflesqueak.model.AbstractPointersObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObject;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
+import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
+import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
@@ -160,7 +164,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 132)
-    protected abstract static class PrimObjectPointsToNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
+    protected abstract static class PrimObjectPointsToNode extends AbstractPrimitiveNode implements Primitive1 {
 
         @Specialization
         protected static final boolean doClass(final ClassObject receiver, final Object thang) {
@@ -204,9 +208,11 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             return BooleanObject.FALSE;
         }
 
+        /* The nil tags of arrays stand for nil and must not be found as characters or integers. */
+
         @Specialization(guards = "receiver.isCharType()")
         protected static final boolean doArrayOfChars(final ArrayObject receiver, final char thang) {
-            return BooleanObject.wrap(ArrayUtils.contains(receiver.getCharStorage(), thang));
+            return BooleanObject.wrap(thang != ArrayObject.CHAR_NIL_TAG && ArrayUtils.contains(receiver.getCharStorage(), thang));
         }
 
         @Specialization(guards = "receiver.isCharType()")
@@ -222,7 +228,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
         @Specialization(guards = "receiver.isLongType()")
         protected static final boolean doArrayOfLongs(final ArrayObject receiver, final long thang) {
-            return BooleanObject.wrap(ArrayUtils.contains(receiver.getLongStorage(), thang));
+            return BooleanObject.wrap(thang != ArrayObject.LONG_NIL_TAG && ArrayUtils.contains(receiver.getLongStorage(), thang));
         }
 
         @Specialization(guards = "receiver.isLongType()")
@@ -238,7 +244,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
         @Specialization(guards = "receiver.isDoubleType()")
         protected static final boolean doArrayOfDoubles(final ArrayObject receiver, final double thang) {
-            return BooleanObject.wrap(ArrayUtils.contains(receiver.getDoubleStorage(), thang));
+            return BooleanObject.wrap(!ArrayObject.isDoubleNilTag(thang) && ArrayUtils.contains(receiver.getDoubleStorage(), thang));
         }
 
         @Specialization(guards = "receiver.isDoubleType()")
@@ -254,7 +260,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
         @Specialization(guards = "receiver.isObjectType()")
         protected static final boolean doArrayOfObjects(final ArrayObject receiver, final Object thang) {
-            return BooleanObject.wrap(ArrayUtils.contains(receiver.getObjectStorage(), thang));
+            return BooleanObject.wrap(SqueakObjectIdentityNode.containsIdentical(receiver.getObjectStorage(), thang));
         }
 
         @Specialization
@@ -283,6 +289,18 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
                         @Bind final Node node,
                         @Shared("identityNode") @Cached final SqueakObjectIdentityNode identityNode) {
             return BooleanObject.wrap(receiver.pointsTo(identityNode, node, thang));
+        }
+
+        @Specialization
+        protected static final boolean doClosure(final BlockClosureObject receiver, final Object thang) {
+            return BooleanObject.wrap(receiver.pointsTo(thang));
+        }
+
+        /* Immediates, objects without slots, and bits objects do not point to any object. */
+        @SuppressWarnings("unused")
+        @Fallback
+        protected static final boolean doOther(final Object receiver, final Object thang) {
+            return BooleanObject.FALSE;
         }
     }
 
@@ -441,12 +459,22 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
 
     @GenerateNodeFactory
     @SqueakPrimitive(indices = 148)
-    public abstract static class PrimShallowCopyNode extends AbstractPrimitiveNode implements Primitive0 {
+    public abstract static class PrimShallowCopyNode extends AbstractPrimitiveNode implements Primitive0WithFallback {
         @Specialization
-        protected static final Object doShallowCopy(final Object receiver,
+        protected static final Object doShallowCopy(final AbstractSqueakObjectWithHash receiver,
                         @Bind final Node node,
                         @Cached final SqueakObjectShallowCopyNode shallowCopyNode) {
             return shallowCopyNode.execute(node, receiver);
+        }
+
+        /* Immediates are their own copies. */
+        @Specialization(guards = "isImmediate(receiver)")
+        protected static final Object doImmediate(final Object receiver) {
+            return receiver;
+        }
+
+        protected static final boolean isImmediate(final Object receiver) {
+            return receiver instanceof Long || receiver instanceof Double || receiver instanceof Character || receiver instanceof CharacterObject;
         }
     }
 

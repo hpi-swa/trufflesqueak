@@ -181,7 +181,12 @@ public final class ArrayStreamPrimitives extends AbstractPrimitiveFactoryHolder 
         protected static final Object doNativeObjectInts(final NativeObject obj, final long index,
                         @Bind final Node node,
                         @Cached final InlinedConditionProfile isImmediateProfile) {
-            return CharacterObject.valueOf(obj.getInt(index - 1), isImmediateProfile, node);
+            final int value = obj.getInt(index - 1);
+            if (value < 0 || value > CharacterObject.MAX_CODE_POINT) {
+                /* Not a valid character code (the word is unsigned). */
+                throw PrimitiveFailed.throwBadReceiverInInterpreter();
+            }
+            return CharacterObject.valueOf(value, isImmediateProfile, node);
         }
     }
 
