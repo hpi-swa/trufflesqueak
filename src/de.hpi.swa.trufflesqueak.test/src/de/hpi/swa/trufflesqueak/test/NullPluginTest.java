@@ -43,7 +43,7 @@ public final class NullPluginTest extends AbstractSqueakTestCaseWithDummyImage {
                 assertSame(NilObject.SINGLETON, ArrayObjectReadNode.executeUncached(array, i));
             }
 
-            final PointersObject object = new PointersObject(pointersClass(size));
+            final PointersObject object = pointersObject(size);
             assertSame(object, primitive.execute(null, receiver, object));
             assertTrue(object.instVarAt0Slow(0) instanceof Long);
             assertTrue(object.instVarAt0Slow(1) instanceof Long);
@@ -53,8 +53,12 @@ public final class NullPluginTest extends AbstractSqueakTestCaseWithDummyImage {
         }
         for (final int size : new int[]{0, 1}) {
             assertThrows(PrimitiveFailed.class, () -> primitive.execute(null, receiver, image.asArrayOfObjects(ArrayUtils.withAll(size, NilObject.SINGLETON))));
-            assertThrows(PrimitiveFailed.class, () -> primitive.execute(null, receiver, new PointersObject(pointersClass(size))));
+            assertThrows(PrimitiveFailed.class, () -> primitive.execute(null, receiver, pointersObject(size)));
         }
+    }
+
+    private static PointersObject pointersObject(final int instSize) {
+        return new PointersObject(pointersClass(instSize));
     }
 
     private static ClassObject pointersClass(final int instSize) {

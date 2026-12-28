@@ -36,12 +36,16 @@ public final class Matrix2x3PluginTest extends AbstractSqueakTestCaseWithDummyIm
             final Primitive2 primitive = (Primitive2) newPrimitive(name);
             for (final Object notPoint : notPoints) {
                 for (int slot = 0; slot < 2; slot++) {
-                    final PointersObject srcRect = new PointersObject(rectangleClass);
-                    srcRect.instVarAtPut0Slow(slot, notPoint);
-                    assertThrows(PrimitiveFailed.class, () -> primitive.execute(null, identity, srcRect, new PointersObject(rectangleClass)));
+                    assertFailsForRectangleWith(primitive, identity, rectangleClass, slot, notPoint);
                 }
             }
         }
+    }
+
+    private static void assertFailsForRectangleWith(final Primitive2 primitive, final NativeObject matrix, final ClassObject rectangleClass, final int slot, final Object value) {
+        final PointersObject srcRect = new PointersObject(rectangleClass);
+        srcRect.instVarAtPut0Slow(slot, value);
+        assertThrows(PrimitiveFailed.class, () -> primitive.execute(null, matrix, srcRect, new PointersObject(rectangleClass)));
     }
 
     private static AbstractPrimitiveNode newPrimitive(final String name) {
