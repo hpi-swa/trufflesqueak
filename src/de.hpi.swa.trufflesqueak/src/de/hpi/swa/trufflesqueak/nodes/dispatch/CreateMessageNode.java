@@ -8,10 +8,10 @@ package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
-import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
@@ -28,20 +28,13 @@ abstract class CreateMessageNode extends AbstractNode {
      */
     public abstract PointersObject execute(NativeObject selector, ClassObject lookupClassOrNull, Object receiver, Object[] arguments);
 
-    @Specialization(guards = "lookupClassOrNull == null")
-    protected static final PointersObject doCreate(final NativeObject selector, @SuppressWarnings("unused") final ClassObject lookupClassOrNull, final Object receiver, final Object[] arguments,
+    @Specialization
+    protected static final PointersObject doCreate(final NativeObject selector, final ClassObject lookupClassOrNull, final Object receiver, final Object[] arguments,
                     @Bind final Node node,
-                    @Shared("writeNode") @Cached final AbstractPointersObjectWriteNode writeNode,
+                    @Cached final AbstractPointersObjectWriteNode writeNode,
+                    @Cached final InlinedConditionProfile hasLookupClassProfile,
                     @Cached(inline = true) final SqueakObjectClassNode classNode) {
-        final ClassObject receiverClass = classNode.executeLookup(node, receiver);
-        return getContext(node).newMessage(writeNode, selector, receiverClass, arguments);
-    }
-
-    @Specialization(guards = "lookupClassOrNull != null")
-    protected static final PointersObject doCreateWithLookupClass(final NativeObject selector, final ClassObject lookupClassOrNull, @SuppressWarnings("unused") final Object receiver,
-                    final Object[] arguments,
-                    @Bind final Node node,
-                    @Shared("writeNode") @Cached final AbstractPointersObjectWriteNode writeNode) {
-        return getContext(node).newMessage(writeNode, selector, lookupClassOrNull, arguments);
+        final ClassObject lookupClass = hasLookupClassProfile.profile(node, lookupClassOrNull != null) ? lookupClassOrNull : classNode.executeLookup(node, receiver);
+        return getContext(node).newMessage(writeNode, selector, lookupClass, arguments);
     }
 }

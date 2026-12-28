@@ -27,15 +27,17 @@ public final class DecoderSistaV1Test extends AbstractSqueakTestCaseWithDummyIma
     public void testMethodPrimitiveIndexHasNoStackEffect() {
         final int expectedNumStackSlots = makeMethod(CompiledCodeHeaderUtils.makeHeaderWord(false, 0, 0, 2, false, false), new Object[0], PUSH_RECEIVER, RETURN_TOP).getMaxNumStackSlots();
         for (final int primitiveIndex : new int[]{1, 999, 1000, 1500, 8192, 20000, 32767, 40000, 65535}) {
-            final CompiledCodeObject method = makeMethod(CompiledCodeHeaderUtils.makeHeaderWord(false, 0, 0, 2, true, false), new Object[0],
-                            CALL_PRIMITIVE, primitiveIndex & 0xFF, primitiveIndex >> 8, PUSH_RECEIVER, RETURN_TOP);
+            final CompiledCodeObject method = makeMethodWithPrimitive(primitiveIndex);
             assertEquals(primitiveIndex, method.primitiveIndex());
             assertEquals(expectedNumStackSlots, method.getMaxNumStackSlots());
             final String decoded = method.getSource().getCharacters().toString();
             assertTrue(decoded, decoded.contains("callPrimitive: " + primitiveIndex + "\n"));
         }
-        final CompiledCodeObject method = makeMethod(CompiledCodeHeaderUtils.makeHeaderWord(false, 0, 0, 2, true, false), new Object[0],
-                        CALL_PRIMITIVE, 1000 & 0xFF, 1000 >> 8, PUSH_RECEIVER, RETURN_TOP);
-        assertSame(NilObject.SINGLETON, runMethod(method, NilObject.SINGLETON));
+        assertSame(NilObject.SINGLETON, runMethod(makeMethodWithPrimitive(1000), NilObject.SINGLETON));
+    }
+
+    private static CompiledCodeObject makeMethodWithPrimitive(final int primitiveIndex) {
+        return makeMethod(CompiledCodeHeaderUtils.makeHeaderWord(false, 0, 0, 2, true, false), new Object[0],
+                        CALL_PRIMITIVE, primitiveIndex & 0xFF, primitiveIndex >> 8, PUSH_RECEIVER, RETURN_TOP);
     }
 }
