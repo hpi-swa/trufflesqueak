@@ -8,6 +8,7 @@ package de.hpi.swa.trufflesqueak.nodes.primitives.impl;
 
 import java.lang.management.ManagementFactory;
 import java.util.List;
+
 import javax.management.InstanceNotFoundException;
 import javax.management.MBeanException;
 import javax.management.MBeanServer;
@@ -34,6 +35,7 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
@@ -88,17 +90,13 @@ import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector4Node.DispatchDir
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector4Node.DispatchIndirect4Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector4Node.DispatchIndirect4Node.TryPrimitive4Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector5Node.Dispatch5Node;
-import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector5Node.DispatchDirect5Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector5Node.DispatchIndirect5Node;
-import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchDirectNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode;
-import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.CreateFrameArgumentsForIndirectCallNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.DispatchResolvedNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchIndirectNaryNode.TryPrimitiveNaryNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchNaryNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
-import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
-import de.hpi.swa.trufflesqueak.nodes.dispatch.ResolveMethodNode;
 import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsNode.CheckForInterruptsFullNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
@@ -474,20 +472,12 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         protected static final Object performGeneric(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject arguments, final ClassObject lookupClass,
-                        final InheritsFromNode inheritsFromNode, final ResolveMethodNode methodNode, final ArrayObjectSizeNode sizeNode, final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
-                        final TryPrimitiveNaryNode tryPrimitiveNode, final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                        final IndirectCallNode callNode, final Node node) {
+                        final InheritsFromNode inheritsFromNode, final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
+                        final DispatchResolvedNaryNode dispatchNode, final Node node) {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
                 final Object lookupResult = getContext(node).lookup(lookupClass, selector);
-                final CompiledCodeObject method = methodNode.execute(node, getContext(node), sizeNode.execute(node, arguments), true, selector, lookupClass, lookupResult);
                 final Object[] argumentArray = getObjectArrayNode.execute(node, arguments);
-                final Object result = tryPrimitiveNode.execute(frame, method, receiver, argumentArray);
-                if (result != null) {
-                    return result;
-                } else {
-                    final Object[] callArguments = argumentsNode.execute(node, frame, receiver, argumentArray, lookupClass, lookupResult, selector);
-                    return callNode.call(method.getCallTarget(), callArguments);
-                }
+                return dispatchNode.execute(frame, true, selector, receiver, argumentArray, lookupClass, lookupResult);
             } else {
                 throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
@@ -544,13 +534,9 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
         protected static final Object perform(final VirtualFrame frame, final Object receiver, final NativeObject selector, final ArrayObject arguments, final ClassObject lookupClass,
                         @Bind final Node node,
                         @Exclusive @Cached final InheritsFromNode inheritsFromNode,
-                        @Cached final ResolveMethodNode methodNode,
-                        @Exclusive @Cached final ArrayObjectSizeNode sizeNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
-                        @Cached final TryPrimitiveNaryNode tryPrimitiveNode,
-                        @Cached final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                        @Cached final IndirectCallNode callNode) {
-            return performGeneric(frame, receiver, selector, arguments, lookupClass, inheritsFromNode, methodNode, sizeNode, getObjectArrayNode, tryPrimitiveNode, argumentsNode, callNode, node);
+                        @Cached final DispatchResolvedNaryNode dispatchNode) {
+            return performGeneric(frame, receiver, selector, arguments, lookupClass, inheritsFromNode, getObjectArrayNode, dispatchNode, node);
         }
     }
 
@@ -576,13 +562,9 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
                         final ArrayObject arguments, final ClassObject lookupClass,
                         @Bind final Node node,
                         @Exclusive @Cached final InheritsFromNode inheritsFromNode,
-                        @Cached final ResolveMethodNode methodNode,
-                        @Exclusive @Cached final ArrayObjectSizeNode sizeNode,
                         @Exclusive @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
-                        @Cached final TryPrimitiveNaryNode tryPrimitiveNode,
-                        @Cached final CreateFrameArgumentsForIndirectCallNaryNode argumentsNode,
-                        @Cached final IndirectCallNode callNode) {
-            return performGeneric(frame, target, selector, arguments, lookupClass, inheritsFromNode, methodNode, sizeNode, getObjectArrayNode, tryPrimitiveNode, argumentsNode, callNode, node);
+                        @Cached final DispatchResolvedNaryNode dispatchNode) {
+            return performGeneric(frame, target, selector, arguments, lookupClass, inheritsFromNode, getObjectArrayNode, dispatchNode, node);
         }
     }
 
