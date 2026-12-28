@@ -126,7 +126,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimSnapshotNode extends AbstractPrimitiveWithFrameNode implements Primitive0WithFallback {
 
         @Specialization
-        public final boolean doSnapshot(final VirtualFrame frame, @SuppressWarnings("unused") final PointersObject receiver,
+        protected static final boolean doSnapshot(final VirtualFrame frame, @SuppressWarnings("unused") final PointersObject receiver,
                         @Bind final SqueakImageContext image) {
             writeImage(image, FrameAccess.getOrCreateContextWithFrame(frame));
             /* Return false to signal that the image is not resuming. */
@@ -134,7 +134,7 @@ public final class IOPrimitives extends AbstractPrimitiveFactoryHolder {
         }
 
         @TruffleBoundary
-        private void writeImage(final SqueakImageContext image, final ContextObject thisContext) {
+        private static void writeImage(final SqueakImageContext image, final ContextObject thisContext) {
             /* Ensure all forwarded objects are removed. */
             image.objectGraphUtils.unfollow();
             /* Push true on stack for saved snapshot. */
