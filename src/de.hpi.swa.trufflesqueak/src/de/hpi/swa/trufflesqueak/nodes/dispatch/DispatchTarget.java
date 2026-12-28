@@ -6,10 +6,13 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
+import java.util.Arrays;
+
 import com.oracle.truffle.api.Assumption;
 
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.LookupMethodNode;
@@ -23,8 +26,11 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
  * @param method the method to call ({@code null} for {@link Kind#BAD_ARGUMENTS})
  * @param targetObject the object used as method for {@link Kind#OBJECT_AS_METHOD}, otherwise
  *            {@code null}
+ * @param lookupClasses the lookup classes of the messages to create for
+ *            {@link Kind#MESSAGE_FALLBACK} (see {@link DispatchFailureResult}), otherwise
+ *            {@code null}
  */
-record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject) {
+record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject, ClassObject[] lookupClasses) {
     enum Kind {
         /** The lookup found a method with the expected number of arguments. */
         METHOD,
@@ -36,7 +42,7 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject)
         OBJECT_AS_METHOD
     }
 
-    private static final DispatchTarget BAD_ARGUMENTS = new DispatchTarget(Kind.BAD_ARGUMENTS, null, null);
+    private static final DispatchTarget BAD_ARGUMENTS = new DispatchTarget(Kind.BAD_ARGUMENTS, null, null, null);
     private static final Assumption[] NO_ASSUMPTIONS = new Assumption[0];
 
     static final int ANY_NUM_ARGS = -1;
@@ -50,23 +56,25 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject)
     static DispatchTarget resolve(final NativeObject selector, final ClassObject lookupClass, final Object lookupResult, final int expectedNumArgs, final boolean canPrimFail) {
         if (lookupResult instanceof final CompiledCodeObject lookupMethod) {
             if (expectedNumArgs == ANY_NUM_ARGS || lookupMethod.getNumArgs() == expectedNumArgs) {
-                return new DispatchTarget(Kind.METHOD, lookupMethod, null);
+                return new DispatchTarget(Kind.METHOD, lookupMethod, null, null);
             } else if (canPrimFail) {
                 return BAD_ARGUMENTS;
             } else {
                 assert false : "Expected method with " + expectedNumArgs + " arguments, got " + lookupMethod.getNumArgs();
-                return new DispatchTarget(Kind.METHOD, lookupMethod, null);
+                return new DispatchTarget(Kind.METHOD, lookupMethod, null, null);
             }
         } else if (lookupResult == null) {
-            return new DispatchTarget(Kind.MESSAGE_FALLBACK, lookupClass.resolveDispatchFailure(selector), null);
+            final DispatchFailureResult failure = lookupClass.resolveDispatchFailure(selector);
+            return new DispatchTarget(Kind.MESSAGE_FALLBACK, failure.fallbackMethod(), null, failure.lookupClasses());
         } else {
             final ClassObject lookupResultClass = SqueakObjectClassNode.executeUncached(lookupResult);
             final Object runWithInLookupResult = LookupMethodNode.executeUncached(lookupResultClass, SqueakImageContext.getSlow().runWithInSelector);
             if (runWithInLookupResult instanceof final CompiledCodeObject runWithInMethod) {
-                return new DispatchTarget(Kind.OBJECT_AS_METHOD, runWithInMethod, lookupResult);
+                return new DispatchTarget(Kind.OBJECT_AS_METHOD, runWithInMethod, lookupResult, null);
             } else {
                 assert runWithInLookupResult == null : "runWithInLookupResult should not be another Object";
-                return new DispatchTarget(Kind.MESSAGE_FALLBACK, lookupResultClass.resolveDispatchFailure(selector), null);
+                final DispatchFailureResult failure = lookupResultClass.resolveDispatchFailure(selector);
+                return new DispatchTarget(Kind.MESSAGE_FALLBACK, failure.fallbackMethod(), null, failure.lookupClasses());
             }
         }
     }
@@ -76,11 +84,11 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject)
     }
 
     boolean isSameAs(final DispatchTarget other) {
-        return kind == other.kind && method == other.method && targetObject == other.targetObject;
+        return kind == other.kind && method == other.method && targetObject == other.targetObject && Arrays.equals(lookupClasses, other.lookupClasses);
     }
 
     static DispatchTarget forMethod(final CompiledCodeObject method) {
-        return new DispatchTarget(Kind.METHOD, method, null);
+        return new DispatchTarget(Kind.METHOD, method, null, null);
     }
 
     /**
