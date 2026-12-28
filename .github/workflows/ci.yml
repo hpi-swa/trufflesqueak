@@ -28,6 +28,7 @@ env:
   PGO_LCOV_FILE_SQUEAK: '${{ github.workspace }}/lcov-squeak.info'
   PYTHONIOENCODING: 'utf-8'
   PYTHON_VERSION: '3.12'
+  TEST_VM_ARGS: "--vm.Xmx6G --experimental-options --smalltalk.resource-summary=true --watchdog-timeout=25 --sdl-poll-timeout=16 --engine.Mode=default --engine.Splitting=false --compiler.InliningExpansionBudget=2000 --compiler.InliningInliningBudget=2000 --compiler.DeoptCycleDetectionThreshold=-1 --engine.CompilationFailureAction=Diagnose"
   VERBOSE_GRAALVM_LAUNCHERS: true
 
 jobs:
@@ -87,7 +88,7 @@ jobs:
       # NOTE: If a dedicated Windows step is added for Cuis 7.5, update the step ID below
       cuis75_windows_2022: ${{ steps.timer_cuis75.outputs.cuis75_windows_2022 }}
     env:
-      VM_ARGS: "--vm.ea --vm.Xmx6G --experimental-options --smalltalk.resource-summary=true --watchdog-timeout=25 --sdl-poll-timeout=16 --compiler.TreatPerformanceWarningsAsErrors=call,instanceof,store,trivial --compiler.DeoptCycleDetectionThreshold=-1 --engine.CompilationFailureAction=Diagnose --engine.CompilationStatistics"
+      VM_ARGS: "--vm.ea --compiler.TreatPerformanceWarningsAsErrors=call,instanceof,store,trivial --engine.CompilationStatistics"
     name: build ${{ matrix.type }} ${{ matrix.os }}
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}
@@ -171,7 +172,7 @@ jobs:
       id: timer_cuis73
       run: |
         START_TIME=$SECONDS
-        trufflesqueak --download-image cuis-7.3-test ${{ env.VM_ARGS }} -- -s src/image-tests/runCuisTests.st
+        trufflesqueak --download-image cuis-7.3-test ${{ env.TEST_VM_ARGS }} ${{ env.VM_ARGS }} -- -s src/image-tests/runCuisTests.st
         ELAPSED_TIME=$(($SECONDS - $START_TIME))
         FORMATTED_TIME=$(printf "%02d:%02d" $((ELAPSED_TIME / 60)) $((ELAPSED_TIME % 60)))
         SAFE_OS=$(echo "${{ matrix.os }}" | tr '-' '_' | tr '.' '_')
@@ -183,7 +184,7 @@ jobs:
       id: timer_cuis75
       run: |
         START_TIME=$SECONDS
-        trufflesqueak --download-image cuis-7.5-test ${{ env.VM_ARGS }} -- -s src/image-tests/runCuisTests.st
+        trufflesqueak --download-image cuis-7.5-test ${{ env.TEST_VM_ARGS }} ${{ env.VM_ARGS }} -- -s src/image-tests/runCuisTests.st
         ELAPSED_TIME=$(($SECONDS - $START_TIME))
         FORMATTED_TIME=$(printf "%02d:%02d" $((ELAPSED_TIME / 60)) $((ELAPSED_TIME % 60)))
         SAFE_OS=$(echo "${{ matrix.os }}" | tr '-' '_' | tr '.' '_')
@@ -201,7 +202,7 @@ jobs:
           SCRIPT_PATH='..\..\..\..\src\image-tests\runSqueakTests.st'
         fi
         START_TIME=$SECONDS
-        trufflesqueak --download-image trufflesqueak-test ${{ env.VM_ARGS }} -- "${SCRIPT_PATH}"
+        trufflesqueak --download-image trufflesqueak-test ${{ env.TEST_VM_ARGS }} ${{ env.VM_ARGS }} -- "${SCRIPT_PATH}"
         ELAPSED_TIME=$(($SECONDS - $START_TIME))
         FORMATTED_TIME=$(printf "%02d:%02d" $((ELAPSED_TIME / 60)) $((ELAPSED_TIME % 60)))
         SAFE_OS=$(echo "${{ matrix.os }}" | tr '-' '_' | tr '.' '_')
@@ -320,7 +321,7 @@ jobs:
       # NOTE: If a dedicated Windows step is added for Cuis 7.5, update the step ID below
       cuis75_windows_2022: ${{ steps.timer_cuis75.outputs.cuis75_windows_2022 }}
     env:
-      VM_ARGS: "--vm.Xmx6G --headless --experimental-options --smalltalk.resource-summary=true --watchdog-timeout=25 --sdl-poll-timeout=16 --compiler.DeoptCycleDetectionThreshold=-1 --engine.CompilationFailureAction=Diagnose"
+      VM_ARGS: "--headless"
     name: build ${{ matrix.type }} ${{ matrix.os }}
     timeout-minutes: 45
     runs-on: ${{ matrix.os }}

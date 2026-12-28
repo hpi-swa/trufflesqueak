@@ -103,7 +103,7 @@ Mistakes here usually show up as a silent hang or a wrong result, not as an erro
 
 ## Benchmarking
 
-- Pass `--engine.Mode=default` for peak-performance runs, as CI does. Test jobs run in latency mode (first tier only, no splitting), so test-suite time doesn't reflect peak performance.
+- Pass `--engine.Mode=default` for peak-performance runs, as CI does. Test jobs run with small inlining budgets and without splitting to keep compilations cheap on runners with few cores, so test-suite time doesn't reflect peak performance.
 - Several AWFY benchmarks have bimodal peak times, also on unchanged builds. Repeat runs, and prefer instruction counts over wall time on noisy machines.
 - Only compare numbers from interleaved A/B runs to avoid machine speed drifts.
 - To inspect compiler graphs, dump them with `--vm.Djdk.graal.Dump=Truffle:1 --vm.Djdk.graal.PrintGraph=File --vm.Djdk.graal.DumpPath=<dir>` (narrow with `--engine.CompileOnly=<name>`) and read the `.bgv` files with `mx igvutil list|filter <file>` from `graal/compiler`.
