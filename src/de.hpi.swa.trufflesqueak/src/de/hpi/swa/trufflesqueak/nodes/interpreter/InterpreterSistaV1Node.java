@@ -2736,7 +2736,8 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 return nextPC;
             }
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            return nextPC;
         }
     }
 
@@ -2799,7 +2800,8 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 return nextPC;
             }
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            return nextPC;
         }
     }
 
@@ -2855,7 +2857,9 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 return nextPC;
             }
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            vstate.resetExtAB();
+            sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            return nextPC;
         }
     }
 
@@ -2873,7 +2877,9 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
                 return nextPC;
             }
         } else {
-            throw sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            vstate.resetExtAB();
+            sendMustBeBooleanInInterpreter(frame, nextPC, vstate.sp, stackValue);
+            return nextPC;
         }
     }
 

@@ -284,7 +284,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver) {
-            final PointersObject message = createMessageNode.execute(selector, receiver, ArrayUtils.EMPTY_ARRAY);
+            final PointersObject message = createMessageNode.execute(selector, null, receiver, ArrayUtils.EMPTY_ARRAY);
             return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }

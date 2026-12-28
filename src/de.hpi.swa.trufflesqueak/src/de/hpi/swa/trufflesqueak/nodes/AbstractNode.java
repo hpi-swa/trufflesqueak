@@ -13,6 +13,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
@@ -56,6 +57,13 @@ public abstract class AbstractNode extends Node {
 
     protected final boolean isSemaphore(final PointersObject object) {
         return object.hasSqueakClass(getContext().semaphoreClass);
+    }
+
+    /** Like the OpenSmalltalkVM, let instances of Semaphore subclasses signal and wait. */
+    protected final boolean isKindOfSemaphore(final PointersObject object) {
+        final ClassObject semaphoreClass = getContext().semaphoreClass;
+        final ClassObject objectClass = object.getSqueakClass();
+        return objectClass == semaphoreClass || objectClass.includesBehavior(semaphoreClass);
     }
 
 }

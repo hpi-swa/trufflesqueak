@@ -237,7 +237,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
         @NeverDefault
         public static final DispatchDirectNaryNode create(final NativeObject selector, final LookupClassGuard guard) {
             final ClassObject receiverClass = guard.getSqueakClassInternal(null);
-            return create(selector, receiverClass);
+            return create(selector, receiverClass, false);
         }
 
         @NeverDefault
@@ -253,17 +253,26 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
             return create(new Assumption[]{method.getCallTargetStable()}, method);
         }
 
+        /** Creates a node for a super send, where the lookup does not start in the receiver's class. */
         @NeverDefault
         public static final DispatchDirectNaryNode create(final NativeObject selector, final ClassObject lookupClass) {
+            return create(selector, lookupClass, true);
+        }
+
+        private static DispatchDirectNaryNode create(final NativeObject selector, final ClassObject lookupClass, final boolean isSuperSend) {
             final Object lookupResult = lookupClass.lookupInMethodDictSlow(selector);
             final DispatchTarget target = DispatchTarget.resolve(selector, lookupClass, lookupResult, DispatchTarget.ANY_NUM_ARGS, false);
-            return create(DispatchUtils.createAssumptions(lookupClass, lookupResult, selector, target), selector, target);
+            return create(DispatchUtils.createAssumptions(lookupClass, lookupResult, selector, target), selector, target, isSuperSend ? lookupClass : null);
         }
 
         static final DispatchDirectNaryNode create(final Assumption[] assumptions, final NativeObject selector, final DispatchTarget target) {
+            return create(assumptions, selector, target, null);
+        }
+
+        private static DispatchDirectNaryNode create(final Assumption[] assumptions, final NativeObject selector, final DispatchTarget target, final ClassObject superSendLookupClassOrNull) {
             return switch (target.kind()) {
                 case METHOD -> create(assumptions, target.method());
-                case MESSAGE_FALLBACK -> new DispatchDirectMessageFallbackNaryNode(assumptions, selector, target.method());
+                case MESSAGE_FALLBACK -> new DispatchDirectMessageFallbackNaryNode(assumptions, selector, target.method(), superSendLookupClassOrNull);
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethodNaryNode(assumptions, selector, target.method(), target.targetObject());
                 case BAD_ARGUMENTS -> throw SqueakException.create("Number of arguments is checked on execute");
             };
@@ -579,12 +588,15 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
     static final class DispatchDirectMessageFallbackNaryNode extends DispatchDirectNaryNode {
         private final NativeObject selector;
+        /** The lookup class of the message, or null if it is the class of the receiver. */
+        private final ClassObject superSendLookupClassOrNull;
         @Child private DirectCallNode callNode;
         @Child private CreateMessageNode createMessageNode = CreateMessageNodeGen.create();
 
-        DispatchDirectMessageFallbackNaryNode(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject dnuMethod) {
+        DispatchDirectMessageFallbackNaryNode(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject dnuMethod, final ClassObject superSendLookupClassOrNull) {
             super(assumptions);
             this.selector = selector;
+            this.superSendLookupClassOrNull = superSendLookupClassOrNull;
             callNode = DirectCallNode.create(dnuMethod.getCallTarget());
         }
 
@@ -595,7 +607,7 @@ public final class DispatchSelectorNaryNode extends DispatchSelectorNode {
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver, final Object[] arguments) {
-            final PointersObject message = createMessageNode.execute(selector, receiver, arguments);
+            final PointersObject message = createMessageNode.execute(selector, superSendLookupClassOrNull, receiver, arguments);
             return callNode.call(FrameAccess.newMessageFallbackWith(frame, receiver, message));
         }
     }

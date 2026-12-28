@@ -209,6 +209,19 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
     }
 
     @Test
+    public void testDoesNotUnderstandOfSuperSendAnswersLookupClass() {
+        /* The lookup of a super send starts in the superclass of the method's class. */
+        patchMethod("OrderedCollection", "tsSuperUnknown", "tsSuperUnknown ^ [super tsSuperUnknown] on: MessageNotUnderstood do: [:e | e return: e message lookupClass]");
+        patchMethod("Object", "tsSendUnknownLookupClass:", "tsSendUnknownLookupClass: x ^ [x tsUnknownSelector] on: MessageNotUnderstood do: [:e | e return: e message lookupClass]");
+        for (int i = 0; i < 3; i++) {
+            assertTrue((boolean) evaluate("OrderedCollection new tsSuperUnknown == OrderedCollection superclass"));
+            assertTrue((boolean) evaluate("SortedCollection new tsSuperUnknown == OrderedCollection superclass"));
+            assertTrue((boolean) evaluate("(Object new tsSendUnknownLookupClass: SortedCollection new) == SortedCollection"));
+            assertTrue((boolean) evaluate("(Object new tsSendUnknownLookupClass: 3) == SmallInteger"));
+        }
+    }
+
+    @Test
     public void testMethodInstallAndRemoval() {
         patchMethod("Object", "tsInstall", "tsInstall ^ 1");
         defineSender("tsSendInstall", "tsInstall");
