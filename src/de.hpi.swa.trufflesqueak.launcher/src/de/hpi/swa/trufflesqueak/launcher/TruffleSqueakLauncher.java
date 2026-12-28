@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,7 +37,7 @@ import de.hpi.swa.trufflesqueak.shared.WatchdogBridge;
 
 public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
     private static final String ENGINE_MODE_OPTION = "engine.Mode";
-    private static final String ENGINE_MODE_LATENCY = "latency";
+    private static final String ENGINE_MULTI_TIER_OPTION = "engine.MultiTier";
 
     private boolean headless;
     private boolean printImagePath;
@@ -46,10 +47,26 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
     private String downloadImageKey;
     private String sourceCode;
     private boolean enableTranscriptForwarding;
-    private boolean addEnableEngineModeLatency = true;
+    private final Map<String, String> defaultEngineOptions = createDefaultEngineOptions();
     private int sdlPollTimeoutMilliseconds;
     private int watchdogTimeoutMinutes;
     private int contextStackDepth = DEFAULT_CONTEXT_STACK_DEPTH;
+
+    /**
+     * Compile hot methods once, with the last tier, but with a small inlining budget. The inlining
+     * budget dominates compilation times: with the default budget, compilations flood the queue on
+     * machines with only a few cores, no matter how high the compilation threshold is. The first
+     * tier on the other hand (as used by the latency mode) has low peak performance.
+     */
+    private static Map<String, String> createDefaultEngineOptions() {
+        final Map<String, String> options = new LinkedHashMap<>();
+        options.put(ENGINE_MULTI_TIER_OPTION, "false");
+        options.put("engine.SingleTierCompilationThreshold", "3000");
+        options.put("engine.Splitting", "false");
+        options.put("compiler.InliningExpansionBudget", "1000");
+        options.put("compiler.InliningInliningBudget", "1000");
+        return options;
+    }
 
     public static void main(final String[] arguments) throws RuntimeException {
         new TruffleSqueakLauncher().launch(arguments);
@@ -88,13 +105,22 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
                 downloadImageKey = getRequiredDownloadImageKey(arguments, ++i);
             } else {
                 // Check for options explicitly set by user
-                if (arg.contains(ENGINE_MODE_OPTION)) {
-                    addEnableEngineModeLatency = false;
-                }
+                removeOverriddenEngineOptions(arg);
                 unrecognized.add(arg);
             }
         }
         return unrecognized;
+    }
+
+    /** Options set by the user take precedence. Choosing a mode or tiers drops all defaults. */
+    private void removeOverriddenEngineOptions(final String arg) {
+        final int valueIndex = arg.indexOf('=');
+        final String optionName = valueIndex < 0 ? arg : arg.substring(0, valueIndex);
+        if (optionName.endsWith(ENGINE_MODE_OPTION) || optionName.endsWith(ENGINE_MULTI_TIER_OPTION)) {
+            defaultEngineOptions.clear();
+        } else {
+            defaultEngineOptions.keySet().removeIf(optionName::endsWith);
+        }
     }
 
     /**
@@ -203,9 +229,10 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
         final String runtimeName = getRuntimeName();
         final boolean hasGraalCompiler = runtimeName.contains("Graal");
 
-        final boolean enableEngineModeLatency = addEnableEngineModeLatency && hasGraalCompiler;
-        if (enableEngineModeLatency) {
-            contextBuilder.option(ENGINE_MODE_OPTION, ENGINE_MODE_LATENCY);
+        final boolean useDefaultEngineOptions = hasGraalCompiler && !defaultEngineOptions.isEmpty();
+        if (useDefaultEngineOptions) {
+            // The launcher has already checked the stability of all options set by the user.
+            contextBuilder.allowExperimentalOptions(true).options(defaultEngineOptions);
         }
 
         contextBuilder.allowAllAccess(true);
@@ -225,7 +252,7 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
                 startWatchdog(watchdogTimeoutMinutes);
             }
             if (!quiet) {
-                final String engineModeSuffix = enableEngineModeLatency ? " (" + ENGINE_MODE_LATENCY + " mode)" : "";
+                final String engineModeSuffix = useDefaultEngineOptions ? " (single-tier mode)" : "";
                 println(String.format("[trufflesqueak] Running %s on %s%s...", new File(imagePath).getName(), runtimeName, engineModeSuffix));
             }
             if (sourceCode != null) {
