@@ -339,6 +339,7 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
                             @Cached final CreateFrameArgumentsForIndirectCall4Node argumentsNode,
                             @Cached final IndirectCallNode callNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
+                assert lookupResult != null : "Failed lookups are passed as MethodCacheEntry (see SqueakImageContext#lookup)";
                 if (!(lookupResult instanceof CompiledCodeObject) && !(lookupResult instanceof MethodCacheEntry)) {
                     return dispatchObjectAsMethod(frame, selector, receiver, arg1, arg2, arg3, arg4, lookupResult);
                 }
