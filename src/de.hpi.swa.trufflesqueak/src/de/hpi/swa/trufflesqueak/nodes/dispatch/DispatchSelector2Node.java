@@ -47,6 +47,7 @@ import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive2;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
+import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 
 public final class DispatchSelector2Node extends DispatchSelectorNode {
     public static final class Dispatch2Node extends AbstractSendNode {
@@ -339,7 +340,7 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
                             @Cached final CreateFrameArgumentsForIndirectCall2Node argumentsNode,
                             @Cached final IndirectCallNode callNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
-                if (lookupResult != null && !(lookupResult instanceof CompiledCodeObject)) {
+                if (!(lookupResult instanceof CompiledCodeObject) && !(lookupResult instanceof MethodCacheEntry)) {
                     return dispatchObjectAsMethod(frame, selector, receiver, arg1, arg2, lookupResult);
                 }
                 final CompiledCodeObject method = methodNode.execute(this, getContext(), 2, canPrimFail, selector, receiverClass, lookupResult);
@@ -424,15 +425,15 @@ public final class DispatchSelector2Node extends DispatchSelectorNode {
                 return FrameAccess.newWith(senderFrame, null, receiver, arg1, arg2);
             }
 
-            @Specialization(guards = "lookupResult == null")
+            @Specialization
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2,
                             final ClassObject receiverClass,
-                            @SuppressWarnings("unused") final Object lookupResult, final NativeObject selector,
+                            final MethodCacheEntry failureEntry, final NativeObject selector,
                             @Bind final SqueakImageContext image,
                             @Cached final InlinedConditionProfile isNestedProfile,
                             @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
                 final Object[] arguments = new Object[]{arg1, arg2};
-                final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailure();
+                final DispatchFailureResult result = failureEntry.getOrCreateDispatchFailure(receiverClass, selector);
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
         }

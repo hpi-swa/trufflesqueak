@@ -45,11 +45,10 @@ public abstract class ResolveMethodNode extends AbstractNode {
     }
 
     @SuppressWarnings("unused")
-    @Specialization(guards = "lookupResult == null")
+    @Specialization
     protected static final CompiledCodeObject doDispatchFailure(final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
                     final ClassObject receiverClass,
-                    final Object lookupResult) {
-        final MethodCacheEntry cacheEntry = image.findMethodCacheEntry(receiverClass, selector);
-        return cacheEntry.getOrCreateDispatchFailure().fallbackMethod();
+                    final MethodCacheEntry failureEntry) {
+        return failureEntry.getOrCreateDispatchFailure(receiverClass, selector).fallbackMethod();
     }
 }
