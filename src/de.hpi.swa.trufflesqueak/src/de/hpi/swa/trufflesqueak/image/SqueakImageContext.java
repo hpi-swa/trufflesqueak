@@ -691,16 +691,61 @@ public final class SqueakImageContext {
     }
 
     /** A lookup assumption together with the lookup result it stands for. */
-    private record LookupAssumption(Assumption assumption, WeakReference<Object> lookupResult, WeakReference<CompiledCodeObject> calledMethod) {
-
+    private static final class LookupAssumption {
         private static final Object NOT_FOUND = new Object();
 
+        final Assumption assumption;
+        final WeakReference<Object> lookupResult;
+        private Object calledMethods;
+
         LookupAssumption(final Assumption assumption, final Object lookupResult, final CompiledCodeObject calledMethod) {
-            this(assumption, new WeakReference<>(lookupResult == null ? NOT_FOUND : lookupResult), new WeakReference<>(calledMethod));
+            this.assumption = assumption;
+            this.lookupResult = new WeakReference<>(lookupResult == null ? NOT_FOUND : lookupResult);
+            if (calledMethod != null) {
+                this.calledMethods = new WeakReference<>(calledMethod);
+            }
         }
 
         boolean isFor(final Object result) {
             return lookupResult.get() == (result == null ? NOT_FOUND : result);
+        }
+
+        @SuppressWarnings("unchecked")
+        boolean hasCalledMethod(final CompiledCodeObject method) {
+            if (calledMethods == null) {
+                return false;
+            } else if (calledMethods instanceof final WeakReference<?> ref) {
+                return ref.get() == method;
+            } else {
+                for (final WeakReference<CompiledCodeObject> ref : (ArrayList<WeakReference<CompiledCodeObject>>) calledMethods) {
+                    if (ref.get() == method) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        void addCalledMethod(final CompiledCodeObject method) {
+            if (hasCalledMethod(method)) {
+                return;
+            }
+            method.addDependentLookupAssumption(assumption);
+            if (calledMethods == null) {
+                calledMethods = new WeakReference<>(method);
+            } else if (calledMethods instanceof final WeakReference<?> firstRef) {
+                final ArrayList<WeakReference<CompiledCodeObject>> list = new ArrayList<>(4);
+                if (firstRef.get() != null) {
+                    list.add((WeakReference<CompiledCodeObject>) firstRef);
+                }
+                list.add(new WeakReference<>(method));
+                calledMethods = list;
+            } else {
+                final ArrayList<WeakReference<CompiledCodeObject>> list = (ArrayList<WeakReference<CompiledCodeObject>>) calledMethods;
+                list.removeIf(ref -> ref.get() == null);
+                list.add(new WeakReference<>(method));
+            }
         }
     }
 
@@ -735,8 +780,18 @@ public final class SqueakImageContext {
                  * example, the class of an object used as method changed): send sites that
                  * hold it would keep calling that method.
                  */
-                if (existing.assumption.isValid() && existing.isFor(lookupResult) && (calledMethod == null || existing.calledMethod.get() == calledMethod)) {
-                    return existing.assumption;
+                if (existing.assumption.isValid() && existing.isFor(lookupResult)) {
+                    if (calledMethod == null || existing.hasCalledMethod(calledMethod)) {
+                        return existing.assumption;
+                    } else if (lookupResult == null) {
+                        /*
+                         * A lookup cache or another send site may already hold this failed-lookup
+                         * assumption; record the fallback method on the shared assumption instead
+                         * of invalidating it.
+                         */
+                        existing.addCalledMethod(calledMethod);
+                        return existing.assumption;
+                    }
                 }
                 existing.assumption.invalidate("outdated method lookup");
             }
@@ -819,12 +874,16 @@ public final class SqueakImageContext {
                     }
                 }
             }
-            if (selector == doesNotUnderstand || selector == cannotInterpretSelector) {
+            if (isFallbackSelector(selector)) {
                 fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
             }
         }
         anySelectorLookupStable.invalidate("primitive 119");
         flushMethodCacheForSelector(selector);
+    }
+
+    private boolean isFallbackSelector(final NativeObject selector) {
+        return selector == doesNotUnderstand || selector == cannotInterpretSelector;
     }
 
     public TruffleFile getHomePath() {
@@ -1213,7 +1272,7 @@ public final class SqueakImageContext {
             /* Entries are never null (see initializeMethodCache()), avoid null checks. */
             final MethodCacheEntry entry = AbstractInterpreterNode.ACCESS.uncheckedCast(methodCache[probe], MethodCacheEntry.class);
             if (entry.getClassObject() == receiverClass && entry.getSelector() == selector) {
-                final Object result = entry.getResult();
+                final Object result = entry.getRawResult();
                 if (result != null) {
                     return result;
                 }
@@ -1227,10 +1286,10 @@ public final class SqueakImageContext {
     @TruffleBoundary
     private Object lookupSlow(final ClassObject receiverClass, final NativeObject selector) {
         final MethodCacheEntry cachedEntry = findMethodCacheEntry(receiverClass, selector);
-        if (cachedEntry.getResult() == null) {
+        if (!cachedEntry.hasResult()) {
             cachedEntry.setResult(receiverClass.lookupInMethodDictSlow(selector));
         }
-        return cachedEntry.getResult();
+        return cachedEntry.getRawResult();
     }
 
     @TruffleBoundary
@@ -1267,7 +1326,11 @@ public final class SqueakImageContext {
 
     /* Clear cache entries for selector (prim 119). */
     private void flushMethodCacheForSelector(final NativeObject selector) {
-        if (selector == doesNotUnderstand || selector == cannotInterpretSelector) {
+        if (isFallbackSelector(selector)) {
+            /*
+             * A fallback method changed. Flush the entire method cache to ensure that no entry of
+             * a failed lookup is holding onto a stale fallback method.
+             */
             flushMethodCache();
             return;
         }
@@ -1281,8 +1344,9 @@ public final class SqueakImageContext {
     /* Clear cache entries for method (prim 116). */
     public void flushMethodCacheForMethod(final CompiledCodeObject method) {
         for (int i = 0; i < METHOD_CACHE_SIZE; i++) {
-            if (methodCache[i].getResult() == method) {
-                methodCache[i].freeAndRelease();
+            final MethodCacheEntry entry = methodCache[i];
+            if (entry.usesMethod(method)) {
+                entry.freeAndRelease();
             }
         }
     }

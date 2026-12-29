@@ -11,6 +11,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
+import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 public final class MethodCacheEntry {
@@ -27,25 +28,46 @@ public final class MethodCacheEntry {
         return selector;
     }
 
-    public Object getResult() {
+    public boolean hasResult() {
+        return result != null;
+    }
+
+    /** Returns the cached result, {@code this} if the lookup failed, or {@code null} if empty. */
+    public Object getRawResult() {
         return result;
     }
 
-    public DispatchFailureResult getOrCreateDispatchFailure() {
-        if (dispatchFailure == null) {
-            dispatchFailure = createDispatchFailure();
+    public Object getResult() {
+        return result == this ? null : result;
+    }
+
+    public boolean usesMethod(final CompiledCodeObject method) {
+        return result == method || (dispatchFailure != null && dispatchFailure.fallbackMethod() == method);
+    }
+
+    public DispatchFailureResult getOrCreateDispatchFailure(final ClassObject lookupClass, final NativeObject lookupSelector) {
+        final DispatchFailureResult cached = dispatchFailure;
+        if (cached != null && classObject == lookupClass && selector == lookupSelector) {
+            return cached;
         }
-        return dispatchFailure;
+        return createDispatchFailure(lookupClass, lookupSelector);
     }
 
     @TruffleBoundary
-    private DispatchFailureResult createDispatchFailure() {
-        return classObject.resolveDispatchFailure(selector);
+    private DispatchFailureResult createDispatchFailure(final ClassObject lookupClass, final NativeObject lookupSelector) {
+        final DispatchFailureResult created = lookupClass.resolveDispatchFailure(lookupSelector);
+        if (classObject == lookupClass && selector == lookupSelector && result == this) {
+            dispatchFailure = created;
+        }
+        return created;
     }
 
     public void setResult(final Object object) {
-        result = object;
-        dispatchFailure = null;
+        final Object newResult = object == null ? this : object;
+        if (result != newResult) {
+            result = newResult;
+            dispatchFailure = null;
+        }
     }
 
     public void freeAndRelease() {
