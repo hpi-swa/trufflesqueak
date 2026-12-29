@@ -115,7 +115,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "languageId.isByteType()")
         protected final boolean doIsPolyglotEvalAllowed(@SuppressWarnings("unused") final Object receiver, final NativeObject languageId) {
             final TruffleLanguage.Env env = getContext().env;
-            return BooleanObject.wrap(env.isPolyglotEvalAllowed(env.getPublicLanguages().get(languageId.asStringFromByteString())));
+            return BooleanObject.wrap(env.isPolyglotEvalAllowed(env.getPublicLanguages().get(languageId.asStringFromLatin1())));
         }
     }
 
@@ -150,8 +150,8 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
 
         protected static final Object evalString(final Node node, final NativeObject languageIdOrMimeTypeObj, final NativeObject sourceObject,
                         final String[] argumentNames, final Object[] argumentValues) {
-            final String languageIdOrMimeType = languageIdOrMimeTypeObj.asStringFromByteString();
-            final String sourceText = sourceObject.asStringFromByteString();
+            final String languageIdOrMimeType = languageIdOrMimeTypeObj.asStringFromLatin1();
+            final String sourceText = sourceObject.asStringFromLatin1();
             final TruffleLanguage.Env env = getContext(node).env;
             try {
                 final boolean mimeType = isMimeType(languageIdOrMimeType);
@@ -196,7 +196,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
             for (int i = 0; i < namesObjects.length; i++) {
                 final Object name = namesObjects[i];
                 if (name instanceof final NativeObject o) {
-                    names[i] = o.asStringFromByteString();
+                    names[i] = o.asStringFromLatin1();
                 } else {
                     throw PrimitiveFailed.andTransferToInterpreter();
                 }
@@ -229,8 +229,8 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
 
     protected abstract static class AbstractEvalFilePrimitiveNode extends AbstractPrimitiveNode {
         protected static final Object evalFile(final Node node, final NativeObject languageIdOrMimeTypeObj, final NativeObject path) {
-            final String languageIdOrMimeType = languageIdOrMimeTypeObj.asStringFromByteString();
-            final String pathString = path.asStringFromByteString();
+            final String languageIdOrMimeType = languageIdOrMimeTypeObj.asStringFromLatin1();
+            final String pathString = path.asStringFromLatin1();
             final TruffleLanguage.Env env = getContext(node).env;
             try {
                 final boolean mimeType = isMimeType(languageIdOrMimeType);
@@ -306,7 +306,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         @Specialization(guards = "languageId.isByteType()")
         protected final Object doGet(@SuppressWarnings("unused") final Object receiver, final NativeObject languageId) {
-            return JavaObjectWrapper.wrap(getContext().env.getPublicLanguages().get(languageId.asStringFromByteString()));
+            return JavaObjectWrapper.wrap(getContext().env.getPublicLanguages().get(languageId.asStringFromLatin1()));
         }
     }
 
@@ -333,7 +333,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         @Specialization(guards = "languageId.isByteType()")
         protected final Object doGet(@SuppressWarnings("unused") final Object receiver, final NativeObject languageId) {
-            return JavaObjectWrapper.wrap(getContext().env.getInternalLanguages().get(languageId.asStringFromByteString()));
+            return JavaObjectWrapper.wrap(getContext().env.getInternalLanguages().get(languageId.asStringFromLatin1()));
         }
     }
 
@@ -371,7 +371,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         public final Object importSymbol(@SuppressWarnings("unused") final Object receiver, final NativeObject name) {
             try {
-                return NilObject.nullToNil(getContext().env.importSymbol(name.asStringFromByteString()));
+                return NilObject.nullToNil(getContext().env.importSymbol(name.asStringFromLatin1()));
             } catch (final SecurityException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
             }
@@ -385,7 +385,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         public final Object exportSymbol(@SuppressWarnings("unused") final Object receiver, final NativeObject name, final Object value) {
             try {
-                getContext().env.exportSymbol(name.asStringFromByteString(), value);
+                getContext().env.exportSymbol(name.asStringFromLatin1(), value);
                 return value;
             } catch (final SecurityException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
@@ -1041,7 +1041,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doHasMemberReadSideEffects(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.hasMemberReadSideEffects(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.hasMemberReadSideEffects(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1051,7 +1051,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doHasMemberWriteSideEffects(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.hasMemberWriteSideEffects(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.hasMemberWriteSideEffects(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1061,7 +1061,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberExisting(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberExisting(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberExisting(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1071,7 +1071,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberInsertable(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberInsertable(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberInsertable(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1081,7 +1081,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberInternal(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberInternal(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberInternal(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1091,7 +1091,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberInvocable(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberInvocable(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberInvocable(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1101,7 +1101,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberModifiable(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberModifiable(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberModifiable(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1111,7 +1111,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberReadable(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberReadable(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberReadable(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1121,7 +1121,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberRemovable(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberRemovable(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberRemovable(object, member.asStringFromLatin1()));
         }
     }
 
@@ -1131,21 +1131,21 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"member.isByteType()"}, limit = "3")
         protected static final boolean doIsMemberWritable(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            return BooleanObject.wrap(lib.isMemberWritable(object, member.asStringFromByteString()));
+            return BooleanObject.wrap(lib.isMemberWritable(object, member.asStringFromLatin1()));
         }
     }
 
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveInvokeMember")
     protected abstract static class PrimInvokeMemberNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = {"member.isByteType()", "lib.isMemberInvocable(object, member.asStringFromByteString())"}, limit = "3")
+        @Specialization(guards = {"member.isByteType()", "lib.isMemberInvocable(object, member.asStringFromLatin1())"}, limit = "3")
         protected static final Object doInvokeMember(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member, final ArrayObject argumentArray,
                         @Bind final Node node,
                         @Cached final ArrayObjectToObjectArrayCopyNode getObjectArrayNode,
                         @Cached final WrapToSqueakNode wrapNode,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                return wrapNode.executeWrap(node, lib.invokeMember(object, member.asStringFromByteString(), getObjectArrayNode.execute(node, argumentArray)));
+                return wrapNode.executeWrap(node, lib.invokeMember(object, member.asStringFromLatin1(), getObjectArrayNode.execute(node, argumentArray)));
             } catch (final Exception e) {
                 /*
                  * Workaround: catch all exceptions raised by other languages to avoid crashes (see
@@ -1159,13 +1159,13 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveReadMember")
     protected abstract static class PrimReadMemberNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = {"member.isByteType()", "lib.isMemberReadable(object, member.asStringFromByteString())"}, limit = "3")
+        @Specialization(guards = {"member.isByteType()", "lib.isMemberReadable(object, member.asStringFromLatin1())"}, limit = "3")
         protected static final Object doReadMember(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @Bind final Node node,
                         @Cached final WrapToSqueakNode wrapNode,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                return wrapNode.executeWrap(node, lib.readMember(object, member.asStringFromByteString()));
+                return wrapNode.executeWrap(node, lib.readMember(object, member.asStringFromLatin1()));
             } catch (UnknownIdentifierException | UnsupportedMessageException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
             }
@@ -1175,10 +1175,10 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveRemoveMember")
     protected abstract static class PrimRemoveMemberNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = {"member.isByteType()", "lib.isMemberRemovable(object, member.asStringFromByteString())"}, limit = "3")
+        @Specialization(guards = {"member.isByteType()", "lib.isMemberRemovable(object, member.asStringFromLatin1())"}, limit = "3")
         protected static final Object doRemove(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member,
                         @CachedLibrary("object") final InteropLibrary lib) {
-            final String identifier = member.asStringFromByteString();
+            final String identifier = member.asStringFromLatin1();
             try {
                 lib.removeMember(object, identifier);
                 return object;
@@ -1191,11 +1191,11 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveWriteMember")
     protected abstract static class PrimWriteMemberNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = {"member.isByteType()", "lib.isMemberWritable(object, member.asStringFromByteString())"}, limit = "3")
+        @Specialization(guards = {"member.isByteType()", "lib.isMemberWritable(object, member.asStringFromLatin1())"}, limit = "3")
         protected static final Object doWrite(@SuppressWarnings("unused") final Object receiver, final Object object, final NativeObject member, final Object value,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                lib.writeMember(object, member.asStringFromByteString(), value);
+                lib.writeMember(object, member.asStringFromLatin1(), value);
                 return value;
             } catch (UnknownIdentifierException | UnsupportedMessageException | UnsupportedTypeException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
@@ -2011,8 +2011,8 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimThrowSyntaxErrorNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
         @Specialization(guards = {"messageObject.isByteType()", "sourceObject.isByteType()"})
         protected static final Object doThrowSyntaxError(@SuppressWarnings("unused") final Object receiver, final NativeObject messageObject, final long position, final NativeObject sourceObject) {
-            final String message = messageObject.asStringFromByteString();
-            final String source = sourceObject.asStringFromByteString();
+            final String message = messageObject.asStringFromLatin1();
+            final String source = sourceObject.asStringFromLatin1();
             throw new SqueakSyntaxError(message, (int) position, source);
         }
     }
@@ -2093,7 +2093,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         @Specialization(guards = "languageId.isByteType()")
         protected final Object getLanguageView(@SuppressWarnings("unused") final Object receiver, final NativeObject languageId, final Object target) {
-            return NilObject.nullToNil(getInstrumentEnv().getLanguageView(getContext().env.getPublicLanguages().get(languageId.asStringFromByteString()), target));
+            return NilObject.nullToNil(getInstrumentEnv().getLanguageView(getContext().env.getPublicLanguages().get(languageId.asStringFromLatin1()), target));
         }
     }
 
@@ -2103,7 +2103,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         @Specialization(guards = "languageId.isByteType()")
         protected final Object getScope(@SuppressWarnings("unused") final Object receiver, final NativeObject languageId) {
-            return NilObject.nullToNil(getInstrumentEnv().getScope(getContext().env.getPublicLanguages().get(languageId.asStringFromByteString())));
+            return NilObject.nullToNil(getInstrumentEnv().getScope(getContext().env.getPublicLanguages().get(languageId.asStringFromLatin1())));
         }
     }
 
@@ -2116,7 +2116,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimAddToHostClassPathNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = {"value.isByteType()"})
         protected final Object doAddToHostClassPath(final Object receiver, final NativeObject value) {
-            final String path = value.asStringFromByteString();
+            final String path = value.asStringFromLatin1();
             final TruffleLanguage.Env env = getContext().env;
             try {
                 env.addToHostClassPath(env.getPublicTruffleFile(path));
@@ -2141,7 +2141,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimLookupHostSymbolNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = {"getContext().env.isHostLookupAllowed()", "value.isByteType()"})
         protected final Object doLookupHostSymbol(@SuppressWarnings("unused") final Object receiver, final NativeObject value) {
-            final String symbolName = value.asStringFromByteString();
+            final String symbolName = value.asStringFromLatin1();
             try {
                 return NilObject.nullToNil(getContext().env.lookupHostSymbol(symbolName));
             } catch (final RuntimeException e) {
@@ -2158,7 +2158,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         @Specialization(guards = {"value.isByteType()"})
         protected final Object doLoadLanguageClass(@SuppressWarnings("unused") final Object receiver, final NativeObject value) {
-            final String symbolName = value.asStringFromByteString();
+            final String symbolName = value.asStringFromLatin1();
             try {
                 final Class<?> languageSymbol = (Class<?>) LOAD_LANGUAGE_CLASS.invoke(null, symbolName);
                 if (languageSymbol != null) {
@@ -2290,7 +2290,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimToJavaStringNode extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "target.isByteType()")
         protected static final String bytesToString(@SuppressWarnings("unused") final Object receiver, final NativeObject target) {
-            return target.asStringFromByteString();
+            return target.asStringFromLatin1();
         }
 
         @Specialization(guards = "target.isIntType()")

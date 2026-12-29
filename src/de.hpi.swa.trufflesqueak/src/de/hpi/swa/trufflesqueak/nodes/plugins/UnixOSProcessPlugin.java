@@ -245,7 +245,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
         @Specialization(guards = "aSymbol.isByteType()")
         protected final NativeObject doAt(@SuppressWarnings("unused") final Object receiver, final NativeObject aSymbol) {
             final SqueakImageContext image = getContext();
-            final String key = aSymbol.asStringUnsafe();
+            final String key = aSymbol.asStringFromUtf8Unsafe();
             final String value = systemGetEnv(image.env, key);
             if (value == null) {
                 throw PrimitiveFailed.GENERIC_ERROR;
@@ -323,7 +323,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
                         @Cached final InlinedBranchProfile errorProfile) {
             final SqueakImageContext image = getContext();
             try {
-                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringUnsafe());
+                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringFromUtf8Unsafe());
                 return getProtectionMask(image, file.getPosixPermissions());
             } catch (final IOException | UnsupportedOperationException | SecurityException e) {
                 errorProfile.enter(node);
@@ -341,7 +341,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
                         @Cached final InlinedBranchProfile errorProfile) {
             final SqueakImageContext image = getContext();
             try {
-                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringUnsafe());
+                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringFromUtf8Unsafe());
                 final long uid = file.getOwner().hashCode();
                 final long gid = file.getGroup().hashCode();
                 final ArrayObject mask = getProtectionMask(image, file.getPosixPermissions());
@@ -506,7 +506,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
                         @Cached final InlinedBranchProfile errorProfile) {
             final SqueakImageContext image = getContext();
             try {
-                return image.asByteString(image.env.getPublicTruffleFile(pathString.asStringUnsafe()).getCanonicalFile().getPath());
+                return image.asByteString(image.env.getPublicTruffleFile(pathString.asStringFromUtf8Unsafe()).getCanonicalFile().getPath());
             } catch (final IOException e) {
                 errorProfile.enter(node);
                 throw PrimitiveFailed.GENERIC_ERROR;
@@ -840,7 +840,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
         private static final Map<String, String> CHANGES = new HashMap<>();
 
         private static String toCString(final NativeObject bytes) {
-            final String string = bytes.asStringUnsafe();
+            final String string = bytes.asStringFromUtf8Unsafe();
             final int terminatorIndex = string.indexOf('\0');
             return terminatorIndex >= 0 ? string.substring(0, terminatorIndex) : string;
         }

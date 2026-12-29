@@ -96,14 +96,14 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
         Files.createDirectory(directory.resolve("sub"));
         Files.createFile(directory.resolve("file.txt"));
         patchWorkingDirectoryMethods();
-        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
+        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringFromUtf8Unsafe();
         try {
             assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("file.txt") + ") == #failed"));
             assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("missing") + ") == #failed"));
             assertEquals(true, evaluate("(nil tsSetWorkingDirectory: " + path("") + ") isNil"));
             /* Relative paths are resolved against the current working directory. */
             assertEquals(true, evaluate("(nil tsSetWorkingDirectory: 'sub') isNil"));
-            assertEquals(directory.resolve("sub").toString(), ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe());
+            assertEquals(directory.resolve("sub").toString(), ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringFromUtf8Unsafe());
         } finally {
             evaluate("nil tsSetWorkingDirectory: '" + original + "'");
         }
@@ -127,7 +127,7 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
     @Test
     public void testRelativePaths() {
         patchWorkingDirectoryMethods();
-        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
+        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringFromUtf8Unsafe();
         try {
             evaluate("nil tsSetWorkingDirectory: " + path(""));
             assertTrueWithStream("(FileDirectory default primCreateDirectory: 'relative') notNil");
@@ -328,7 +328,7 @@ public final class FilePluginTest extends AbstractSqueakTestCaseWithImage {
             }
         }
         patchWorkingDirectoryMethods();
-        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringUnsafe();
+        final String original = ((NativeObject) evaluate("nil tsGetWorkingDirectory")).asStringFromUtf8Unsafe();
         try {
             assertEquals(true, evaluate("| names | names := OrderedCollection new. nil tsSetWorkingDirectory: " + path("a") + ". " +
                             "1 to: 2 do: [:i | names add: (FileDirectory default primLookupEntryIn: '.' index: i) first]. " +

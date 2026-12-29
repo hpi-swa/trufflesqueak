@@ -62,11 +62,11 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
     }
 
     static Dispatch0Node findSend0Node(final String sender, final String probe) {
-        return findSendNode(sender, probe, Dispatch0Node.class, n -> n.getSelector().asStringUnsafe());
+        return findSendNode(sender, probe, Dispatch0Node.class, n -> n.getSelector().asStringFromUtf8Unsafe());
     }
 
     static Dispatch1Node findSend1Node(final String sender, final String probe) {
-        return findSendNode(sender, probe, Dispatch1Node.class, n -> n.getSelector().asStringUnsafe());
+        return findSendNode(sender, probe, Dispatch1Node.class, n -> n.getSelector().asStringFromUtf8Unsafe());
     }
 
     @Test

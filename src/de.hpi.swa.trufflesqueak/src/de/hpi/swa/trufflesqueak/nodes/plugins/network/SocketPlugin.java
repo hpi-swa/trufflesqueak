@@ -130,8 +130,8 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimResolverGetAddressInfoNode extends AbstractNetworkPrimitiveNode implements Primitive6WithFallback {
         @Specialization
         protected final Object doWork(final Object receiver, final Object hostName, final Object servName, final long flags, final long family, final long type, final long protocol) {
-            final String host = (hostName instanceof NativeObject no && no.isByteType()) ? no.asStringUnsafe() : null;
-            final String serv = (servName instanceof NativeObject no && no.isByteType()) ? no.asStringUnsafe() : null;
+            final String host = (hostName instanceof NativeObject no && no.isByteType()) ? no.asStringFromUtf8Unsafe() : null;
+            final String serv = (servName instanceof NativeObject no && no.isByteType()) ? no.asStringFromUtf8Unsafe() : null;
 
             getResolver().setGlobalAddressInfoResult(host, serv, (int) flags, (int) family, (int) type, (int) protocol);
             return receiver;
@@ -473,7 +473,7 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimSocketSetOptionsNode extends AbstractNetworkPrimitiveNode implements Primitive3WithFallback {
         @Specialization(guards = "option.isByteType()")
         protected final ArrayObject doSet(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject option, final NativeObject value) {
-            return setSocketOption(getContext(), getSocketOrPrimFail(sd), option.asStringUnsafe(), value.asStringUnsafe());
+            return setSocketOption(getContext(), getSocketOrPrimFail(sd), option.asStringFromUtf8Unsafe(), value.asStringFromUtf8Unsafe());
         }
 
         @TruffleBoundary
@@ -650,7 +650,7 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
          */
         @Specialization(guards = "option.isByteType()")
         protected final Object doGetOption(@SuppressWarnings("unused") final Object receiver, final PointersObject sd, final NativeObject option) {
-            return getSocketOption(getContext(), getSocketOrPrimFail(sd), option.asStringUnsafe());
+            return getSocketOption(getContext(), getSocketOrPrimFail(sd), option.asStringFromUtf8Unsafe());
         }
 
         @TruffleBoundary
@@ -1032,7 +1032,7 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
             if (LogUtils.SOCKET.isLoggable(Level.FINER)) {
                 logFiner("Starting lookup for host name ", hostName);
             }
-            getResolver().startHostNameLookUp(hostName.asStringUnsafe());
+            getResolver().startHostNameLookUp(hostName.asStringFromUtf8Unsafe());
             return receiver;
         }
     }

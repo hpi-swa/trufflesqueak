@@ -190,8 +190,8 @@ public final class PrimitiveNodeFactory {
         if (values.length > NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX && values[NAMED_PRIMITIVE_FUNCTION_INDEX_INDEX] instanceof final Long index && index < 0) {
             return null;
         }
-        final String moduleName = values[NAMED_PRIMITIVE_MODULE_NAME_INDEX] instanceof final NativeObject m ? m.asStringUnsafe() : NULL_MODULE_NAME;
-        final String functionName = ((NativeObject) values[NAMED_PRIMITIVE_FUNCTION_NAME_INDEX]).asStringUnsafe();
+        final String moduleName = values[NAMED_PRIMITIVE_MODULE_NAME_INDEX] instanceof final NativeObject m ? m.asStringFromUtf8Unsafe() : NULL_MODULE_NAME;
+        final String functionName = ((NativeObject) values[NAMED_PRIMITIVE_FUNCTION_NAME_INDEX]).asStringFromUtf8Unsafe();
 
         /* Check for plugin primitive. */
         final NodeFactory<? extends AbstractPrimitiveNode> nodeFactory = PLUGIN_MAP.get(moduleName, EconomicMap.emptyMap()).get(functionName, EconomicMap.emptyMap()).get(numReceiverAndArguments);

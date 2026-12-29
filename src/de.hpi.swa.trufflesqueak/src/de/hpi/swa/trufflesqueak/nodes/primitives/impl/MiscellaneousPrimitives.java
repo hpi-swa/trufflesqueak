@@ -117,7 +117,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
     protected abstract static class PrimImageName2Node extends AbstractPrimitiveNode implements Primitive1WithFallback {
         @Specialization(guards = "newName.isByteType()")
         protected final NativeObject doSetName(@SuppressWarnings("unused") final Object receiver, final NativeObject newName) {
-            getContext().setImagePath(newName.asStringUnsafe());
+            getContext().setImagePath(newName.asStringFromUtf8Unsafe());
             return newName;
         }
     }
@@ -364,7 +364,7 @@ public final class MiscellaneousPrimitives extends AbstractPrimitiveFactoryHolde
             final SqueakImageContext image = getContext();
             final SqueakDisplay display = image.getDisplay();
             if (display != null) {
-                display.setClipboardData(value.asStringUnsafe());
+                display.setClipboardData(value.asStringFromUtf8Unsafe());
             } else {
                 image.clipboardTextHeadless = value;
             }

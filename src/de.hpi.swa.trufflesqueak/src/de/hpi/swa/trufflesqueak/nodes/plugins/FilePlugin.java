@@ -97,7 +97,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         protected static final TruffleFile asPublicTruffleFile(final SqueakImageContext image, final NativeObject obj) {
-            return asPublicTruffleFile(image, obj.asStringUnsafe());
+            return asPublicTruffleFile(image, obj.asStringFromUtf8Unsafe());
         }
 
         protected static final TruffleFile asPublicTruffleFile(final SqueakImageContext image, final String obj) {
@@ -280,8 +280,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"fullPath.isByteType()", "fName.isByteType()"})
         protected static final Object doEntry(@SuppressWarnings("unused") final Object receiver, final NativeObject fullPath, final NativeObject fName,
                         @Bind final SqueakImageContext image) {
-            final String pathName = fullPath.asStringUnsafe();
-            final String fileName = fName.asStringUnsafe();
+            final String pathName = fullPath.asStringFromUtf8Unsafe();
+            final String fileName = fName.asStringFromUtf8Unsafe();
             final String path;
             if (".".equals(fileName)) {
                 path = pathName;
@@ -329,7 +329,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary(transferToInterpreterOnException = false)
         protected static final Object doLookup(@SuppressWarnings("unused") final Object receiver, final NativeObject nativePathName, final long index,
                         @Bind final SqueakImageContext image) {
-            String pathName = nativePathName.asStringUnsafe();
+            String pathName = nativePathName.asStringFromUtf8Unsafe();
             if (OS.isWindows() && !pathName.endsWith("\\")) {
                 pathName += "\\"; // new File("C:") will fail, we need to add a trailing backslash.
             }
@@ -948,7 +948,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             final Env env = image.env;
             try {
                 /* The working directory must be an absolute path to a directory. */
-                final TruffleFile file = env.getPublicTruffleFile(path.asStringUnsafe()).getAbsoluteFile();
+                final TruffleFile file = env.getPublicTruffleFile(path.asStringFromUtf8Unsafe()).getAbsoluteFile();
                 if (!file.isDirectory()) {
                     throw PrimitiveFailed.andTransferToInterpreter();
                 }
