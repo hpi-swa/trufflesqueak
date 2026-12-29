@@ -157,7 +157,6 @@ public abstract class AbstractSqueakObject implements TruffleObject {
             // message, arguments);
             final LibraryFactory<?> lib = message.getFactory();
             final Method genericDispatchMethod = ReflectionUtils.lookupMethod(lib.getClass(), GENERIC_DISPATCH_METHOD_NAME, Library.class, Object.class, Message.class, Object[].class, int.class);
-            genericDispatchMethod.setAccessible(true);
             return genericDispatchMethod.invoke(lib, lib.getUncached(DEFAULT), receiver, message, rawArguments, 0);
         }
     }
