@@ -690,19 +690,20 @@ public final class SqueakImageContext {
         }
     }
 
-    /** A lookup assumption together with the lookup result it stands for. */
+    /** A lookup assumption together with the lookup result and the called method it stands for. */
     private static final class LookupAssumption {
         private static final Object NOT_FOUND = new Object();
 
         final Assumption assumption;
         final WeakReference<Object> lookupResult;
-        private Object calledMethods;
+        /** The method that is called, or {@code null} if only lookups hold the assumption so far. */
+        private WeakReference<CompiledCodeObject> calledMethod;
 
         LookupAssumption(final Assumption assumption, final Object lookupResult, final CompiledCodeObject calledMethod) {
             this.assumption = assumption;
             this.lookupResult = new WeakReference<>(lookupResult == null ? NOT_FOUND : lookupResult);
             if (calledMethod != null) {
-                this.calledMethods = new WeakReference<>(calledMethod);
+                this.calledMethod = new WeakReference<>(calledMethod);
             }
         }
 
@@ -710,42 +711,18 @@ public final class SqueakImageContext {
             return lookupResult.get() == (result == null ? NOT_FOUND : result);
         }
 
-        @SuppressWarnings("unchecked")
-        boolean hasCalledMethod(final CompiledCodeObject method) {
-            if (calledMethods == null) {
-                return false;
-            } else if (calledMethods instanceof final WeakReference<?> ref) {
-                return ref.get() == method;
-            } else {
-                for (final WeakReference<CompiledCodeObject> ref : (ArrayList<WeakReference<CompiledCodeObject>>) calledMethods) {
-                    if (ref.get() == method) {
-                        return true;
-                    }
-                }
-                return false;
-            }
+        boolean hasCalledMethod() {
+            return calledMethod != null;
         }
 
-        @SuppressWarnings("unchecked")
-        void addCalledMethod(final CompiledCodeObject method) {
-            if (hasCalledMethod(method)) {
-                return;
-            }
+        boolean isCalledMethod(final CompiledCodeObject method) {
+            return calledMethod != null && calledMethod.get() == method;
+        }
+
+        void setCalledMethod(final CompiledCodeObject method) {
+            assert calledMethod == null;
             method.addDependentLookupAssumption(assumption);
-            if (calledMethods == null) {
-                calledMethods = new WeakReference<>(method);
-            } else if (calledMethods instanceof final WeakReference<?> firstRef) {
-                final ArrayList<WeakReference<CompiledCodeObject>> list = new ArrayList<>(4);
-                if (firstRef.get() != null) {
-                    list.add((WeakReference<CompiledCodeObject>) firstRef);
-                }
-                list.add(new WeakReference<>(method));
-                calledMethods = list;
-            } else {
-                final ArrayList<WeakReference<CompiledCodeObject>> list = (ArrayList<WeakReference<CompiledCodeObject>>) calledMethods;
-                list.removeIf(ref -> ref.get() == null);
-                list.add(new WeakReference<>(method));
-            }
+            calledMethod = new WeakReference<>(method);
         }
     }
 
@@ -781,15 +758,17 @@ public final class SqueakImageContext {
                  * hold it would keep calling that method.
                  */
                 if (existing.assumption.isValid() && existing.isFor(lookupResult)) {
-                    if (calledMethod == null || existing.hasCalledMethod(calledMethod)) {
+                    if (calledMethod == null || existing.isCalledMethod(calledMethod)) {
                         return existing.assumption;
-                    } else if (lookupResult == null) {
+                    } else if (!existing.hasCalledMethod()) {
                         /*
-                         * A lookup cache or another send site may already hold this failed-lookup
-                         * assumption; record the fallback method on the shared assumption instead
-                         * of invalidating it.
+                         * Only lookups hold the assumption of this failed lookup so far (for
+                         * example, a lookup cache): the first send site records its fallback
+                         * method instead of invalidating the assumption. Another fallback
+                         * method for the same failed lookup means that the first one is
+                         * outdated, and the assumption is invalidated below.
                          */
-                        existing.addCalledMethod(calledMethod);
+                        existing.setCalledMethod(calledMethod);
                         return existing.assumption;
                     }
                 }
