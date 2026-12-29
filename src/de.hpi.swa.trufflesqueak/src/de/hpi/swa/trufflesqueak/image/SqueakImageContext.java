@@ -20,6 +20,7 @@ import java.util.WeakHashMap;
 import java.util.logging.Level;
 
 import org.graalvm.collections.UnmodifiableEconomicMap;
+
 import com.oracle.truffle.api.Assumption;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -38,6 +39,7 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.utilities.CyclicAssumption;
+
 import de.hpi.swa.trufflesqueak.SqueakImage;
 import de.hpi.swa.trufflesqueak.SqueakLanguage;
 import de.hpi.swa.trufflesqueak.SqueakOptions.SqueakContextOptions;
@@ -183,7 +185,7 @@ public final class SqueakImageContext {
     private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
     /* Per selector: the lookup assumption of each class in which the selector was looked up. */
     private final Map<NativeObject, Map<ClassObject, LookupAssumption>> lookupAssumptions = new WeakHashMap<>();
-    /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, or run:with:in:. */
+    /* Lookup assumptions for lookups that ended in doesNotUnderstand: or cannotInterpret:. */
     private final DependentAssumptions fallbackLookupAssumptions = new DependentAssumptions(64);
     private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
 
@@ -741,14 +743,10 @@ public final class SqueakImageContext {
             final Assumption assumption = Truffle.getRuntime().createAssumption("Method lookup stable");
             /* The lookup went through all classes up to the one that defines the method found. */
             registerWithClasses(assumption, startClass, lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null);
-            if (lookupResult != null && !(lookupResult instanceof CompiledCodeObject)) {
-                /* An object as method: run:with:in: is looked up in its class. */
-                registerWithClasses(assumption, SqueakObjectClassNode.executeUncached(lookupResult), null);
-            }
             if (calledMethod != null) {
                 calledMethod.addDependentLookupAssumption(assumption);
             }
-            if (!(lookupResult instanceof CompiledCodeObject)) {
+            if (lookupResult == null) {
                 /* Which fallback method is called depends on the lookups of the fallback selectors. */
                 fallbackLookupAssumptions.add(assumption);
             }
@@ -821,7 +819,7 @@ public final class SqueakImageContext {
                     }
                 }
             }
-            if (selector == doesNotUnderstand || selector == cannotInterpretSelector || selector == runWithInSelector) {
+            if (selector == doesNotUnderstand || selector == cannotInterpretSelector) {
                 fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
             }
         }
