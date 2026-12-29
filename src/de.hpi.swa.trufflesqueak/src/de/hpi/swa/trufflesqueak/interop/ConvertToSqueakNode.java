@@ -49,11 +49,11 @@ public abstract class ConvertToSqueakNode extends AbstractNode {
                     @Bind final SqueakImageContext image,
                     @CachedLibrary("value") final InteropLibrary lib) {
         try {
-            return image.asByteString(lib.asString(value));
+            return image.asSmalltalkString(lib.asString(value));
         } catch (final UnsupportedMessageException e) {
             CompilerDirectives.transferToInterpreter();
             LogUtils.INTEROP.warning(e.toString());
-            return image.asByteString("");
+            return image.asUtf8ByteString("");
         }
     }
 

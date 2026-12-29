@@ -49,35 +49,35 @@ public final class SqueakSystemAttributes {
         final String osArch = System.getProperty("os.arch", "unknown os.arch");
 
         final String separator = File.separator;
-        vmPath = asByteString(System.getProperty("java.home") + separator + "bin" + separator + "java");
+        vmPath = asUtf8ByteString(System.getProperty("java.home") + separator + "bin" + separator + "java");
 
-        platformName = asByteString(OS.findSqueakOSName());
-        operatingSystemVersion = asByteString(determineOperatingSystemVersion(osVersion));
-        platformProcessorType = asByteString(determinePlatformProcessorType(osArch));
+        platformName = asUtf8ByteString(OS.findSqueakOSName());
+        operatingSystemVersion = asUtf8ByteString(determineOperatingSystemVersion(osVersion));
+        platformProcessorType = asUtf8ByteString(determinePlatformProcessorType(osArch));
 
         /*
          * Start with "Croquet" to let `LanguageEnvironment win32VMUsesUnicode` return `true`. Add
          * fake VMMaker info to make `Smalltalk vmVMMakerVersion` work.
          */
-        vmVersion = asByteString("Croquet " + SqueakLanguageConfig.IMPLEMENTATION_NAME + " " + SqueakLanguageConfig.VERSION + " VMMaker.fn.9999");
+        vmVersion = asUtf8ByteString("Croquet " + SqueakLanguageConfig.IMPLEMENTATION_NAME + " " + SqueakLanguageConfig.VERSION + " VMMaker.fn.9999");
 
-        windowSystemName = asByteString(OS.findWindowSystemName());
+        windowSystemName = asUtf8ByteString(OS.findWindowSystemName());
 
         final String date = new SimpleDateFormat("MMM dd yyyy HH:mm:ss zzz", Locale.US).format(new Date(MiscUtils.getStartTime()));
-        vmBuildId = asByteString(String.format("%s %s (%s) built on %s", osName, osVersion, osArch, date));
+        vmBuildId = asUtf8ByteString(String.format("%s %s (%s) built on %s", osName, osVersion, osArch, date));
 
         /*
          * For SmalltalkImage>>#interpreterVMMakerVersion (see
          * https://lists.squeakfoundation.org/pipermail/squeak-dev/2022-March/219464.html).
          */
-        interpreterClass = asByteString(String.format("TruffleSqueak Interpreter VMMaker.oscog-fn.3184 (%s)", MiscUtils.getGraalVMInformation()));
+        interpreterClass = asUtf8ByteString(String.format("TruffleSqueak Interpreter VMMaker.oscog-fn.3184 (%s)", MiscUtils.getGraalVMInformation()));
 
-        systemProperties = asByteString(MiscUtils.getSystemProperties());
-        vmInformation = asByteString(MiscUtils.getVMInformation());
-        maxFilenameLength = asByteString("255");
-        fileLastError = asByteString("0");
-        hardwareDetails = asByteString("Hardware information: not supported");
-        operatingSystemDetails = asByteString(String.format("Operating System: %s (%s, %s)", osName, osVersion, osArch));
+        systemProperties = asUtf8ByteString(MiscUtils.getSystemProperties());
+        vmInformation = asUtf8ByteString(MiscUtils.getVMInformation());
+        maxFilenameLength = asUtf8ByteString("255");
+        fileLastError = asUtf8ByteString("0");
+        hardwareDetails = asUtf8ByteString("Hardware information: not supported");
+        operatingSystemDetails = asUtf8ByteString(String.format("Operating System: %s (%s, %s)", osName, osVersion, osArch));
     }
 
     /** See SmalltalkImage>>#getSystemAttribute:. */
@@ -118,7 +118,7 @@ public final class SqueakSystemAttributes {
     private NativeObject getImagePath() {
         if (imagePath == null) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
-            imagePath = asByteString(image.getImagePath());
+            imagePath = asUtf8ByteString(image.getImagePath());
         }
         return imagePath.shallowCopyBytes();
     }
@@ -129,7 +129,7 @@ public final class SqueakSystemAttributes {
             final String[] imageArguments = image.getImageArguments();
             cmdArguments = new NativeObject[imageArguments.length];
             for (int i = 0; i < cmdArguments.length; i++) {
-                cmdArguments[i] = asByteString(imageArguments[i]);
+                cmdArguments[i] = asUtf8ByteString(imageArguments[i]);
             }
         }
         if (index < cmdArguments.length) {
@@ -214,7 +214,7 @@ public final class SqueakSystemAttributes {
             width = dimensions[0];
             height = dimensions[1];
         }
-        return asByteString(MiscUtils.format("Display Information: \n\tPrimary monitor resolution: %s x %s\n", width, height));
+        return asUtf8ByteString(MiscUtils.format("Display Information: \n\tPrimary monitor resolution: %s x %s\n", width, height));
     }
 
     /**
@@ -253,7 +253,7 @@ public final class SqueakSystemAttributes {
         }
     }
 
-    private NativeObject asByteString(final String value) {
-        return image.asByteString(value);
+    private NativeObject asUtf8ByteString(final String value) {
+        return image.asUtf8ByteString(value);
     }
 }

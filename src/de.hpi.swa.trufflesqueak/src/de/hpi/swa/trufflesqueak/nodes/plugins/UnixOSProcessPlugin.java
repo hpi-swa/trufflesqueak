@@ -89,11 +89,11 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
         protected final Object doAt(@SuppressWarnings("unused") final Object receiver, final long index) {
             final SqueakImageContext image = getContext();
             if (index == 1) {
-                return image.asByteString(MiscUtils.getVMPath());
+                return image.asUtf8ByteString(MiscUtils.getVMPath());
             } else {
                 final String[] imageArguments = image.getImageArguments();
                 if (1 < index && index <= (long) imageArguments.length + 1) {
-                    return image.asByteString(imageArguments[(int) (index - 2)]);
+                    return image.asUtf8ByteString(imageArguments[(int) (index - 2)]);
                 }
                 return NilObject.SINGLETON;
             }
@@ -235,7 +235,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
             if (index > entries.size()) {
                 throw PrimitiveFailed.GENERIC_ERROR;
             }
-            return image.asByteString(entries.get((int) index - 1));
+            return image.asUtf8ByteString(entries.get((int) index - 1));
         }
     }
 
@@ -245,12 +245,12 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
         @Specialization(guards = "aSymbol.isByteType()")
         protected final NativeObject doAt(@SuppressWarnings("unused") final Object receiver, final NativeObject aSymbol) {
             final SqueakImageContext image = getContext();
-            final String key = aSymbol.asStringUnsafe();
+            final String key = aSymbol.asStringFromUtf8Unsafe();
             final String value = systemGetEnv(image.env, key);
             if (value == null) {
                 throw PrimitiveFailed.GENERIC_ERROR;
             } else {
-                return image.asByteString(value);
+                return image.asUtf8ByteString(value);
             }
         }
     }
@@ -288,7 +288,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
     protected abstract static class PrimErrorMessageAtNode extends AbstractSysCallPrimitiveNode implements Primitive1WithFallback {
         @Specialization
         protected final NativeObject doErrorMessageAt(@SuppressWarnings("unused") final Object receiver, final long index) {
-            return getContext().asByteString(getErrorMessage((int) index));
+            return getContext().asUtf8ByteString(getErrorMessage((int) index));
         }
 
         @TruffleBoundary
@@ -323,7 +323,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
                         @Cached final InlinedBranchProfile errorProfile) {
             final SqueakImageContext image = getContext();
             try {
-                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringUnsafe());
+                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringFromUtf8Unsafe());
                 return getProtectionMask(image, file.getPosixPermissions());
             } catch (final IOException | UnsupportedOperationException | SecurityException e) {
                 errorProfile.enter(node);
@@ -341,7 +341,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
                         @Cached final InlinedBranchProfile errorProfile) {
             final SqueakImageContext image = getContext();
             try {
-                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringUnsafe());
+                final TruffleFile file = image.env.getPublicTruffleFile(pathString.asStringFromUtf8Unsafe());
                 final long uid = file.getOwner().hashCode();
                 final long gid = file.getGroup().hashCode();
                 final ArrayObject mask = getProtectionMask(image, file.getPosixPermissions());
@@ -506,7 +506,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
                         @Cached final InlinedBranchProfile errorProfile) {
             final SqueakImageContext image = getContext();
             try {
-                return image.asByteString(image.env.getPublicTruffleFile(pathString.asStringUnsafe()).getCanonicalFile().getPath());
+                return image.asUtf8ByteString(image.env.getPublicTruffleFile(pathString.asStringFromUtf8Unsafe()).getCanonicalFile().getPath());
             } catch (final IOException e) {
                 errorProfile.enter(node);
                 throw PrimitiveFailed.GENERIC_ERROR;
@@ -840,7 +840,7 @@ public final class UnixOSProcessPlugin extends AbstractOSProcessPlugin {
         private static final Map<String, String> CHANGES = new HashMap<>();
 
         private static String toCString(final NativeObject bytes) {
-            final String string = bytes.asStringUnsafe();
+            final String string = bytes.asStringFromUtf8Unsafe();
             final int terminatorIndex = string.indexOf('\0');
             return terminatorIndex >= 0 ? string.substring(0, terminatorIndex) : string;
         }

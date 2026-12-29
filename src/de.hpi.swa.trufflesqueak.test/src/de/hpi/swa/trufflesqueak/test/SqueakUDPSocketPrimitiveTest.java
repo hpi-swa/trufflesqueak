@@ -227,7 +227,7 @@ public final class SqueakUDPSocketPrimitiveTest extends AbstractSqueakTestCaseWi
     }
 
     private static AbstractPrimitiveNode primitive(final String name, final int numReceiverAndArguments) {
-        final ArrayObject externalCall = image.asArrayOfObjects(image.asByteString("SocketPlugin"), image.asByteString(name), 0L, 0L);
+        final ArrayObject externalCall = image.asArrayOfObjects(image.asUtf8ByteString("SocketPlugin"), image.asUtf8ByteString(name), 0L, 0L);
         final CompiledCodeObject method = makeMethod(makeHeaderWord(numReceiverAndArguments - 1, numReceiverAndArguments - 1, 3, true, false), new Object[]{externalCall},
                         139, PrimitiveNodeFactory.PRIMITIVE_EXTERNAL_CALL_INDEX, 0);
         final AbstractPrimitiveNode node = PrimitiveNodeFactory.getOrCreateNamed(method, numReceiverAndArguments);

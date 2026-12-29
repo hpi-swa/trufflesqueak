@@ -285,9 +285,16 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
         this.storage = storage;
     }
 
+    /** Decodes the bytes as UTF-8 (for file and OS primitives). Does not check the storage type. */
     @TruffleBoundary
-    public String asStringUnsafe() {
+    public String asStringFromUtf8Unsafe() {
         return new String(getByteStorage(), StandardCharsets.UTF_8);
+    }
+
+    /** Decodes the bytes as Latin-1. ByteStrings hold Latin-1 character codes 0-255, not UTF-8. */
+    @TruffleBoundary
+    public String asStringFromLatin1() {
+        return new String(getByteStorage(), StandardCharsets.ISO_8859_1);
     }
 
     @TruffleBoundary
@@ -310,7 +317,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
         final SqueakImageContext image = squeakClass.getImage();
         if (isByteType()) {
             if (image.isByteStringClass(squeakClass)) {
-                final String fullString = asStringUnsafe();
+                final String fullString = asStringFromUtf8Unsafe();
                 final int fullLength = fullString.length();
                 /* Split at first non-printable character. */
                 final String displayString = fullString.split("[^\\p{Print}]", 2)[0];
@@ -320,7 +327,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
                 }
                 return String.format("'%.30s...' (string length: %s)", displayString, fullLength);
             } else if (image.isByteSymbolClass(squeakClass)) {
-                return "#" + asStringUnsafe();
+                return "#" + asStringFromUtf8Unsafe();
             } else if (image.isLargeIntegerClass(squeakClass)) {
                 return LargeIntegers.toBigInteger(image, this).toString();
             } else {

@@ -97,7 +97,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         }
 
         protected static final TruffleFile asPublicTruffleFile(final SqueakImageContext image, final NativeObject obj) {
-            return asPublicTruffleFile(image, obj.asStringUnsafe());
+            return asPublicTruffleFile(image, obj.asStringFromUtf8Unsafe());
         }
 
         protected static final TruffleFile asPublicTruffleFile(final SqueakImageContext image, final String obj) {
@@ -214,7 +214,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         final Long lastModifiedTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.LAST_MODIFIED_TIME).to(TimeUnit.SECONDS));
         final Boolean isDirectory = attributes.get(TruffleFile.IS_DIRECTORY);
         final Long size = attributes.get(TruffleFile.SIZE);
-        return image.asArrayOfObjects(image.asByteString(fileName), creationTime, lastModifiedTime, isDirectory, size);
+        return image.asArrayOfObjects(image.asUtf8ByteString(fileName), creationTime, lastModifiedTime, isDirectory, size);
     }
 
     private static void log(final String message, final Throwable e) {
@@ -280,8 +280,8 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"fullPath.isByteType()", "fName.isByteType()"})
         protected static final Object doEntry(@SuppressWarnings("unused") final Object receiver, final NativeObject fullPath, final NativeObject fName,
                         @Bind final SqueakImageContext image) {
-            final String pathName = fullPath.asStringUnsafe();
-            final String fileName = fName.asStringUnsafe();
+            final String pathName = fullPath.asStringFromUtf8Unsafe();
+            final String fileName = fName.asStringFromUtf8Unsafe();
             final String path;
             if (".".equals(fileName)) {
                 path = pathName;
@@ -329,7 +329,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary(transferToInterpreterOnException = false)
         protected static final Object doLookup(@SuppressWarnings("unused") final Object receiver, final NativeObject nativePathName, final long index,
                         @Bind final SqueakImageContext image) {
-            String pathName = nativePathName.asStringUnsafe();
+            String pathName = nativePathName.asStringFromUtf8Unsafe();
             if (OS.isWindows() && !pathName.endsWith("\\")) {
                 pathName += "\\"; // new File("C:") will fail, we need to add a trailing backslash.
             }
@@ -920,7 +920,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization
         public static final NativeObject getWorkingDirectory(@SuppressWarnings("unused") final Object receiver,
                         @Bind final SqueakImageContext image) {
-            return image.asByteString(image.env.getCurrentWorkingDirectory().getPath());
+            return image.asUtf8ByteString(image.env.getCurrentWorkingDirectory().getPath());
         }
     }
 
@@ -948,7 +948,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
             final Env env = image.env;
             try {
                 /* The working directory must be an absolute path to a directory. */
-                final TruffleFile file = env.getPublicTruffleFile(path.asStringUnsafe()).getAbsoluteFile();
+                final TruffleFile file = env.getPublicTruffleFile(path.asStringFromUtf8Unsafe()).getAbsoluteFile();
                 if (!file.isDirectory()) {
                     throw PrimitiveFailed.andTransferToInterpreter();
                 }

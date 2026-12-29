@@ -150,7 +150,7 @@ public final class SqueakExceptions {
         public String getMessage() {
             final Object messageTextObject = squeakException.instVarAt0Slow(EXCEPTION.MESSAGE_TEXT);
             if (messageTextObject instanceof final NativeObject messageText && messageText.isByteType()) {
-                return messageText.asStringUnsafe();
+                return messageText.asStringFromUtf8Unsafe();
             } else {
                 return squeakException.getSqueakClassName();
             }

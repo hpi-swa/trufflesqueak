@@ -74,7 +74,7 @@ public final class JPEGReaderPlugin extends AbstractPrimitiveFactoryHolder {
     public abstract static class PrimGetModuleNameNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
         protected final NativeObject doGet(@SuppressWarnings("unused") final Object rcvr) {
-            return getContext().asByteString(JPEGReader.moduleName);
+            return getContext().asUtf8ByteString(JPEGReader.moduleName);
         }
     }
 

@@ -176,7 +176,7 @@ public final class ExecuteTopLevelContextNode extends RootNode {
     }
 
     private static TopLevelReturn returnToTopLevel(final ContextObject targetContext, final Object returnValue) {
-        assert "DoIt".equals(targetContext.getCodeObject().getCompiledInSelector().asStringUnsafe()) : DebugUtils.getSqStackTrace(targetContext);
+        assert "DoIt".equals(targetContext.getCodeObject().getCompiledInSelector().asStringFromUtf8Unsafe()) : DebugUtils.getSqStackTrace(targetContext);
         throw new TopLevelReturn(returnValue);
     }
 

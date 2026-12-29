@@ -141,20 +141,20 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         if (image.isMetaClass(getSqueakClass())) {
             final Object classInstance = pointers[METACLASS.THIS_CLASS - CLASS_DESCRIPTION.INLINE_POINTERS];
             if (classInstance != NilObject.SINGLETON && ((ClassObject) classInstance).pointers[CLASS.NAME] instanceof final NativeObject metaClassName) {
-                return metaClassName.asStringUnsafe() + " class";
+                return metaClassName.asStringFromUtf8Unsafe() + " class";
             } else {
                 return "Unknown metaclass";
             }
         } else if (isAClassTrait()) {
             final ClassObject traitInstance = (ClassObject) pointers[CLASS_TRAIT.BASE_TRAIT - CLASS_DESCRIPTION.INLINE_POINTERS];
             if (traitInstance.pointers[CLASS.NAME] instanceof final NativeObject traitClassName) {
-                return traitClassName.asStringUnsafe() + " classTrait";
+                return traitClassName.asStringFromUtf8Unsafe() + " classTrait";
             } else {
                 return "Unknown classTrait";
             }
         } else if (size() >= CLASS.NAME && pointers[CLASS.NAME] instanceof final NativeObject className) {
             // this also works for traits, since TRAIT.NAME == CLASS.NAME
-            return className.asStringUnsafe();
+            return className.asStringFromUtf8Unsafe();
         } else {
             return "Unknown behavior";
         }

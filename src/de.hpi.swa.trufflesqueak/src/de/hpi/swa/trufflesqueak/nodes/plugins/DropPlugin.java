@@ -54,7 +54,7 @@ public final class DropPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = "inBounds1(dropIndex, getFileList(getContext()).length)")
         protected final NativeObject doRequest(@SuppressWarnings("unused") final Object receiver, final long dropIndex) {
             final SqueakImageContext image = getContext();
-            return image.asByteString(getFileList(image)[(int) dropIndex - 1]);
+            return image.asUtf8ByteString(getFileList(image)[(int) dropIndex - 1]);
         }
 
         @SuppressWarnings("static-method") // Work around code generation problems.

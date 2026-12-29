@@ -52,7 +52,7 @@ public final class TruffleSqueakPlugin extends AbstractPrimitiveFactoryHolder {
         @TruffleBoundary
         private static void debugPrint(final Object value) {
             if (value instanceof final NativeObject o && o.isByteType()) {
-                LogUtils.DEBUG.info(o.asStringUnsafe());
+                LogUtils.DEBUG.info(o.asStringFromUtf8Unsafe());
             } else {
                 LogUtils.DEBUG.info(String.valueOf(value));
             }

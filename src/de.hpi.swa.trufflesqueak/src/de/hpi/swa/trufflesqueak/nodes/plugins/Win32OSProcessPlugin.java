@@ -35,7 +35,7 @@ public final class Win32OSProcessPlugin extends AbstractOSProcessPlugin {
         @Specialization
         protected final NativeObject doGet(@SuppressWarnings("unused") final Object receiver) {
             final SqueakImageContext image = getContext();
-            return image.asByteString(getEnvironmentString(image));
+            return image.asUtf8ByteString(getEnvironmentString(image));
         }
 
         @TruffleBoundary

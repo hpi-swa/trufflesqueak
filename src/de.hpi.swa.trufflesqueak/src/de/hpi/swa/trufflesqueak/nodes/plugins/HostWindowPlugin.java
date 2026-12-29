@@ -76,7 +76,7 @@ public class HostWindowPlugin extends AbstractPrimitiveFactoryHolder {
         protected final Object doTitle(final Object receiver, @SuppressWarnings("unused") final long id, final NativeObject title) {
             final SqueakDisplay display = getContext().getDisplay();
             if (display != null) {
-                display.setWindowTitle(title.asStringUnsafe());
+                display.setWindowTitle(title.asStringFromUtf8Unsafe());
             }
             return receiver;
         }

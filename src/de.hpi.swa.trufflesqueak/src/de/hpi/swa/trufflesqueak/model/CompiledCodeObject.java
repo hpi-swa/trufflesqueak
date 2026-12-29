@@ -728,7 +728,7 @@ public final class CompiledCodeObject extends AbstractSqueakObjectWithClassAndHa
             }
             final NativeObject selectorObj = getCompiledInSelector();
             if (selectorObj != null) {
-                selector = selectorObj.asStringUnsafe();
+                selector = selectorObj.asStringFromUtf8Unsafe();
             }
             return (isShadowBlock() ? "[] embedded in " : "") + className + "#" + selector;
         }
