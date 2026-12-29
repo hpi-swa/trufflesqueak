@@ -153,12 +153,13 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
     @Override
     protected void launch(final Context.Builder contextBuilder) {
         final int[] vmExitCode = {-1};
+        final Throwable[] vmFailure = {null};
 
         final Runnable vmRunnable = () -> {
             try {
                 vmExitCode[0] = execute(contextBuilder);
             } catch (Throwable t) {
-                throw abort(t);
+                vmFailure[0] = t; // rethrown on the main thread, where the launcher reports it
             } finally {
                 // Only stop the event loop if we actually started it
                 if (!headless) {
@@ -186,11 +187,20 @@ public final class TruffleSqueakLauncher extends AbstractLanguageLauncher {
             PlatformEventLoop.run(sdlPollTimeoutMilliseconds);
         }
 
+        if (vmFailure[0] instanceof final AbortException e) {
+            throw e;
+        } else if (vmFailure[0] != null) {
+            throw abort(vmFailure[0]);
+        }
         System.exit(vmExitCode[0]);
     }
 
     private int execute(final Context.Builder contextBuilder) {
-        imagePath = SqueakImageLocator.findImage(imagePath, downloadImageKey, quiet);
+        try {
+            imagePath = SqueakImageLocator.findImage(imagePath, downloadImageKey, quiet);
+        } catch (final SqueakImageLocator.ImageNotAvailableException e) {
+            throw abort(e.getMessage());
+        }
         if (printImagePath) {
             println(imagePath);
             return 0;

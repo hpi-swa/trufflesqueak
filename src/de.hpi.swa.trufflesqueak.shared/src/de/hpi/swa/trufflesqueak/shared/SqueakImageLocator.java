@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.io.Serial;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -28,6 +29,15 @@ import java.util.zip.ZipInputStream;
 import org.graalvm.home.HomeFinder;
 
 public final class SqueakImageLocator {
+    /** Signals a problem that the user can solve; the message is meant to be shown to the user. */
+    public static final class ImageNotAvailableException extends RuntimeException {
+        @Serial private static final long serialVersionUID = 1L;
+
+        private ImageNotAvailableException(final String message) {
+            super(message);
+        }
+    }
+
     /* Ensures that TruffleSqueak's resources directory exists and returns path to image file. */
     public static String findImage(final String userImage) {
         return findImage(userImage, null, false);
@@ -60,7 +70,7 @@ public final class SqueakImageLocator {
                 if (Files.exists(cachePath)) {
                     final Path cachedImage = resourcesDirectory.toPath().resolve(Files.readString(cachePath, StandardCharsets.UTF_8));
                     if (!Files.exists(cachedImage)) {
-                        throw new RuntimeException("Cached image not found at: " + cachedImage);
+                        throw new ImageNotAvailableException("Cached image not found at: " + cachedImage);
                     }
                     return cachedImage.toString();
                 } else {
@@ -102,7 +112,7 @@ public final class SqueakImageLocator {
             // ignore
         }
         if (!(0 <= selection && selection < supportedImages.length)) {
-            throw new RuntimeException("Invalid selection. Please try again.");
+            throw new ImageNotAvailableException("Invalid selection. Please try again.");
         }
         return selection;
     }
@@ -120,13 +130,13 @@ public final class SqueakImageLocator {
             }
             availableKeys.append(supportedImages[i].id());
         }
-        throw new RuntimeException("Not an URL and unknown image key '" + imageKey + "'. Available keys: " + availableKeys);
+        throw new ImageNotAvailableException("Not an URL and unknown image key '" + imageKey + "'. Available keys: " + availableKeys);
     }
 
     static boolean isDirectDownloadUrl(final String imageKey) {
         final boolean isUrl = imageKey.startsWith("https://");
         if (!imageKey.endsWith(".zip") && isUrl) {
-            throw new RuntimeException("Direct download URLs must point to a zip file containing the .image file.");
+            throw new ImageNotAvailableException("Direct download URLs must point to a zip file containing the .image file.");
         }
         return isUrl;
     }
@@ -145,7 +155,7 @@ public final class SqueakImageLocator {
     private static File findResourcesDirectory() {
         final Path languageHome = HomeFinder.getInstance().getLanguageHomes().get(SqueakLanguageConfig.ID);
         if (languageHome == null) {
-            throw new RuntimeException("Unable to locate TruffleSqueak's language home.");
+            throw new ImageNotAvailableException("Unable to locate TruffleSqueak's language home.");
         }
         return languageHome.resolve("resources").toFile();
     }
