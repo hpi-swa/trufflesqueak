@@ -9,7 +9,6 @@ package de.hpi.swa.trufflesqueak.image;
 import java.lang.foreign.SymbolLookup;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -204,7 +203,7 @@ public final class SqueakImageContext {
     private final SqueakSystemAttributes systemAttributes = new SqueakSystemAttributes(this);
 
     /* System */
-    public NativeObject clipboardTextHeadless = asByteString("");
+    public NativeObject clipboardTextHeadless = asUtf8ByteString("");
     private boolean currentMarkingFlag;
     public final ObjectGraphUtils objectGraphUtils;
     private ArrayObject hiddenRoots;
@@ -444,7 +443,7 @@ public final class SqueakImageContext {
         }
 
         // Parser input uses character codes, not UTF-8 bytes.
-        final NativeObject smalltalkSource = NativeObject.needsWideString(source) ? asWideString(source) : asByteString(source.getBytes(StandardCharsets.ISO_8859_1));
+        final NativeObject smalltalkSource = asSmalltalkString(source);
         if (requestorSharedInstanceOrNil != NilObject.SINGLETON) {
             ((AbstractSqueakObjectWithClassAndHash) requestorSharedInstanceOrNil).send(this, "currentSource:", smalltalkSource);
         }
@@ -1499,13 +1498,13 @@ public final class SqueakImageContext {
         return NativeObject.newNativeBytes(byteStringClass, bytes);
     }
 
-    public NativeObject asByteString(final String value) {
+    public NativeObject asUtf8ByteString(final String value) {
         return asByteString(MiscUtils.stringToBytes(value));
     }
 
     public NativeObject asByteSymbol(final String value) {
         CompilerAsserts.neverPartOfCompilation();
-        return (NativeObject) asByteString(value).send(this, "asSymbol");
+        return (NativeObject) asUtf8ByteString(value).send(this, "asSymbol");
     }
 
     private NativeObject asWideString(final String value) {
@@ -1514,13 +1513,13 @@ public final class SqueakImageContext {
 
     /*
      * Smalltalk strings hold characters: ByteStrings the character codes 0-255 and WideStrings code
-     * points. (asByteString(String) instead encodes UTF-8, as file and OS primitives expect.)
+     * points. (asUtf8ByteString(String) instead encodes UTF-8, as file and OS primitives expect.)
      */
-    public NativeObject asString(final String value, final InlinedConditionProfile wideStringProfile, final Node node) {
+    public NativeObject asSmalltalkString(final String value, final InlinedConditionProfile wideStringProfile, final Node node) {
         return wideStringProfile.profile(node, NativeObject.needsWideString(value)) ? asWideString(value) : asByteString(MiscUtils.stringToLatin1Bytes(value));
     }
 
-    public NativeObject asString(final String value) {
+    public NativeObject asSmalltalkString(final String value) {
         return NativeObject.needsWideString(value) ? asWideString(value) : asByteString(MiscUtils.stringToLatin1Bytes(value));
     }
 

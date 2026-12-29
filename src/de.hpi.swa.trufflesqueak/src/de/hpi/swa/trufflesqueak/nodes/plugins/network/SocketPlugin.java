@@ -481,12 +481,12 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
             try {
                 if (socket.supportsOption(option)) {
                     socket.setOption(option, value);
-                    return image.asArrayOfObjects(0L, image.asByteString(value));
+                    return image.asArrayOfObjects(0L, image.asUtf8ByteString(value));
                 }
             } catch (final Exception e) {
                 // Safely absorb UnsupportedOperationException for options like SO_REUSEPORT on Mac
             }
-            return image.asArrayOfObjects(1L, image.asByteString("0"));
+            return image.asArrayOfObjects(1L, image.asUtf8ByteString("0"));
         }
     }
 
@@ -657,12 +657,12 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
         private static ArrayObject getSocketOption(final SqueakImageContext image, final SqueakSocket socket, final String option) {
             try {
                 if (socket.supportsOption(option)) {
-                    return image.asArrayOfObjects(0L, image.asByteString(socket.getOption(option)));
+                    return image.asArrayOfObjects(0L, image.asUtf8ByteString(socket.getOption(option)));
                 }
             } catch (final Exception e) {
                 // Safely absorb UnsupportedOperationException or IOExceptions for missing options like SO_REUSEPORT on Windows
             }
-            return image.asArrayOfObjects(1L, image.asByteString("0"));
+            return image.asArrayOfObjects(1L, image.asUtf8ByteString("0"));
         }
     }
 
@@ -1087,7 +1087,7 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
             if (LogUtils.SOCKET.isLoggable(Level.FINER)) {
                 logFiner(">> Address Lookup Result: ", lastAddressLookup);
             }
-            return lastAddressLookup == null ? NilObject.SINGLETON : getContext().asByteString(lastAddressLookup);
+            return lastAddressLookup == null ? NilObject.SINGLETON : getContext().asUtf8ByteString(lastAddressLookup);
         }
     }
 

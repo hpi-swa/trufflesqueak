@@ -214,7 +214,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         final Long lastModifiedTime = MiscUtils.toSqueakSecondsLocal(attributes.get(TruffleFile.LAST_MODIFIED_TIME).to(TimeUnit.SECONDS));
         final Boolean isDirectory = attributes.get(TruffleFile.IS_DIRECTORY);
         final Long size = attributes.get(TruffleFile.SIZE);
-        return image.asArrayOfObjects(image.asByteString(fileName), creationTime, lastModifiedTime, isDirectory, size);
+        return image.asArrayOfObjects(image.asUtf8ByteString(fileName), creationTime, lastModifiedTime, isDirectory, size);
     }
 
     private static void log(final String message, final Throwable e) {
@@ -920,7 +920,7 @@ public final class FilePlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization
         public static final NativeObject getWorkingDirectory(@SuppressWarnings("unused") final Object receiver,
                         @Bind final SqueakImageContext image) {
-            return image.asByteString(image.env.getCurrentWorkingDirectory().getPath());
+            return image.asUtf8ByteString(image.env.getCurrentWorkingDirectory().getPath());
         }
     }
 

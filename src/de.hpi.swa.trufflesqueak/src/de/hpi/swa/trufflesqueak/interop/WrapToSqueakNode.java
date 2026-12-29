@@ -83,7 +83,7 @@ public abstract class WrapToSqueakNode extends AbstractNode {
     @Specialization
     protected static final NativeObject doString(final Node node, final String value,
                     @Shared("wideStringProfile") @Cached final InlinedConditionProfile wideStringProfile) {
-        return getContext(node).asString(value, wideStringProfile, node);
+        return getContext(node).asSmalltalkString(value, wideStringProfile, node);
     }
 
     @Specialization
@@ -95,7 +95,7 @@ public abstract class WrapToSqueakNode extends AbstractNode {
 
     @Specialization
     protected static final NativeObject doChar(final Node node, final char value) {
-        return getContext(node).asString(MiscUtils.stringValueOf(value));
+        return getContext(node).asSmalltalkString(MiscUtils.stringValueOf(value));
     }
 
     @Specialization

@@ -472,7 +472,7 @@ public final class LargeIntegers extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimGetModuleNameNode extends AbstractArithmeticPrimitiveNode implements Primitive0 {
         @Specialization
         protected final Object doGet(@SuppressWarnings("unused") final Object receiver) {
-            return getContext().asByteString(MODULE_NAME);
+            return getContext().asUtf8ByteString(MODULE_NAME);
         }
     }
 

@@ -140,7 +140,7 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
 
     @Test
     public void testSourceAllBytecodes() {
-        final Object[] literals = {image.asByteString("someSelector"), image.asByteString("someOtherSelector"), 63, nilClassBinding};
+        final Object[] literals = {image.asUtf8ByteString("someSelector"), image.asUtf8ByteString("someOtherSelector"), 63, nilClassBinding};
         final long header = makeHeaderWord(0, 0, literals.length, false, true);
         final CompiledCodeObject code = makeMethod(header, literals,
                         139, 31, 0,

@@ -500,7 +500,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         protected final NativeObject doAsString(@SuppressWarnings("unused") final Object receiver, final Object object,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                return getContext().asString(lib.asString(object));
+                return getContext().asSmalltalkString(lib.asString(object));
             } catch (final UnsupportedMessageException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
             }
@@ -1001,7 +1001,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
                 final Object[] byteStrings = new Object[size];
                 for (int i = 0; i < size; i++) {
                     final Object memberName = membersLib.readArrayElement(members, i);
-                    byteStrings[i] = image.asString(memberNameLib.asString(memberName));
+                    byteStrings[i] = image.asSmalltalkString(memberNameLib.asString(memberName));
                 }
                 return image.asArrayOfObjects(byteStrings);
             } catch (final UnsupportedMessageException | InvalidArrayIndexException e) {
@@ -1580,7 +1580,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         protected final NativeObject getLanguage(@SuppressWarnings("unused") final Object receiver, final Object object,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                return getContext().asByteString(lib.getLanguageId(object));
+                return getContext().asUtf8ByteString(lib.getLanguageId(object));
             } catch (final UnsupportedMessageException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
             }
@@ -1985,7 +1985,7 @@ public final class PolyglotPlugin extends AbstractPrimitiveFactoryHolder {
         protected final NativeObject getExceptionType(@SuppressWarnings("unused") final Object receiver, final Object object,
                         @CachedLibrary("object") final InteropLibrary lib) {
             try {
-                return getContext().asByteString(lib.getExceptionType(object).name());
+                return getContext().asUtf8ByteString(lib.getExceptionType(object).name());
             } catch (final UnsupportedMessageException e) {
                 throw primitiveFailedInInterpreterCapturing(e);
             }

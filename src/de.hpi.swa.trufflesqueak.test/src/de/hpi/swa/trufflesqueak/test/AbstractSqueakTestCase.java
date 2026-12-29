@@ -51,7 +51,7 @@ public abstract class AbstractSqueakTestCase {
         bytes[intbytes.length] = 0; // Set flagByte = 0 for no method trailer.
         final int numLiterals = (int) header & 0x7FFF;
         final Object[] allLiterals = Arrays.copyOf(literals, numLiterals);
-        allLiterals[numLiterals - 2] = image.asByteString("DoIt"); // compiledInSelector
+        allLiterals[numLiterals - 2] = image.asUtf8ByteString("DoIt"); // compiledInSelector
         allLiterals[numLiterals - 1] = nilClassBinding; // methodClassAssociation
         return makeMethod(bytes, header, allLiterals);
     }

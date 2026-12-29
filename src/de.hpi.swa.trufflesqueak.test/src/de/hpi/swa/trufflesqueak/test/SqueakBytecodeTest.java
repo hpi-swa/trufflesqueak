@@ -532,7 +532,7 @@ public final class SqueakBytecodeTest extends AbstractSqueakTestCaseWithDummyIma
     public void testCallPrimitiveFailure() {
         final int primCode = 1;
         final long rcvr = 1L;
-        final NativeObject argument = image.asByteString("foo");
+        final NativeObject argument = image.asUtf8ByteString("foo");
         // similar to SmallInteger>>#+ callPrimitive 1, returnNil
         final CompiledCodeObject method = makeMethod(makeHeaderWord(1, 1, 2, true, false), new Object[0], 139, primCode & 0xFF, (primCode & 0xFF00) >> 8, 123);
         assertEquals(NilObject.SINGLETON, runMethod(method, rcvr, argument));
