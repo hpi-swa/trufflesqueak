@@ -18,7 +18,6 @@ import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
-import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -28,6 +27,7 @@ import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
+
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
@@ -36,12 +36,12 @@ import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
-import de.hpi.swa.trufflesqueak.nodes.LookupMethodNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.DispatchIndirect0Node.DispatchResolved0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0NodeFactory.DispatchDirectPrimitiveFallback0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0NodeFactory.DispatchIndirect0NodeGen.DispatchResolved0NodeGen;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector3Node.Dispatch3Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelectorNaryNode.DispatchPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveNode;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
@@ -191,7 +191,7 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
                 case METHOD -> create(assumptions, target.method());
                 case BAD_ARGUMENTS -> new DispatchDirectPrimitiveBadArguments0Node(assumptions);
                 case MESSAGE_FALLBACK -> new DispatchDirectMessageFallback0Node(assumptions, selector, target.method(), target.lookupClasses());
-                case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod0Node(assumptions, selector, target.method(), target.targetObject());
+                case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod0Node(assumptions, selector, target.targetObject());
             };
         }
 
@@ -296,18 +296,18 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
     static final class DispatchDirectObjectAsMethod0Node extends DispatchDirect0Node {
         private final NativeObject selector;
         private final Object targetObject;
-        @Child private DirectCallNode callNode;
+        @Child private Dispatch3Node runWithInNode;
 
-        DispatchDirectObjectAsMethod0Node(final Assumption[] assumptions, final NativeObject selector, final CompiledCodeObject runWithInMethod, final Object targetObject) {
+        DispatchDirectObjectAsMethod0Node(final Assumption[] assumptions, final NativeObject selector, final Object targetObject) {
             super(assumptions);
             this.selector = selector;
-            callNode = DirectCallNode.create(runWithInMethod.getCallTarget());
             this.targetObject = targetObject;
+            runWithInNode = Dispatch3Node.create(SqueakImageContext.getSlow().runWithInSelector);
         }
 
         @Override
         public Object execute(final VirtualFrame frame, final Object receiver) {
-            return callNode.call(FrameAccess.newOAMWith(frame, targetObject, selector, getContext().asArrayOfObjects(ArrayUtils.EMPTY_ARRAY), receiver));
+            return runWithInNode.execute(frame, targetObject, selector, getContext().asArrayOfObjects(ArrayUtils.EMPTY_ARRAY), receiver);
         }
     }
 
@@ -328,25 +328,37 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
         /** Dispatches the result of a method lookup with an indirect call. */
         @GenerateInline(false)
         public abstract static class DispatchResolved0Node extends AbstractNode {
+            @Child private Dispatch3Node oamDispatchNode;
+
             public abstract Object execute(VirtualFrame frame, boolean canPrimFail, NativeObject selector, Object receiver, ClassObject receiverClass, Object lookupResult);
 
             @Specialization
-            protected static final Object doIndirect(final VirtualFrame frame, final boolean canPrimFail, final NativeObject selector, final Object receiver,
+            protected final Object doIndirect(final VirtualFrame frame, final boolean canPrimFail, final NativeObject selector, final Object receiver,
                             final ClassObject receiverClass, final Object lookupResult,
-                            @Bind final Node node,
                             @Cached final ResolveMethodNode methodNode,
                             @Cached final TryPrimitive0Node tryPrimitiveNode,
                             @Cached final CreateFrameArgumentsForIndirectCall0Node argumentsNode,
                             @Cached final IndirectCallNode callNode) {
                 CompilerAsserts.partialEvaluationConstant(canPrimFail);
-                final CompiledCodeObject method = methodNode.execute(node, getContext(node), 0, canPrimFail, selector, receiverClass, lookupResult);
+                if (lookupResult != null && !(lookupResult instanceof CompiledCodeObject)) {
+                    return dispatchObjectAsMethod(frame, selector, receiver, lookupResult);
+                }
+                final CompiledCodeObject method = methodNode.execute(this, getContext(), 0, canPrimFail, selector, receiverClass, lookupResult);
                 /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
                 final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver) : null;
                 if (result != null) {
                     return result;
                 } else {
-                    return callNode.call(method.getCallTarget(), argumentsNode.execute(node, frame, receiver, receiverClass, lookupResult, selector));
+                    return callNode.call(method.getCallTarget(), argumentsNode.execute(this, frame, receiver, receiverClass, lookupResult, selector));
                 }
+            }
+
+            private Object dispatchObjectAsMethod(final VirtualFrame frame, final NativeObject selector, final Object receiver, final Object targetObject) {
+                if (oamDispatchNode == null) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    oamDispatchNode = insert(Dispatch3Node.create(getContext().runWithInSelector));
+                }
+                return oamDispatchNode.execute(frame, targetObject, selector, getContext().asArrayOfObjects(ArrayUtils.EMPTY_ARRAY), receiver);
             }
         }
 
@@ -421,14 +433,6 @@ public final class DispatchSelector0Node extends DispatchSelectorNode {
                 final Object[] arguments = ArrayUtils.EMPTY_ARRAY;
                 final DispatchFailureResult result = image.findMethodCacheEntry(receiverClass, selector).getOrCreateDispatchFailure();
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
-            }
-
-            @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
-            protected static final Object[] doObjectAsMethod(final Node node, final VirtualFrame senderFrame, final Object receiver,
-                            @SuppressWarnings("unused") final ClassObject receiverClass,
-                            final Object targetObject, final NativeObject selector) {
-                final Object[] arguments = ArrayUtils.EMPTY_ARRAY;
-                return FrameAccess.newOAMWith(senderFrame, targetObject, selector, getContext(node).asArrayOfObjects(arguments), receiver);
             }
         }
     }

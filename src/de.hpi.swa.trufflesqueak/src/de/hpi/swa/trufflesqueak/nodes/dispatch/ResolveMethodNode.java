@@ -8,7 +8,6 @@ package de.hpi.swa.trufflesqueak.nodes.dispatch;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
-import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -20,7 +19,6 @@ import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.nodes.AbstractNode;
-import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 
 @GenerateInline
@@ -53,30 +51,5 @@ public abstract class ResolveMethodNode extends AbstractNode {
                     final Object lookupResult) {
         final MethodCacheEntry cacheEntry = image.findMethodCacheEntry(receiverClass, selector);
         return cacheEntry.getOrCreateDispatchFailure().fallbackMethod();
-    }
-
-    @SuppressWarnings("unused")
-    @Specialization(guards = {"targetObject != null", "!isCompiledCodeObject(targetObject)"})
-    protected static final CompiledCodeObject doObjectAsMethod(final Node node, final SqueakImageContext image, final int expectedNumArgs, final boolean canPrimFail, final NativeObject selector,
-                    final ClassObject receiverClass,
-                    final Object targetObject,
-                    @Cached final SqueakObjectClassNode classNode) {
-        final ClassObject targetObjectClass = classNode.executeLookup(node, targetObject);
-
-        final MethodCacheEntry oamCacheEntry = image.findMethodCacheEntry(targetObjectClass, image.runWithInSelector);
-        if (oamCacheEntry.getResult() == null) {
-            oamCacheEntry.setResult(targetObjectClass.lookupMethodInMethodDictSlow(image.runWithInSelector));
-        }
-
-        if (oamCacheEntry.getResult() instanceof final CompiledCodeObject runWithInMethod) {
-            assert runWithInMethod.getNumArgs() == 3 : "#run:with:in: with unexpected number of arguments, got " + runWithInMethod.getNumArgs();
-            return runWithInMethod;
-        } else {
-            /*
-             * Target object doesn't understand run:with:in: (or it resolved to another non-method
-             * object), so we fall back to unified DNU.
-             */
-            return doDispatchFailure(image, 3, false, image.runWithInSelector, targetObjectClass, null);
-        }
     }
 }

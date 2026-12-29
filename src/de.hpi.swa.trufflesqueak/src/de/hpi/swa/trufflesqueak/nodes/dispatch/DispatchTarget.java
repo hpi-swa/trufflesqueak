@@ -10,13 +10,10 @@ import java.util.Arrays;
 
 import com.oracle.truffle.api.Assumption;
 
-import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
-import de.hpi.swa.trufflesqueak.nodes.LookupMethodNode;
-import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNode;
 
 /**
  * What a method lookup resolves to, independent of the receiver class it started from. Two
@@ -38,7 +35,7 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
         BAD_ARGUMENTS,
         /** The lookup failed, {@code method} is {@code doesNotUnderstand:} or {@code cannotInterpret:}. */
         MESSAGE_FALLBACK,
-        /** The lookup found a non-method object, {@code method} is its {@code run:with:in:}. */
+        /** The lookup found a non-method object to invoke via {@code run:with:in:}. */
         OBJECT_AS_METHOD
     }
 
@@ -67,15 +64,7 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
             final DispatchFailureResult failure = lookupClass.resolveDispatchFailure(selector);
             return new DispatchTarget(Kind.MESSAGE_FALLBACK, failure.fallbackMethod(), null, failure.lookupClasses());
         } else {
-            final ClassObject lookupResultClass = SqueakObjectClassNode.executeUncached(lookupResult);
-            final Object runWithInLookupResult = LookupMethodNode.executeUncached(lookupResultClass, SqueakImageContext.getSlow().runWithInSelector);
-            if (runWithInLookupResult instanceof final CompiledCodeObject runWithInMethod) {
-                return new DispatchTarget(Kind.OBJECT_AS_METHOD, runWithInMethod, lookupResult, null);
-            } else {
-                assert runWithInLookupResult == null : "runWithInLookupResult should not be another Object";
-                final DispatchFailureResult failure = lookupResultClass.resolveDispatchFailure(selector);
-                return new DispatchTarget(Kind.MESSAGE_FALLBACK, failure.fallbackMethod(), null, failure.lookupClasses());
-            }
+            return new DispatchTarget(Kind.OBJECT_AS_METHOD, null, lookupResult, null);
         }
     }
 
