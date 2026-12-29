@@ -765,8 +765,8 @@ public final class SqueakImageContext {
      *
      * @param lookupResult the result of the lookup ({@code null} if not found)
      * @param fallbackMethod the method that is called if the lookup did not find a method
-     *            ({@code doesNotUnderstand:}, {@code cannotInterpret:}, or {@code run:with:in:}),
-     *            or {@code null} if the caller only looks up
+     *            ({@code doesNotUnderstand:} or {@code cannotInterpret:}), or {@code null} if the
+     *            caller only looks up or the lookup found an object used as method
      */
     @TruffleBoundary
     public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult, final CompiledCodeObject fallbackMethod) {
@@ -1261,7 +1261,10 @@ public final class SqueakImageContext {
      * send, so only the read-only probes stay on the fast path. Updating the cache on a miss (entry
      * replacement, method dictionary lookup) happens behind a boundary.
      *
-     * @return the lookup result, or {@code null} for a dispatch failure (DNU)
+     * @return the method or the object used as method that the lookup found, or the
+     *         {@link MethodCacheEntry} of the lookup if it failed (DNU or CI), which caches what
+     *         to call instead (see {@link MethodCacheEntry#getOrCreateDispatchFailure}). Never
+     *         {@code null}.
      */
     @ExplodeLoop
     public Object lookup(final ClassObject receiverClass, final NativeObject selector) {
