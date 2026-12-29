@@ -12,6 +12,7 @@ import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSend0Node
 import static de.hpi.swa.trufflesqueak.test.SqueakSendDispatchTest.findSend1Node;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -410,8 +411,9 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
     }
 
     /**
-     * A negative lookup assumption created by a pure lookup is shared with send sites that later
-     * record fallback methods on the same failed lookup.
+     * A negative lookup assumption created by a pure lookup is shared with the send sites that
+     * later record the fallback method of the same failed lookup. Another fallback method for
+     * that lookup means that the recorded one is outdated, which invalidates the assumption.
      */
     @Test
     public void testSharedNegativeLookupAssumption() {
@@ -427,9 +429,14 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
             final DispatchFailureResult failure = recvClass.resolveDispatchFailure(selector);
             assertSame(lookupOnly, image.getLookupAssumption(recvClass, selector, null, failure.fallbackMethod()));
             assertSame(lookupOnly, image.getLookupAssumption(recvClass, selector, null, failure.fallbackMethod()));
-            assertSame(lookupOnly, image.getLookupAssumption(recvClass, selector, null, altMethod));
-            assertSame(lookupOnly, image.getLookupAssumption(recvClass, selector, null, altMethod));
+            assertSame(lookupOnly, image.getLookupAssumption(recvClass, selector, null));
             assertTrue(lookupOnly.isValid());
+            final Assumption alternative = image.getLookupAssumption(recvClass, selector, null, altMethod);
+            assertNotSame(lookupOnly, alternative);
+            assertFalse(lookupOnly.isValid());
+            assertTrue(alternative.isValid());
+            assertSame(alternative, image.getLookupAssumption(recvClass, selector, null, altMethod));
+            assertSame(alternative, image.getLookupAssumption(recvClass, selector, null));
         } finally {
             context.leave();
         }
