@@ -331,6 +331,72 @@ public final class SqueakSendDispatchTest extends AbstractSqueakTestCaseWithImag
     }
 
     /**
+     * A full flush (primitive 89) must release the sends whose lookup has a different result,
+     * here after methods were stored into a method dictionary without flushing their selectors.
+     */
+    @Test
+    public void testFullFlushAfterMethodDictionaryChange() {
+        patchMethod("Object", "tsFullFlushCaller:", "tsFullFlushCaller: obj ^ [obj tsFullFlushProbe] on: MessageNotUnderstood do: [:e | e return: #dnu]");
+        patchMethod("Object", "tsFullFlushPerformer:", "tsFullFlushPerformer: obj ^ [obj perform: #tsFullFlushProbe] on: MessageNotUnderstood do: [:e | e return: #dnu]");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| results send |",
+                        "results := OrderedCollection new.",
+                        "send := [2 timesRepeat: [results add: (nil tsFullFlushCaller: 3); add: (nil tsFullFlushPerformer: 3); add: (3 respondsTo: #tsFullFlushProbe)]].",
+                        "send value.",
+                        "Object methodDict at: #tsFullFlushProbe put: (ProtoObject >> #isNil) copy.",
+                        "Object flushCache.",
+                        "send value.",
+                        "Object methodDict at: #tsFullFlushProbe put: (ProtoObject >> #notNil) copy.",
+                        "Object flushCache.",
+                        "send value.",
+                        "Object methodDict removeKey: #tsFullFlushProbe.",
+                        "Object flushCache.",
+                        "send value.",
+                        "results asArray = #(#dnu #dnu false #dnu #dnu false false false true false false true true true true true true true #dnu #dnu false #dnu #dnu false)")));
+    }
+
+    /** A full flush only affects the cached classes whose lookup result changed. */
+    @Test
+    public void testFullFlushIsSelective() {
+        patchMethod("Object", "tsFullSelective", "tsFullSelective ^ 1");
+        defineSender("tsSendFullSelective", "tsFullSelective");
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendFullSelective: x]) = #(1 1 1)"));
+        final Dispatch0Node node = findSendNode("tsSendFullSelective", "tsFullSelective");
+        assertEquals(3, node.getNumCachedClasses());
+        evaluate("Object flushCache");
+        assertEquals(0, node.getNumOutdatedClasses());
+        /* Symbol inherits from String, SmallInteger does not. */
+        evaluate("String methodDict at: #tsFullSelective put: (ProtoObject >> #isNil) copy. Object flushCache");
+        assertEquals(2, node.getNumOutdatedClasses());
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendFullSelective: x]) = #(false false 1)"));
+        assertEquals(0, node.getNumOutdatedClasses());
+        assertEquals(3, node.getNumCachedClasses());
+        evaluate("String methodDict removeKey: #tsFullSelective. Object flushCache");
+        assertEquals(2, node.getNumOutdatedClasses());
+        assertEquals(1, node.getNumOutdatedTargets());
+        assertTrue((boolean) evaluate("({'a'. #a. 3} collect: [:x | Object new tsSendFullSelective: x]) = #(1 1 1)"));
+        assertFalse(node.isMegamorphicLookup());
+    }
+
+    /** A full flush must also release the sends that call a fallback method. */
+    @Test
+    public void testFullFlushAfterFallbackMethodInstall() {
+        evaluate("Object subclass: #TsFullFlushFallbackProbe instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' category: 'TruffleSqueak-Tests'");
+        evaluate("Object subclass: #TsFullFlushFallbackSource instanceVariableNames: '' classVariableNames: '' poolDictionaries: '' category: 'TruffleSqueak-Tests'");
+        patchMethod("TsFullFlushFallbackSource", "doesNotUnderstand:", "doesNotUnderstand: aMessage ^ aMessage selector");
+        patchMethod("Object", "tsFullFlushFallbackCaller:", "tsFullFlushFallbackCaller: obj ^ [obj tsFullFlushNotUnderstood] on: MessageNotUnderstood do: [:e | e return: #dnu]");
+        assertTrue((boolean) evaluate(String.join(" ",
+                        "| results probe |",
+                        "results := OrderedCollection new.",
+                        "probe := TsFullFlushFallbackProbe new.",
+                        "2 timesRepeat: [results add: (nil tsFullFlushFallbackCaller: probe)].",
+                        "TsFullFlushFallbackProbe methodDict at: #doesNotUnderstand: put: (TsFullFlushFallbackSource >> #doesNotUnderstand:) copy.",
+                        "Object flushCache.",
+                        "2 timesRepeat: [results add: (nil tsFullFlushFallbackCaller: probe)].",
+                        "results asArray = #(#dnu #dnu #tsFullFlushNotUnderstood #tsFullFlushNotUnderstood)")));
+    }
+
+    /**
      * A cached {@code doesNotUnderstand:} method is called directly, so the cache must notice when
      * its call target is replaced without the selector being flushed (here: a changed bytecode).
      */
