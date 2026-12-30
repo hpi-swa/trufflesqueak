@@ -50,7 +50,6 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAtPut0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectClassNodeGen;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectIdentityNodeGen;
-import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractSendNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2Node.Dispatch2Node;
@@ -2959,36 +2958,55 @@ public final class InterpreterSistaV1Node extends AbstractInterpreterNode {
     }
 
     @Override
-    public boolean hasOnlyTrivialBytecodes(final int maxBytecodes) {
-        final int startPC = code.getStartPCZeroBased();
-        final int maxPC = code.getMaxPCZeroBased();
-        if (maxPC - startPC > maxBytecodes) {
-            return false;
-        }
-        final boolean isBlock = code.isCompiledBlock();
-        final byte[] bytes = code.getBytes();
-        for (int pc = startPC; pc < maxPC; pc++) {
-            /* Only single-byte bytecodes are considered. */
-            final int b = Byte.toUnsignedInt(bytes[pc]);
-            final boolean isPush = b <= BC.PUSH_CONSTANT_ONE || b == BC.DUPLICATE_TOP;
-            /* A method return in a block is a non-local return. */
-            final boolean isReturn = isBlock ? b == BC.RETURN_NIL_FROM_BLOCK || b == BC.RETURN_TOP_FROM_BLOCK : BC.RETURN_RECEIVER <= b && b <= BC.RETURN_TOP_FROM_METHOD;
-            /*
-             * Special selectors with fast paths only send for unexpected operands. Once they have,
-             * the code contains a call and is no longer trivial.
-             */
-            final boolean isFastPathedSend = BC.BYTECODE_PRIM_ADD <= b && b <= BC.BYTECODE_PRIM_NOT_EQUAL || b == BC.BYTECODE_PRIM_BIT_AND || b == BC.BYTECODE_PRIM_BIT_OR;
-            if (isFastPathedSend && !(getData(pc) instanceof final AbstractSendNode sendNode && sendNode.hasNoTargets())) {
-                return false;
+    protected int[] findTrivialSendPCsOrNull(final byte[] bc, final int startPC, final int endPC) {
+        int[] sendPCs = NO_PCS;
+        boolean isExtended = false;
+        int maxJumpTargetPC = startPC;
+        int pc = startPC;
+        while (pc < endPC) {
+            final int b = getUnsignedInt(bc, pc);
+            if (b == BC.EXT_A || b == BC.EXT_B) {
+                isExtended = true;
+                pc += 2;
+                continue;
             }
-            final boolean isArithmeticOrComparison = isFastPathedSend || b == BC.BYTECODE_PRIM_IDENTICAL || b == BC.BYTECODE_PRIM_CLASS || b == BC.BYTECODE_PRIM_NOT_IDENTICAL;
-            final boolean isShortForwardJump = BC.SHORT_UJUMP_0 <= b && b <= BC.SHORT_CJUMP_FALSE_7;
-            final boolean isPop = BC.POP_INTO_RCVR_VAR_0 <= b && b <= BC.POP_STACK;
-            if (!(isPush || isReturn || isArithmeticOrComparison || isShortForwardJump || isPop)) {
-                return false;
+            final boolean isTrivial;
+            if (b <= BC.PUSH_RCVR_VAR_F || b == BC.EXT_PUSH_RECEIVER_VARIABLE) {
+                isTrivial = isReceiverVariableAccessTrivial(false);
+            } else if (BC.POP_INTO_RCVR_VAR_0 <= b && b <= BC.POP_INTO_RCVR_VAR_7 || b == BC.EXT_STORE_AND_POP_RECEIVER_VARIABLE || b == BC.EXT_STORE_RECEIVER_VARIABLE) {
+                isTrivial = isReceiverVariableAccessTrivial(true);
+            } else if (BC.RETURN_RECEIVER <= b && b <= BC.RETURN_TOP_FROM_BLOCK) {
+                /* A method return in a block is a non-local return. */
+                isTrivial = isBlock == b >= BC.RETURN_NIL_FROM_BLOCK;
+                if (isTrivial && maxJumpTargetPC <= pc) {
+                    /* The end of the code. The bytes of blocks end with unused bytes. */
+                    return sendPCs;
+                }
+            } else if (isFastPathedMessageSend(b)) {
+                sendPCs = appendPC(sendPCs, pc);
+                isTrivial = true;
+            } else if (b == BC.EXT_UNCONDITIONAL_JUMP || b == BC.EXT_JUMP_IF_TRUE || b == BC.EXT_JUMP_IF_FALSE) {
+                /* Without an extension, these only jump forward. */
+                isTrivial = !isExtended;
+                maxJumpTargetPC = Math.max(maxJumpTargetPC, pc + 2 + getUnsignedInt(bc, pc + 1));
+            } else if (BC.SHORT_UJUMP_0 <= b && b <= BC.SHORT_CJUMP_FALSE_7) {
+                isTrivial = true;
+                maxJumpTargetPC = Math.max(maxJumpTargetPC, pc + 1 + calculateShortOffset(b));
+            } else {
+                isTrivial = b <= BC.PUSH_CONSTANT_ONE || b == BC.DUPLICATE_TOP || b == BC.EXT_NOP || //
+                                b == BC.BYTECODE_PRIM_IDENTICAL || b == BC.BYTECODE_PRIM_CLASS || b == BC.BYTECODE_PRIM_NOT_IDENTICAL || //
+                                BC.POP_INTO_TEMP_VAR_0 <= b && b <= BC.POP_STACK || //
+                                b == BC.EXT_PUSH_LITERAL_VARIABLE || b == BC.EXT_PUSH_LITERAL || b == BC.LONG_PUSH_TEMPORARY_VARIABLE || //
+                                b == BC.EXT_PUSH_INTEGER || b == BC.EXT_PUSH_CHARACTER || //
+                                b == BC.LONG_STORE_AND_POP_TEMPORARY_VARIABLE || b == BC.LONG_STORE_TEMPORARY_VARIABLE;
             }
+            if (!isTrivial) {
+                return null;
+            }
+            isExtended = false;
+            pc += b < BC.EXT_A ? 1 : b < BC.CALL_PRIMITIVE ? 2 : 3;
         }
-        return true;
+        return sendPCs;
     }
 
     static class BC {

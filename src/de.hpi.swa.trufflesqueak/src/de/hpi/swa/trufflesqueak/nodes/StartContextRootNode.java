@@ -33,8 +33,6 @@ import de.hpi.swa.trufflesqueak.util.MiscUtils;
 
 @NodeInfo(language = SqueakLanguageConfig.ID)
 public final class StartContextRootNode extends AbstractRootNode {
-    private static final int MAX_TRIVIAL_BYTECODES = 12;
-
     private final BranchProfile getOrCreateContextProfile = BranchProfile.create();
 
     private final int initialPC;
@@ -42,7 +40,6 @@ public final class StartContextRootNode extends AbstractRootNode {
     @CompilationFinal private byte numArgs;
     @CompilationFinal private Assumption doesNotNeedThisContext;
 
-    private boolean notTrivial;
     @Child private CheckForInterruptsQuickNode interruptHandlerNode;
 
     public StartContextRootNode(final SqueakImageContext image, final CompiledCodeObject code) {
@@ -147,21 +144,14 @@ public final class StartContextRootNode extends AbstractRootNode {
     }
 
     /*
-     * Tell Truffle about methods and blocks that are cheaper to inline than to call, so that the
-     * first tier inlines them (its default inlining policy only considers trivial call targets).
-     * Trivial code must not contain calls, so code with a special selector that has left its fast
-     * path is no longer trivial.
+     * Tell Truffle about methods and blocks that are cheaper to inline than to call. The first tier
+     * only inlines such trivial call targets, and the last tier inlines them regardless of its
+     * inlining budget.
      */
     @Override
     protected boolean isTrivial() {
-        if (notTrivial) {
-            return false;
-        }
-        final CompiledCodeObject code = getCode();
         /* Not if the interpreter node is wrapped for instrumentation. */
-        final boolean result = !code.hasPrimitive() && !code.isShadowBlock() && interpreterNode instanceof final AbstractInterpreterNode node && node.hasOnlyTrivialBytecodes(MAX_TRIVIAL_BYTECODES);
-        notTrivial = !result;
-        return result;
+        return interpreterNode instanceof final AbstractInterpreterNode node && node.isTrivial();
     }
 
     @Override

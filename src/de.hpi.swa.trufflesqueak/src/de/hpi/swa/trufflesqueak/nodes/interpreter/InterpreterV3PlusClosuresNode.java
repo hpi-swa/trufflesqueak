@@ -1157,8 +1157,8 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
     }
 
     @Override
-    public boolean hasOnlyTrivialBytecodes(final int maxBytecodes) {
-        return false; // not worth supporting for the old bytecode set
+    protected int[] findTrivialSendPCsOrNull(final byte[] bc, final int startPC, final int endPC) {
+        return null; // not yet supported for this bytecode set
     }
 
     static class BC {
