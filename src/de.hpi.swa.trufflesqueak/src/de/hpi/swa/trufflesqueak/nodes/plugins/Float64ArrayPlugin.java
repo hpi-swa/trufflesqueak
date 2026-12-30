@@ -47,9 +47,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
         protected static final NativeObject doAdd(final NativeObject receiver, final NativeObject floatArray) {
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
-            for (int i = 0; i < longs1.length; i++) {
-                longs1[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs1[i]) + Double.longBitsToDouble(longs2[i]));
-            }
+            FloatVectors.add(longs1, longs2);
             return receiver;
         }
 
@@ -62,9 +60,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isLongType()"})
         protected static final NativeObject doAdd(final NativeObject receiver, final double scalarValue) {
             final long[] longs = receiver.getLongStorage();
-            for (int i = 0; i < longs.length; i++) {
-                longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) + scalarValue);
-            }
+            FloatVectors.add(longs, scalarValue);
             return receiver;
         }
 
@@ -133,10 +129,8 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
             /* "Check if any of the argument's values is zero". */
-            for (final long value : longs2) {
-                if (Double.longBitsToDouble(value) == 0) {
-                    throw PrimitiveFailed.andTransferToInterpreter();
-                }
+            if (FloatVectors.anyZero(longs2)) {
+                throw PrimitiveFailed.andTransferToInterpreter();
             }
             for (int i = 0; i < longs1.length; i++) {
                 longs1[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs1[i]) / Double.longBitsToDouble(longs2[i]));
@@ -187,13 +181,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
             if (words1.length != words2.length) {
                 return BooleanObject.FALSE;
             }
-            /* Compare float values (e.g. 0.0 = -0.0 and NaN ~= NaN), not their bits. */
-            for (int i = 0; i < words1.length; i++) {
-                if (Double.longBitsToDouble(words1[i]) != Double.longBitsToDouble(words2[i])) {
-                    return BooleanObject.FALSE;
-                }
-            }
-            return BooleanObject.TRUE;
+            return BooleanObject.wrap(FloatVectors.equal(words1, words2));
         }
 
         /*
@@ -248,9 +236,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
 
-            for (int i = 0; i < longs1.length; i++) {
-                longs1[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs1[i]) * Double.longBitsToDouble(longs2[i]));
-            }
+            FloatVectors.mul(longs1, longs2);
             return receiver;
         }
 
@@ -263,9 +249,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isLongType()"})
         protected static final NativeObject doMul(final NativeObject receiver, final double scalarValue) {
             final long[] longs = receiver.getLongStorage();
-            for (int i = 0; i < longs.length; i++) {
-                longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) * scalarValue);
-            }
+            FloatVectors.mul(longs, scalarValue);
             return receiver;
         }
 
@@ -304,9 +288,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final long[] longs1 = receiver.getLongStorage();
             final long[] longs2 = floatArray.getLongStorage();
 
-            for (int i = 0; i < longs1.length; i++) {
-                longs1[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs1[i]) - Double.longBitsToDouble(longs2[i]));
-            }
+            FloatVectors.sub(longs1, longs2);
             return receiver;
         }
 
@@ -319,9 +301,7 @@ public class Float64ArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isLongType()"})
         protected static final NativeObject doSub(final NativeObject receiver, final double scalarValue) {
             final long[] longs = receiver.getLongStorage();
-            for (int i = 0; i < longs.length; i++) {
-                longs[i] = Double.doubleToRawLongBits(Double.longBitsToDouble(longs[i]) - scalarValue);
-            }
+            FloatVectors.sub(longs, scalarValue);
             return receiver;
         }
     }
