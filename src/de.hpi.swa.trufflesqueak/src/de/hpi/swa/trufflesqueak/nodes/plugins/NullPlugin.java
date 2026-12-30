@@ -51,6 +51,7 @@ public final class NullPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveHighResClock")
     protected abstract static class PrimHighResClockNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
+        @TruffleBoundary
         protected static final long doGet(@SuppressWarnings("unused") final Object receiver) {
             return System.nanoTime();
         }

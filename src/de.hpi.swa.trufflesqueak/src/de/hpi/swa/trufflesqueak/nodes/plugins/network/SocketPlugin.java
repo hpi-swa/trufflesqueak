@@ -92,6 +92,7 @@ public final class SocketPlugin extends AbstractPrimitiveFactoryHolder {
     protected abstract static class PrimResolverLocalAddressNode extends AbstractNetworkPrimitiveNode implements Primitive0 {
         /** Return the local address of this host. */
         @Specialization
+        @TruffleBoundary
         protected final AbstractSqueakObject doWork(@SuppressWarnings("unused") final Object receiver) {
             // Legacy primitive assumes IPv4
             final byte[] address = getResolver().getLoopbackInetAddress(SqueakSocketContext.SQ_FAMILY_INET4).getAddress();

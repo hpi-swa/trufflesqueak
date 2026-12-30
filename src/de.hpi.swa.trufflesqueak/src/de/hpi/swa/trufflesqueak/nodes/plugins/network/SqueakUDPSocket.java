@@ -20,6 +20,8 @@ import java.nio.channels.SelectableChannel;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.UnsupportedAddressTypeException;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+
 final class SqueakUDPSocket extends SqueakSocket {
     private final DatagramChannel channel;
     private InetSocketAddress remoteAddress;
@@ -207,6 +209,7 @@ final class SqueakUDPSocket extends SqueakSocket {
     }
 
     @Override
+    @TruffleBoundary
     protected void close() throws IOException {
         channel.close();
     }

@@ -116,6 +116,7 @@ public abstract class AbstractOSProcessPlugin extends AbstractPrimitiveFactoryHo
     @SqueakPrimitive(names = "primitiveGetPid")
     protected abstract static class PrimGetPidNode extends AbstractPrimitiveNode implements Primitive0 {
         @Specialization
+        @TruffleBoundary
         protected static final long doGetPid(@SuppressWarnings("unused") final Object receiver) {
             return ProcessHandle.current().pid();
         }
