@@ -154,12 +154,16 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     public ContextObject(final SqueakImageChunk chunk) {
         super(chunk);
         senderOrFrameOrState = chunk;
+        // Contexts of an image are suspended, they become active when they are resumed.
+        markAsInactiveOnTruffleStack();
     }
 
     public ContextObject(final int size) {
         super();
         senderOrFrameOrState = new NonExecutableContextState(size);
         assert size == CONTEXT.SMALL_FRAMESIZE || size == CONTEXT.LARGE_FRAMESIZE || size == CONTEXT.HUGE_FRAMESIZE;
+        // A new context lives on the heap until it is resumed.
+        markAsInactiveOnTruffleStack();
     }
 
     private ContextObject(final VirtualFrame frame) {
@@ -426,30 +430,29 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
     }
 
     /**
-     * Returns true if the Context might be currently executing on the Truffle stack. This acts as a
-     * fast-path flag to avoid expensive {@link #isActuallyActiveOnTruffleStack()} checks. Returns false
-     * if it is guaranteed to have been forced to the heap or suspended.
+     * Returns false if the frame of this Context is not on the Truffle stack. A Context is marked
+     * inactive when it is created on the heap (by the image reader or from Smalltalk), and when its
+     * frame leaves the Truffle stack, by unwinding (see StartContextRootNode and
+     * ResumeContextRootNode) or by returning (see FrameAccess#terminateFrame). It is marked
+     * potentially active when it is resumed. A Context that has a frame and is potentially active
+     * is therefore on the Truffle stack, unless its frame left the stack in another way (e.g., the
+     * frame of a block that returns non-locally), in which case the flag is stale. Whether the
+     * Context is dead says nothing about this: a Context can be terminated while its frame is on
+     * the Truffle stack (e.g., by terminateTo:).
      * <p>
      * Note: We use inverted bit logic (0 = potentially active, 1 = inactive) to take advantage of
-     * default zero-initialization. This ensures newly created Contexts safely default to requiring
-     * a stack check.
+     * default zero-initialization: Contexts that are created for frames are potentially active.
      */
     public boolean isPotentiallyActiveOnTruffleStack() {
         return !isBooleanDSet();
     }
 
-    /**
-     * Caches the state indicating this Context is no longer active on the stack. Used to avoid
-     * repeated Truffle frame iterations when a suspended context is modified multiple times.
-     */
+    /** See {@link #isPotentiallyActiveOnTruffleStack()}. */
     public void markAsInactiveOnTruffleStack() {
         setBooleanDBit();
     }
 
-    /**
-     * Indicates that this Context has resumed execution. Resets the flag so that future external
-     * modifications to this Context will trigger a proper stack check.
-     */
+    /** See {@link #isPotentiallyActiveOnTruffleStack()}. */
     public void markAsPotentiallyActiveOnTruffleStack() {
         clearBooleanDBit();
     }
@@ -585,6 +588,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         }
     }
 
+    /** Walks the Truffle stack, which is expensive. Only used for assertions. */
     public boolean isActuallyActiveOnTruffleStack() {
         if (!hasTruffleFrame()) {
             return false; // No Truffle frame means the receiver is not yet executing.

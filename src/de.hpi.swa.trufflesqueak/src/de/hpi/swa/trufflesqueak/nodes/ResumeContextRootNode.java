@@ -14,6 +14,10 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.profiles.IntValueProfile;
 
+import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
+import de.hpi.swa.trufflesqueak.exceptions.Returns.CannotReturnToTarget;
+import de.hpi.swa.trufflesqueak.exceptions.Returns.NonLocalReturn;
+import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
@@ -48,9 +52,9 @@ public final class ResumeContextRootNode extends AbstractRootNode {
          */
         FrameAccess.setContext(frame, context);
         /*
-         * Reset the fast-path flag to indicate this Context has resumed execution. Future external
-         * modifications to this Context's instruction pointer will now trigger a proper stack
-         * check. See AbstractInterpreterNode#ensureContextReceiverIsNotActive
+         * The frame of this Context is on the Truffle stack again. See
+         * ContextObject#isPotentiallyActiveOnTruffleStack and
+         * AbstractInterpreterNode#ensureContextReceiverIsNotActive.
          */
         context.markAsPotentiallyActiveOnTruffleStack();
         context.clearModifiedSender();
@@ -61,10 +65,20 @@ public final class ResumeContextRootNode extends AbstractRootNode {
         if (SqueakImageContext.get(this).objectGraphUtils.isUnfollowNeeded()) {
             FrameAccess.resolveForwardingPointers(truffleFrame);
         }
-        if (CompilerDirectives.isPartialEvaluationConstant(pc) && CompilerDirectives.isPartialEvaluationConstant(sp)) {
-            return interpreterNode.execute(truffleFrame, pc, sp);
-        } else {
-            return interpretBytecodeWithBoundary(truffleFrame, pc, sp);
+        try {
+            if (CompilerDirectives.isPartialEvaluationConstant(pc) && CompilerDirectives.isPartialEvaluationConstant(sp)) {
+                return interpreterNode.execute(truffleFrame, pc, sp);
+            } else {
+                return interpretBytecodeWithBoundary(truffleFrame, pc, sp);
+            }
+        } catch (final NonLocalReturn | NonVirtualReturn | ProcessSwitch | CannotReturnToTarget e) {
+            /*
+             * The frame leaves the Truffle stack, its context continues on the heap. Unlike in
+             * StartContextRootNode, the context already exists here, so a non-local return from or
+             * through this frame can be covered as well.
+             */
+            context.markAsInactiveOnTruffleStack();
+            throw e;
         }
     }
 
