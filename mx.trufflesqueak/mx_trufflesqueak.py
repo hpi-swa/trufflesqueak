@@ -84,6 +84,7 @@ def _unittest_config_participant(config):
     (vmArgs, mainClass, mainClassArgs) = config
     vmArgs += ["-Dpolyglotimpl.DisableClassPathIsolation=true"]
     vmArgs += ["--add-exports=java.base/jdk.internal.module=de.hpi.swa.trufflesqueak"]
+    vmArgs += ["--add-modules=jdk.incubator.vector"]
     mainClassArgs += [
         "-JUnitOpenPackages",
         "de.hpi.swa.trufflesqueak/*=de.hpi.swa.trufflesqueak.test",

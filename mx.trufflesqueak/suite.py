@@ -145,6 +145,7 @@ suite = {
                 "java.desktop",
                 "java.logging",
                 "java.management",
+                "jdk.incubator.vector",  # Vector API
                 "jdk.management",
                 "jdk.unsupported",
             ],
@@ -154,6 +155,7 @@ suite = {
             "checkstyleVersion": "10.7.0",
             "jacoco": "include",
             "javaCompliance": "24+",
+            "javac.lint.overrides": "-incubating",  # Vector API
             "annotationProcessors": ["truffle:TRUFFLE_DSL_PROCESSOR"],
             "workingSets": "TruffleSqueak",
         },
@@ -250,6 +252,7 @@ suite = {
             "liblang_relpath": "../lib/<lib:smalltalkvm>",
             "default_vm_args": [
                 "--vm.-add-exports=java.base/jdk.internal.module=de.hpi.swa.trufflesqueak",
+                "--vm.-add-modules=jdk.incubator.vector",
                 "--vm.-enable-native-access=de.hpi.swa.trufflesqueak.sdl3",
             ],
         },
@@ -282,6 +285,7 @@ suite = {
                 ],
                 "requires": [
                     "jdk.unsupported",  # sun.misc.Unsafe
+                    "jdk.incubator.vector",  # Vector API
                 ],
             },
             "useModulePath": True,
