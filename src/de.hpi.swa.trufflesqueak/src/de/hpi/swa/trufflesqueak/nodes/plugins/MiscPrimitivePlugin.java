@@ -9,6 +9,7 @@ package de.hpi.swa.trufflesqueak.nodes.plugins;
 import java.util.Arrays;
 import java.util.List;
 
+import com.oracle.truffle.api.ArrayUtils;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
@@ -351,6 +352,94 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveFindSubstring")
     public abstract static class PrimFindSubstringNode extends AbstractPrimitiveNode implements Primitive4WithFallback {
+        /* Classes of matching bytes up to this size are searched for with an intrinsic. */
+        private static final int MAX_MATCHING_BYTES = 4;
+
+        /*
+         * Searches with intrinsics if the match table relates each byte to few others, such as
+         * AsciiOrder and CaseSensitiveOrder (permutations) and CaseInsensitiveOrder (pairs A-Z with
+         * a-z). ArrayUtils.indexOf skips to the next byte matching the first byte of the key, the
+         * rest of the key is then compared through the table.
+         */
+        @Specialization(guards = {"key.isByteType()", "body.isByteType()", "matchingBytes != null", "hasContents(matchTable, cachedTable)"}, limit = "3")
+        protected static final long doFindCached(@SuppressWarnings("unused") final Object receiver, final NativeObject key, final NativeObject body, final long start,
+                        @SuppressWarnings("unused") final NativeObject matchTable,
+                        @Cached(value = "copyOfTableOrNull(matchTable)", dimensions = 1) final byte[] cachedTable,
+                        @Cached(value = "matchingBytesOrNull(cachedTable)", dimensions = 2) final byte[][] matchingBytes) {
+            final byte[] keyBytes = key.getByteStorage();
+            final byte[] bodyBytes = body.getByteStorage();
+            final int keyLength = keyBytes.length;
+            final int lastIndex = bodyBytes.length - keyLength;
+            final long fromIndex = Math.max(start - 1, 0);
+            if (keyLength == 0 || fromIndex > lastIndex) {
+                return 0L;
+            }
+            final int firstByte = Byte.toUnsignedInt(keyBytes[0]);
+            int index = (int) fromIndex;
+            while (index <= lastIndex) {
+                /* Only skip ahead from bytes that do not match, calling the intrinsic has a cost. */
+                if (cachedTable[Byte.toUnsignedInt(bodyBytes[index])] != cachedTable[firstByte]) {
+                    index = ArrayUtils.indexOf(bodyBytes, index + 1, lastIndex + 1, matchingBytes[firstByte]);
+                    if (index < 0) {
+                        return 0L;
+                    }
+                }
+                if (matchesAt(bodyBytes, index, keyBytes, cachedTable)) {
+                    return index + 1;
+                }
+                index++;
+            }
+            return 0L;
+        }
+
+        /* Answers a copy of the table, so that changes to its contents are noticed. */
+        protected static final byte[] copyOfTableOrNull(final NativeObject matchTable) {
+            return matchTable.isByteType() && matchTable.getByteLength() == 256 ? matchTable.getByteStorage().clone() : null;
+        }
+
+        protected static final boolean hasContents(final NativeObject matchTable, final byte[] cachedTable) {
+            return matchTable.isByteType() && Arrays.equals(matchTable.getByteStorage(), cachedTable);
+        }
+
+        /*
+         * Answers for each byte all bytes with the same table value, or null if there are too many
+         * of them for some byte.
+         */
+        protected static final byte[][] matchingBytesOrNull(final byte[] table) {
+            if (table == null) {
+                return null;
+            }
+            final byte[][] matchingBytes = new byte[256][];
+            for (int b = 0; b < 256; b++) {
+                if (matchingBytes[b] == null) {
+                    final byte[] bytes = new byte[MAX_MATCHING_BYTES];
+                    int count = 0;
+                    for (int other = b; other < 256; other++) {
+                        if (table[other] == table[b]) {
+                            if (count == MAX_MATCHING_BYTES) {
+                                return null;
+                            }
+                            bytes[count++] = (byte) other;
+                        }
+                    }
+                    final byte[] trimmedBytes = Arrays.copyOf(bytes, count);
+                    for (final byte matchingByte : trimmedBytes) {
+                        matchingBytes[Byte.toUnsignedInt(matchingByte)] = trimmedBytes;
+                    }
+                }
+            }
+            return matchingBytes;
+        }
+
+        private static boolean matchesAt(final byte[] bodyBytes, final int index, final byte[] keyBytes, final byte[] table) {
+            for (int i = 1; i < keyBytes.length; i++) {
+                if (table[Byte.toUnsignedInt(bodyBytes[index + i])] != table[Byte.toUnsignedInt(keyBytes[i])]) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         @Specialization
         protected static final long doFind(@SuppressWarnings("unused") final Object receiver, final NativeObject key, final NativeObject body, final long start,
                         final NativeObject matchTable,
@@ -391,15 +480,16 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                         @Bind final Node node,
                         @Cached final InlinedBranchProfile foundProfile,
                         @Cached final InlinedBranchProfile notFoundProfile) {
-            final byte valueByte = (byte) value;
-            for (long i = start - 1; i < string.getByteLength(); i++) {
-                if (string.getByte(i) == valueByte) {
-                    foundProfile.enter(node);
-                    return i + 1;
-                }
+            final byte[] bytes = string.getByteStorage();
+            /* Values that do not fit into a byte cannot be found. */
+            final int index = start > bytes.length || value != (value & 0xFF) ? -1 : ArrayUtils.indexOf(bytes, (int) start - 1, bytes.length, (byte) value);
+            if (index >= 0) {
+                foundProfile.enter(node);
+                return index + 1;
+            } else {
+                notFoundProfile.enter(node);
+                return 0L;
             }
-            notFoundProfile.enter(node);
-            return 0L;
         }
     }
 

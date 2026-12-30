@@ -15,6 +15,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.Test;
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
@@ -36,8 +37,10 @@ import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CLASS_DESCRIPTION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
 import de.hpi.swa.trufflesqueak.nodes.SqueakGuards;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
+import de.hpi.swa.trufflesqueak.nodes.plugins.MiscPrimitivePluginFactory;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive0;
 import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive3;
+import de.hpi.swa.trufflesqueak.nodes.primitives.Primitive.Primitive4;
 import de.hpi.swa.trufflesqueak.nodes.primitives.PrimitiveNodeFactory;
 
 @SuppressWarnings("static-method")
@@ -172,6 +175,80 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
             assertEquals(c[2], runPrimitive(158, receiver, argument));
             assertEquals(c[2], runPrimitive(158, receiver, argument, order));
         }
+    }
+
+    @Test
+    public void testPrimFindSubstring() {
+        final byte[] asciiOrder = new byte[256];
+        final byte[] caseInsensitiveOrder = new byte[256];
+        final byte[] caseSensitiveOrder = new byte[256];
+        final byte[] foldingOrder = new byte[256]; /* Relates 'a', 'b', 'c', and 'B'. */
+        final byte[] collapsingOrder = new byte[256]; /* Relates too many bytes for the intrinsic. */
+        for (int i = 0; i < 256; i++) {
+            asciiOrder[i] = (byte) i;
+            caseInsensitiveOrder[i] = (byte) ('a' <= i && i <= 'z' ? i - 32 : i);
+            caseSensitiveOrder[i] = (byte) (255 - i);
+            foldingOrder[i] = (byte) ('a' <= i && i <= 'c' || i == 'B' ? 'a' : i);
+            collapsingOrder[i] = (byte) ('a' <= i && i <= 'e' ? 'a' : i);
+        }
+        final byte[][] tables = {asciiOrder, caseInsensitiveOrder, caseSensitiveOrder, foldingOrder, collapsingOrder};
+        final byte[] body = "Hello World, hello again! ABC abc aBc aaab \u00c9t\u00e9".getBytes(StandardCharsets.ISO_8859_1);
+        final String[] keys = {"hello", "HELLO", "o W", "abc", "ABC", "bbb", "aab", "eab", "\u00e9", "\u00c9", "", "!", "Hello World, hello again! ABC abc aBc aaab \u00c9t\u00e9!", "again"};
+        /* Use one node for all tables and a new one per table. */
+        final Primitive4 sharedNode = (Primitive4) MiscPrimitivePluginFactory.PrimFindSubstringNodeFactory.getInstance().createNode();
+        for (final byte[] table : tables) {
+            final NativeObject matchTable = image.asByteArray(table);
+            final Primitive4 newNode = (Primitive4) MiscPrimitivePluginFactory.PrimFindSubstringNodeFactory.getInstance().createNode();
+            for (final String key : keys) {
+                final byte[] keyBytes = key.getBytes(StandardCharsets.ISO_8859_1);
+                for (long start = -1; start <= body.length + 1; start++) {
+                    final long expected = findSubstring(keyBytes, body, start, table);
+                    for (final Primitive4 node : new Primitive4[]{sharedNode, newNode}) {
+                        assertEquals(key + " from " + start, expected, node.execute(null, NilObject.SINGLETON, image.asByteArray(keyBytes), image.asByteArray(body), start, matchTable));
+                    }
+                }
+            }
+        }
+        /* Changing the table in place must not leave a stale specialization behind. */
+        final Primitive4 node = (Primitive4) MiscPrimitivePluginFactory.PrimFindSubstringNodeFactory.getInstance().createNode();
+        final NativeObject matchTable = image.asByteArray(asciiOrder.clone());
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, image.asByteArray(new byte[]{'H'}), image.asByteArray(new byte[]{'a', 'h'}), 1L, matchTable));
+        matchTable.setByte('h', (byte) 'H');
+        assertEquals(2L, node.execute(null, NilObject.SINGLETON, image.asByteArray(new byte[]{'H'}), image.asByteArray(new byte[]{'a', 'h'}), 1L, matchTable));
+    }
+
+    private static long findSubstring(final byte[] key, final byte[] body, final long start, final byte[] table) {
+        if (key.length == 0) {
+            return 0L;
+        }
+        for (long i = Math.max(start - 1, 0); i <= body.length - key.length; i++) {
+            boolean matches = true;
+            for (int k = 0; k < key.length && matches; k++) {
+                matches = table[body[(int) i + k] & 0xFF] == table[key[k] & 0xFF];
+            }
+            if (matches) {
+                return i + 1;
+            }
+        }
+        return 0L;
+    }
+
+    @Test
+    public void testPrimIndexOfAsciiInString() {
+        final byte[] bytes = "abcabc\u00ff".getBytes(StandardCharsets.ISO_8859_1);
+        final NativeObject string = image.asByteArray(bytes);
+        final Primitive3 node = (Primitive3) MiscPrimitivePluginFactory.PrimIndexOfAsciiInStringNodeFactory.getInstance().createNode();
+        assertEquals(2L, node.execute(null, NilObject.SINGLETON, (long) 'b', string, 1L));
+        assertEquals(5L, node.execute(null, NilObject.SINGLETON, (long) 'b', string, 3L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'b', string, 6L));
+        assertEquals(7L, node.execute(null, NilObject.SINGLETON, 255L, string, 1L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'a', string, 8L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'a', string, 1L << 40));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'z', string, 1L));
+        /* Values that do not fit into a byte must not be truncated. */
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, 256L + 'a', string, 1L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, 'a' - 256L, string, 1L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, -1L, string, 1L));
     }
 
     @Test
