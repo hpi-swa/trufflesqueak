@@ -106,7 +106,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                 }
                 case BC.POP_INTO_RCVR_VAR_0, BC.POP_INTO_RCVR_VAR_1, BC.POP_INTO_RCVR_VAR_2, BC.POP_INTO_RCVR_VAR_3, BC.POP_INTO_RCVR_VAR_4, BC.POP_INTO_RCVR_VAR_5, BC.POP_INTO_RCVR_VAR_6, BC.POP_INTO_RCVR_VAR_7: {
                     setData(currentPC, insert(SqueakObjectAtPut0NodeGen.create()));
-                    if (b - BC.POP_INTO_RCVR_VAR_0 < CONTEXT.INST_SIZE) {
+                    if (isContextIVStoreOtherThanSender(b - BC.POP_INTO_RCVR_VAR_0)) {
                         hasPotentialContextIVStore = true;
                     }
                     break;
@@ -137,7 +137,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     switch (variableType(descriptor)) {
                         case 0: {
                             setData(currentPC, insert(SqueakObjectAtPut0NodeGen.create()));
-                            if (variableIndex(descriptor) < CONTEXT.INST_SIZE) {
+                            if (isContextIVStoreOtherThanSender(variableIndex(descriptor))) {
                                 hasPotentialContextIVStore = true;
                             }
                             break;
@@ -189,7 +189,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         }
                         case 5, 6: {
                             setData(currentPC, insert(SqueakObjectAtPut0NodeGen.create()));
-                            if (byte3 < CONTEXT.INST_SIZE) {
+                            if (isContextIVStoreOtherThanSender(byte3)) {
                                 hasPotentialContextIVStore = true;
                             }
                             break;
