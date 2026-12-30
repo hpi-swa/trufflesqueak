@@ -115,4 +115,36 @@ public final class SqueakImageContextTest extends AbstractSqueakTestCaseWithImag
         assertEquals(128512L, context.eval("smalltalk", "'\ud83d\ude00' first asInteger").asLong());
         assertEquals(3L, context.eval("smalltalk", "'abc' size").asLong());
     }
+
+    @Test
+    public void testObjectPointsTo() {
+        assertTrue((boolean) evaluate("(Array with: 1000 with: #a) instVarsInclude: 1000"));
+        assertTrue((boolean) evaluate("(Array with: (1 bitShift: 62) with: #a) instVarsInclude: (1 bitShift: 62)"));
+        assertTrue((boolean) evaluate("(Array with: 1.5 with: #a) instVarsInclude: 1.5"));
+        assertTrue((boolean) evaluate("(Array with: (Character value: 100000) with: #a) instVarsInclude: (Character value: 100000)"));
+        assertTrue((boolean) evaluate("(1000 -> 2000) instVarsInclude: 2000"));
+        assertTrue((boolean) evaluate("('abc' -> 1000) instVarsInclude: 1000"));
+        assertTrue((boolean) evaluate("((WeakArray new: 2) at: 1 put: 1000; yourself) instVarsInclude: 1000"));
+        assertTrue((boolean) evaluate("| context | context := [:x | thisContext] value: 50000. context instVarsInclude: 25000 * 2"));
+        assertTrue((boolean) evaluate("(#[1 2 3] instVarsInclude: 1) not"));
+        assertTrue((boolean) evaluate("('abc' instVarsInclude: 97) not"));
+        assertTrue((boolean) evaluate("((WordArray with: 5) instVarsInclude: 5) not"));
+        assertTrue((boolean) evaluate("(3 instVarsInclude: 3) not"));
+        assertTrue((boolean) evaluate("(Object new instVarsInclude: nil) not"));
+        assertTrue((boolean) evaluate("[:x | x] instVarsInclude: 1"));
+        assertTrue((boolean) evaluate("[:x | x] instVarsInclude: thisContext"));
+        assertTrue((boolean) evaluate("([:x | x] instVarsInclude: 2) not"));
+        assertTrue((boolean) evaluate("(Object instVarsInclude: Object superclass) and: [(Object instVarsInclude: Object format) and: [(Object instVarsInclude: 99) not]]"));
+        assertTrue((boolean) evaluate(
+                        "| m | m := Compiler evaluate: '[^ {1000000000000. 3.75e300. #sym}] method'. (m instVarsInclude: 1000000000000) and: [(m instVarsInclude: 3.75e300) and: [m instVarsInclude: #sym]]"));
+        assertTrue((boolean) evaluate("| m | m := Compiler evaluate: '[^ {1000000000000. 3.75e300. #sym}] method'. (m instVarsInclude: m header) and: [(m instVarsInclude: 77) not]"));
+        assertTrue((boolean) evaluate("| o | o := Object new. (thisContext instVarsInclude: thisContext sender) and: [(thisContext instVarsInclude: 12345678) not]"));
+        assertTrue((boolean) evaluate("| a | a := Array with: 7 with: nil. (a instVarsInclude: nil) and: [(a instVarsInclude: 7) and: [(a instVarsInclude: 8) not]]"));
+    }
+
+    @Test
+    public void testInboundPointers() {
+        assertTrue((boolean) evaluate("Object new inboundPointers isEmpty"));
+        assertTrue((boolean) evaluate("| o a | o := Object new. a := Array with: o. (o inboundPointersExcluding: #()) includes: a"));
+    }
 }
