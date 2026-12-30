@@ -12,6 +12,7 @@ import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Locale;
@@ -175,6 +176,14 @@ public final class SqueakImageContext {
                     ArrayUtils.EMPTY_ARRAY, compiledMethodClass);
     public final VirtualFrame externalSenderFrame = Truffle.getRuntime().createVirtualFrame(FrameAccess.newWith(NilObject.SINGLETON, null, NilObject.SINGLETON), dummyMethod.getFrameDescriptor());
 
+    /* The maximum message arity that supports DNU shortcuts. */
+    public static final int MAX_DNU_SHORTCUT_ARITY = 3;
+
+    private Assumption dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
+    private NativeObject[] dnuShortcutSelectors;
+    private volatile boolean hasRejectedDNUShortcutMethods;
+    private Map<CompiledCodeObject, Boolean> rejectedDNUShortcutMethods;
+
     /* Method Cache */
     private static final int METHOD_CACHE_SIZE = 2 << 12;
     private static final int METHOD_CACHE_MASK = METHOD_CACHE_SIZE - 1;
@@ -185,7 +194,7 @@ public final class SqueakImageContext {
     private final Map<CompiledCodeObject, Boolean> namedPrimitiveMethods = new WeakHashMap<>();
     /* Per selector: the lookup assumption of each class in which the selector was looked up. */
     private final Map<NativeObject, Map<ClassObject, LookupAssumption>> lookupAssumptions = new WeakHashMap<>();
-    /* Lookup assumptions for lookups that ended in doesNotUnderstand: or cannotInterpret:. */
+    /* Lookup assumptions for lookups that ended in doesNotUnderstand:, cannotInterpret:, or a DNU shortcut. */
     private final DependentAssumptions fallbackLookupAssumptions = new DependentAssumptions(64);
     private final CyclicAssumption anySelectorLookupStable = new CyclicAssumption("Any selector lookup stable");
 
@@ -690,39 +699,105 @@ public final class SqueakImageContext {
         }
     }
 
-    /** A lookup assumption together with the lookup result and the called method it stands for. */
-    private static final class LookupAssumption {
-        private static final Object NOT_FOUND = new Object();
-
+    /**
+     * A lookup assumption together with the lookup result (and, for failed lookups, called
+     * methods) it stands for.
+     */
+    private abstract static class LookupAssumption {
         final Assumption assumption;
-        final WeakReference<Object> lookupResult;
-        /** The method that is called, or {@code null} if only lookups hold the assumption so far. */
-        private WeakReference<CompiledCodeObject> calledMethod;
 
-        LookupAssumption(final Assumption assumption, final Object lookupResult, final CompiledCodeObject calledMethod) {
+        LookupAssumption(final Assumption assumption) {
             this.assumption = assumption;
-            this.lookupResult = new WeakReference<>(lookupResult == null ? NOT_FOUND : lookupResult);
+        }
+
+        abstract boolean isFor(Object result);
+
+        abstract Object getLookupResult();
+    }
+
+    private static final class PositiveLookupAssumption extends LookupAssumption {
+        private final WeakReference<Object> lookupResult;
+
+        PositiveLookupAssumption(final Assumption assumption, final Object lookupResult) {
+            super(assumption);
+            assert lookupResult != null;
+            this.lookupResult = new WeakReference<>(lookupResult);
+        }
+
+        @Override
+        boolean isFor(final Object result) {
+            return result != null && lookupResult.get() == result;
+        }
+
+        @Override
+        Object getLookupResult() {
+            return lookupResult.get();
+        }
+    }
+
+    private static final class NegativeLookupAssumption extends LookupAssumption {
+        /** The Message fallback method called, or {@code null} if only lookups hold this so far. */
+        private WeakReference<CompiledCodeObject> calledMethod;
+        /** Per-arity (0..MAX_DNU_SHORTCUT_ARITY) DNU shortcut methods called, lazily allocated. */
+        private WeakReference<CompiledCodeObject>[] shortcutMethods;
+
+        NegativeLookupAssumption(final Assumption assumption, final CompiledCodeObject calledMethod, final boolean isShortcut) {
+            super(assumption);
             if (calledMethod != null) {
-                this.calledMethod = new WeakReference<>(calledMethod);
+                setMethod(calledMethod, isShortcut);
             }
         }
 
+        @Override
         boolean isFor(final Object result) {
-            return lookupResult.get() == (result == null ? NOT_FOUND : result);
+            return result == null;
         }
 
-        boolean hasCalledMethod() {
-            return calledMethod != null;
+        @Override
+        Object getLookupResult() {
+            return null;
         }
 
-        boolean isCalledMethod(final CompiledCodeObject method) {
-            return calledMethod != null && calledMethod.get() == method;
+        private static int shortcutArity(final CompiledCodeObject method) {
+            final int arity = method.getNumArgs() - 1;
+            assert 0 <= arity && arity <= MAX_DNU_SHORTCUT_ARITY : "Unexpected shortcut argument count: " + method.getNumArgs();
+            return arity;
         }
 
-        void setCalledMethod(final CompiledCodeObject method) {
-            assert calledMethod == null;
+        @SuppressWarnings("unchecked")
+        private static WeakReference<CompiledCodeObject>[] createShortcutMethodsArray() {
+            return (WeakReference<CompiledCodeObject>[]) new WeakReference<?>[MAX_DNU_SHORTCUT_ARITY + 1];
+        }
+
+        boolean hasMethod(final CompiledCodeObject method, final boolean isShortcut) {
+            if (isShortcut) {
+                return shortcutMethods != null && shortcutMethods[shortcutArity(method)] != null;
+            } else {
+                return calledMethod != null;
+            }
+        }
+
+        boolean isMethod(final CompiledCodeObject method, final boolean isShortcut) {
+            final WeakReference<CompiledCodeObject> ref;
+            if (isShortcut) {
+                ref = shortcutMethods != null ? shortcutMethods[shortcutArity(method)] : null;
+            } else {
+                ref = calledMethod;
+            }
+            return ref != null && ref.get() == method;
+        }
+
+        void setMethod(final CompiledCodeObject method, final boolean isShortcut) {
+            assert !hasMethod(method, isShortcut);
             method.addDependentLookupAssumption(assumption);
-            calledMethod = new WeakReference<>(method);
+            if (isShortcut) {
+                if (shortcutMethods == null) {
+                    shortcutMethods = createShortcutMethodsArray();
+                }
+                shortcutMethods[shortcutArity(method)] = new WeakReference<>(method);
+            } else {
+                calledMethod = new WeakReference<>(method);
+            }
         }
     }
 
@@ -742,12 +817,20 @@ public final class SqueakImageContext {
      *
      * @param lookupResult the result of the lookup ({@code null} if not found)
      * @param fallbackMethod the method that is called if the lookup did not find a method
-     *            ({@code doesNotUnderstand:} or {@code cannotInterpret:}), or {@code null} if the
-     *            caller only looks up or the lookup found an object used as method
+     *            ({@code doesNotUnderstand:}, {@code cannotInterpret:}, or a DNU shortcut), or
+     *            {@code null} if the caller only looks up or the lookup found an object used as
+     *            method
      */
     @TruffleBoundary
     public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult, final CompiledCodeObject fallbackMethod) {
-        final CompiledCodeObject calledMethod = lookupResult instanceof final CompiledCodeObject method ? method : fallbackMethod;
+        return getLookupAssumption(startClass, selector, lookupResult, fallbackMethod, false);
+    }
+
+    @TruffleBoundary
+    public Assumption getLookupAssumption(final ClassObject startClass, final NativeObject selector, final Object lookupResult, final CompiledCodeObject fallbackMethod,
+                    final boolean isShortcut) {
+        assert !isShortcut || (lookupResult == null && fallbackMethod != null);
+        assert lookupResult == null || fallbackMethod == null;
         synchronized (lookupAssumptions) {
             final Map<ClassObject, LookupAssumption> assumptionsOfSelector = lookupAssumptions.computeIfAbsent(selector, _ -> new WeakHashMap<>());
             final LookupAssumption existing = assumptionsOfSelector.get(startClass);
@@ -758,17 +841,21 @@ public final class SqueakImageContext {
                  * hold it would keep calling that method.
                  */
                 if (existing.assumption.isValid() && existing.isFor(lookupResult)) {
-                    if (calledMethod == null || existing.isCalledMethod(calledMethod)) {
+                    if (lookupResult != null || fallbackMethod == null) {
                         return existing.assumption;
-                    } else if (!existing.hasCalledMethod()) {
+                    }
+                    final NegativeLookupAssumption neg = (NegativeLookupAssumption) existing;
+                    if (neg.isMethod(fallbackMethod, isShortcut)) {
+                        return existing.assumption;
+                    } else if (!neg.hasMethod(fallbackMethod, isShortcut)) {
                         /*
-                         * Only lookups hold the assumption of this failed lookup so far (for
-                         * example, a lookup cache): the first send site records its fallback
-                         * method instead of invalidating the assumption. Another fallback
-                         * method for the same failed lookup means that the first one is
-                         * outdated, and the assumption is invalidated below.
+                         * Either only lookups hold the assumption of this failed lookup so far,
+                         * or it holds a Message fallback (e.g., super send) and per-arity DNU
+                         * shortcuts in separate slots. Another fallback method in the same slot
+                         * means that the first one is outdated, and the assumption is invalidated
+                         * below.
                          */
-                        existing.setCalledMethod(calledMethod);
+                        neg.setMethod(fallbackMethod, isShortcut);
                         return existing.assumption;
                     }
                 }
@@ -777,14 +864,16 @@ public final class SqueakImageContext {
             final Assumption assumption = Truffle.getRuntime().createAssumption("Method lookup stable");
             /* The lookup went through all classes up to the one that defines the method found. */
             registerWithClasses(assumption, startClass, lookupResult instanceof final CompiledCodeObject method ? method.getMethodClassSlow() : null);
-            if (calledMethod != null) {
-                calledMethod.addDependentLookupAssumption(assumption);
-            }
-            if (lookupResult == null) {
+            if (lookupResult instanceof final CompiledCodeObject method) {
+                method.addDependentLookupAssumption(assumption);
+                assumptionsOfSelector.put(startClass, new PositiveLookupAssumption(assumption, method));
+            } else if (lookupResult == null) {
                 /* Which fallback method is called depends on the lookups of the fallback selectors. */
                 fallbackLookupAssumptions.add(assumption);
+                assumptionsOfSelector.put(startClass, new NegativeLookupAssumption(assumption, fallbackMethod, isShortcut));
+            } else {
+                assumptionsOfSelector.put(startClass, new PositiveLookupAssumption(assumption, lookupResult));
             }
-            assumptionsOfSelector.put(startClass, new LookupAssumption(assumption, lookupResult, calledMethod));
             return assumption;
         }
     }
@@ -849,12 +938,12 @@ public final class SqueakImageContext {
                     } else if (startClass == null || !startClass.isNotForwarded() || !lookupAssumption.isFor(startClass.lookupInMethodDictSlow(selector))) {
                         lookupAssumption.assumption.invalidate("primitive 119");
                         iterator.remove();
-                        releaseIfRemoved(selector, lookupAssumption.lookupResult.get());
+                        releaseIfRemoved(selector, lookupAssumption.getLookupResult());
                     }
                 }
             }
             if (isFallbackSelector(selector)) {
-                fallbackLookupAssumptions.invalidateAll("primitive 119 for a fallback selector");
+                invalidateFallbackLookupAssumptions("primitive 119 for a fallback selector");
             }
         }
         anySelectorLookupStable.invalidate("primitive 119");
@@ -862,7 +951,125 @@ public final class SqueakImageContext {
     }
 
     private boolean isFallbackSelector(final NativeObject selector) {
-        return selector == doesNotUnderstand || selector == cannotInterpretSelector;
+        return selector == doesNotUnderstand || selector == cannotInterpretSelector || isDNUShortcutSelector(selector);
+    }
+
+    /*
+     * DNU SHORTCUTS
+     */
+
+    public NativeObject getDNUShortcutSelector(final int arity) {
+        CompilerAsserts.neverPartOfCompilation();
+        final NativeObject[] selectors = dnuShortcutSelectors;
+        if (selectors != null && 0 <= arity && arity < selectors.length) {
+            return selectors[arity];
+        }
+        return null;
+    }
+
+    public boolean hasDNUShortcuts() {
+        CompilerAsserts.neverPartOfCompilation();
+        assert (dnuShortcutSelectors == null) == dnuShortcutsAbsent.isValid() : "DNU shortcuts assumption out of sync";
+        return dnuShortcutSelectors != null;
+    }
+
+    public Assumption getDNUShortcutsAbsent() {
+        return dnuShortcutsAbsent;
+    }
+
+    @TruffleBoundary
+    public void setDNUShortcutSelectors(final NativeObject[] newSelectors) {
+        assert newSelectors == null || newSelectors.length <= MAX_DNU_SHORTCUT_ARITY + 1;
+        final NativeObject[] normalized = normalizeDNUShortcutSelectors(newSelectors);
+        if (sameDNUShortcutSelectors(dnuShortcutSelectors, normalized)) {
+            return;
+        }
+        if (normalized != null) {
+            // Invalidate the fast-path assumption if it's currently valid.
+            if (dnuShortcutsAbsent.isValid()) {
+                dnuShortcutsAbsent.invalidate("DNU shortcuts set");
+            }
+            dnuShortcutSelectors = normalized;
+        } else {
+            dnuShortcutSelectors = null;
+            // Recreate the assumption so new send sites can use the fast path again.
+            if (!dnuShortcutsAbsent.isValid()) {
+                dnuShortcutsAbsent = Truffle.getRuntime().createAssumption("DNU shortcuts");
+            }
+        }
+        // Failed lookups resolve differently now: drop their send site caches and cache entries.
+        invalidateFallbackLookupAssumptions("DNU shortcut selectors changed");
+        flushMethodCache();
+    }
+
+    private static NativeObject[] normalizeDNUShortcutSelectors(final NativeObject[] selectors) {
+        if (selectors == null) {
+            return null;
+        }
+        int newLength = selectors.length;
+        while (newLength > 0 && selectors[newLength - 1] == null) {
+            newLength--;
+        }
+        return newLength == 0 ? null : Arrays.copyOf(selectors, newLength);
+    }
+
+    private static boolean sameDNUShortcutSelectors(final NativeObject[] a, final NativeObject[] b) {
+        if (a == b) {
+            return true;
+        }
+        if (a == null || b == null || a.length != b.length) {
+            return false;
+        }
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] != b[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @TruffleBoundary
+    private void invalidateFallbackLookupAssumptions(final String reason) {
+        synchronized (lookupAssumptions) {
+            fallbackLookupAssumptions.invalidateAll(reason);
+            if (rejectedDNUShortcutMethods != null) {
+                rejectedDNUShortcutMethods.clear();
+                hasRejectedDNUShortcutMethods = false;
+            }
+        }
+    }
+
+    public void recordRejectedDNUShortcutMethod(final CompiledCodeObject method) {
+        CompilerAsserts.neverPartOfCompilation();
+        synchronized (lookupAssumptions) {
+            if (rejectedDNUShortcutMethods == null) {
+                rejectedDNUShortcutMethods = new WeakHashMap<>();
+            }
+            rejectedDNUShortcutMethods.put(method, Boolean.TRUE);
+            hasRejectedDNUShortcutMethods = true;
+        }
+    }
+
+    @TruffleBoundary
+    private boolean invalidateIfRejectedDNUShortcutMethod(final CompiledCodeObject method) {
+        synchronized (lookupAssumptions) {
+            if (rejectedDNUShortcutMethods != null && rejectedDNUShortcutMethods.containsKey(method)) {
+                invalidateFallbackLookupAssumptions("primitive 116 for a rejected DNU shortcut");
+                return true;
+            }
+            return false;
+        }
+    }
+
+    private boolean isDNUShortcutSelector(final NativeObject selector) {
+        if (hasDNUShortcuts()) {
+            for (final NativeObject shortcutSelector : dnuShortcutSelectors) {
+                if (selector == shortcutSelector) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public TruffleFile getHomePath() {
@@ -1325,6 +1532,10 @@ public final class SqueakImageContext {
 
     /* Clear cache entries for method (prim 116). */
     public void flushMethodCacheForMethod(final CompiledCodeObject method) {
+        if (hasRejectedDNUShortcutMethods && invalidateIfRejectedDNUShortcutMethod(method)) {
+            flushMethodCache();
+            return;
+        }
         for (int i = 0; i < METHOD_CACHE_SIZE; i++) {
             final MethodCacheEntry entry = methodCache[i];
             if (entry.usesMethod(method)) {
