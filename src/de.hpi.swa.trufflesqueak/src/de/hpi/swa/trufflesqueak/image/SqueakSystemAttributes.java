@@ -11,7 +11,6 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
-import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 
 import de.hpi.swa.trufflesqueak.io.SqueakDisplay;
@@ -25,7 +24,6 @@ import de.hpi.swa.trufflesqueak.util.OS;
 public final class SqueakSystemAttributes {
     private final SqueakImageContext image;
     private final NativeObject vmPath;
-    @CompilationFinal private NativeObject imagePath;
     @CompilationFinal(dimensions = 1) private NativeObject[] cmdArguments;
     private final NativeObject platformName;
     private final NativeObject operatingSystemVersion;
@@ -81,7 +79,11 @@ public final class SqueakSystemAttributes {
     }
 
     /** See SmalltalkImage>>#getSystemAttribute:. */
-    public AbstractSqueakObject getSystemAttribute(final int index) {
+    public AbstractSqueakObject getSystemAttribute(final long longIndex) {
+        final int index = (int) longIndex;
+        if (index != longIndex) {
+            return NilObject.SINGLETON;
+        }
         return switch (index) {
             case 0 -> getVMPath();
             case 1 -> getImagePath();
@@ -116,11 +118,8 @@ public final class SqueakSystemAttributes {
 
     /** Attribute #1. */
     private NativeObject getImagePath() {
-        if (imagePath == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            imagePath = asByteString(image.getImagePath());
-        }
-        return imagePath.shallowCopyBytes();
+        /* Not cached, the image can change its path (see primitive 121). */
+        return asByteString(image.getImagePath());
     }
 
     /** Attributes #2 to #1000. */

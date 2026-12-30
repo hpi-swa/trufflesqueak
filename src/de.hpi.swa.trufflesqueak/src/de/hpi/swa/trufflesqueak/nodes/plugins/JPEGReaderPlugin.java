@@ -13,7 +13,6 @@ import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
 import com.oracle.truffle.api.dsl.Specialization;
 
-import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.PointersObject;
 import de.hpi.swa.trufflesqueak.nodes.primitives.AbstractPrimitiveFactoryHolder;
@@ -29,8 +28,8 @@ public final class JPEGReaderPlugin extends AbstractPrimitiveFactoryHolder {
     @SqueakPrimitive(names = "primitiveColorConvertGrayscaleMCU")
     protected abstract static class PrimColorConvertGrayscaleMCUNode extends AbstractPrimitiveNode implements Primitive4WithFallback {
         @Specialization(guards = {"bits.isIntType()", "residualArray.isIntType()", "residualArray.getIntLength() == 3"})
-        protected final Object doColor(final Object receiver, final ArrayObject componentArray, final NativeObject bits, final NativeObject residualArray, final long mask) {
-            getContext().jpegReader.primitiveColorConvertGrayscaleMCU(componentArray, bits, residualArray, mask);
+        protected final Object doColor(final Object receiver, final Object component, final NativeObject bits, final NativeObject residualArray, final long mask) {
+            getContext().jpegReader.primitiveColorConvertGrayscaleMCU(component, bits, residualArray, mask);
             return receiver;
         }
     }
@@ -38,8 +37,8 @@ public final class JPEGReaderPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveColorConvertMCU")
     protected abstract static class PrimColorConvertMCUNode extends AbstractPrimitiveNode implements Primitive4WithFallback {
-        @Specialization(guards = {"componentArray.size() == 3", "bits.isIntType()", "residualArray.isIntType()", "residualArray.getIntLength() == 3"})
-        protected final Object doColor(final Object receiver, final PointersObject componentArray, final NativeObject bits, final NativeObject residualArray, final long mask) {
+        @Specialization(guards = {"bits.isIntType()", "residualArray.isIntType()", "residualArray.getIntLength() == 3"})
+        protected final Object doColor(final Object receiver, final Object componentArray, final NativeObject bits, final NativeObject residualArray, final long mask) {
             getContext().jpegReader.primitiveColorConvertMCU(componentArray, bits, residualArray, mask);
             return receiver;
         }

@@ -26,7 +26,7 @@ public final class ZipPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveDeflateBlock")
     protected abstract static class PrimDeflateBlockNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = {"receiver.size() >= 15"})
+        @Specialization(guards = {"receiver.size() >= 15", "fitsIntoInt(lastIndex)", "fitsIntoInt(chainLength)", "fitsIntoInt(goodMatch)"})
         @TruffleBoundary(transferToInterpreterOnException = false)
         protected final boolean doDeflateBlock(final PointersObject receiver, final long lastIndex, final long chainLength, final long goodMatch) {
             return getContext().zip.primitiveDeflateBlock(receiver, (int) lastIndex, (int) chainLength, (int) goodMatch);
@@ -36,7 +36,7 @@ public final class ZipPlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveDeflateUpdateHashTable")
     protected abstract static class PrimDeflateUpdateHashTableNode extends AbstractPrimitiveNode implements Primitive2WithFallback {
-        @Specialization(guards = {"table.isIntType()"})
+        @Specialization(guards = {"table.isIntType()", "fitsIntoInt(delta)"})
         protected static final Object doDeflateUpdateHashTable(final Object receiver, final NativeObject table, final long delta) {
             Zip.primitiveDeflateUpdateHashTable(table, (int) delta);
             return receiver;

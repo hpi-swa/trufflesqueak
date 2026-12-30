@@ -1148,7 +1148,7 @@ public final class SqueakImageContext {
         }
     }
 
-    public AbstractSqueakObject getSystemAttribute(final int index) {
+    public AbstractSqueakObject getSystemAttribute(final long index) {
         return systemAttributes.getSystemAttribute(index);
     }
 

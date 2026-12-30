@@ -157,6 +157,10 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
             // 224-254 (0-30)*256 + next byte (0-7935)
             // 255 next 4 bytes"
             final int size = bm.getIntLength();
+            if (ba.getByteLength() < size * 4L + 7 + size / 1984 * 3L) {
+                /* The byte array may be too small for the worst case, which is not checked while writing. */
+                throw PrimitiveFailed.GENERIC_ERROR;
+            }
             int i = encodeInt(size, ba, 0);
             int k = 0;
             while (k < size) {
@@ -246,7 +250,11 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
     @GenerateNodeFactory
     @SqueakPrimitive(names = "primitiveDecompressFromByteArray")
     public abstract static class PrimDecompressFromByteArrayNode extends AbstractPrimitiveNode implements Primitive3WithFallback {
-        @Specialization(guards = {"bm.isIntType()", "ba.isByteType()"})
+        private static int decodeInt(final byte[] bytes, final int i) {
+            return Byte.toUnsignedInt(bytes[i]) << 24 | Byte.toUnsignedInt(bytes[i + 1]) << 16 | Byte.toUnsignedInt(bytes[i + 2]) << 8 | Byte.toUnsignedInt(bytes[i + 3]);
+        }
+
+        @Specialization(guards = {"bm.isIntType()", "ba.isByteType()", "index > 0"})
         protected static final Object doDecompress(final Object receiver, final NativeObject bm, final NativeObject ba, final long index) {
             /**
              * <pre>
@@ -267,46 +275,59 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
              * </pre>
              */
 
+            final byte[] bytes = ba.getByteStorage();
+            final int[] words = bm.getIntStorage();
+            final int end = bytes.length;
+            if (index > end) {
+                return receiver;
+            }
             int i = (int) index - 1;
-            final int end = ba.getByteLength();
             int k = 0;
-            final int pastEnd = bm.getIntLength();
-            while (i < end) {
-                // Decode next run start N
-                int anInt = ba.getByteUnsigned(i++);
-                if (anInt > 223) {
-                    if (anInt <= 254) {
-                        anInt = ((anInt - 224) << 8) + ba.getByteUnsigned(i++);
-                    } else {
-                        anInt = ba.getByteUnsigned(i++) << 24 | ba.getByteUnsigned(i++) << 16 | ba.getByteUnsigned(i++) << 8 | ba.getByteUnsigned(i++);
-                    }
-                }
-                final long n = anInt >> 2;
-                if (k + n > pastEnd) {
-                    throw PrimitiveFailed.throwBadIndexInInterpreter();
-                }
-                switch (anInt & 3) {
-                    case 0 -> { // skip
-                    }
-                    case 1 -> { // n consecutive words of 4 bytes = the following byte
-                        final int data = ba.getByteUnsigned(i) << 24 | ba.getByteUnsigned(i) << 16 | ba.getByteUnsigned(i) << 8 | ba.getByteUnsigned(i++);
-                        for (int j = 0; j < n; j++) {
-                            bm.setInt(k++, data);
+            final int pastEnd = words.length;
+            try {
+                while (i < end) {
+                    // Decode next run start N
+                    int anInt = Byte.toUnsignedInt(bytes[i++]);
+                    if (anInt > 223) {
+                        if (anInt <= 254) {
+                            anInt = ((anInt - 224) << 8) + Byte.toUnsignedInt(bytes[i++]);
+                        } else {
+                            anInt = decodeInt(bytes, i);
+                            i += 4;
                         }
                     }
-                    case 2 -> { // n consecutive words = 4 following bytes
-                        final int data = ba.getByteUnsigned(i++) << 24 | ba.getByteUnsigned(i++) << 16 | ba.getByteUnsigned(i++) << 8 | ba.getByteUnsigned(i++);
-                        for (int j = 0; j < n; j++) {
-                            bm.setInt(k++, data);
-                        }
+                    final long n = Integer.toUnsignedLong(anInt) >>> 2;
+                    if (k + n > pastEnd) {
+                        throw PrimitiveFailed.throwBadIndexInInterpreter();
                     }
-                    case 3 -> { // n consecutive words from the data
-                        for (int m = 0; m < n; m++) {
-                            bm.setInt(k++, ba.getByteUnsigned(i++) << 24 | ba.getByteUnsigned(i++) << 16 | ba.getByteUnsigned(i++) << 8 | ba.getByteUnsigned(i++));
+                    switch (anInt & 3) {
+                        case 0 -> { // skip
                         }
+                        case 1 -> { // n consecutive words of 4 bytes = the following byte
+                            final int data = Byte.toUnsignedInt(bytes[i++]) * 0x01010101;
+                            for (int j = 0; j < n; j++) {
+                                words[k++] = data;
+                            }
+                        }
+                        case 2 -> { // n consecutive words = 4 following bytes
+                            final int data = decodeInt(bytes, i);
+                            i += 4;
+                            for (int j = 0; j < n; j++) {
+                                words[k++] = data;
+                            }
+                        }
+                        case 3 -> { // n consecutive words from the data
+                            for (int m = 0; m < n; m++) {
+                                words[k++] = decodeInt(bytes, i);
+                                i += 4;
+                            }
+                        }
+                        default -> CompilerDirectives.transferToInterpreter(); // cannot happen
                     }
-                    default -> CompilerDirectives.transferToInterpreter(); // cannot happen
                 }
+            } catch (final ArrayIndexOutOfBoundsException e) {
+                /* A run is cut off by the end of the byte array. */
+                throw PrimitiveFailed.throwBadIndexInInterpreter();
             }
             return receiver;
         }
