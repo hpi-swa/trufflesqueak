@@ -239,6 +239,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                     final int numCopied = numArgsNumCopied >> 4 & 0xF;
                     final int blockSize = getBlockSize(bc, pc++, pc++);
                     setData(currentPC, createBlock(code, pc, numArgs, numCopied, blockSize));
+                    markCreatesClosures();
                     pc += blockSize;
                     break;
                 }
@@ -662,7 +663,7 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
                         final int numCopied = numArgsNumCopied >> 4 & 0xF;
                         final Object[] copiedValues = popN(frame, sp, numCopied);
                         sp -= numCopied;
-                        push(frame, sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(currentPC), CompiledCodeObject.class), copiedValues, FrameAccess.getOrCreateContextWithFrame(frame)));
+                        push(frame, sp++, createBlockClosure(frame, ACCESS.uncheckedCast(getData(currentPC), CompiledCodeObject.class), copiedValues, FrameAccess.getOrCreateContextForClosure(frame)));
                         pc += blockSize;
                         break;
                     }

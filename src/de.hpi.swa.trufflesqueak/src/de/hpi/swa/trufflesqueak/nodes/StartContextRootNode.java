@@ -17,6 +17,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import de.hpi.swa.trufflesqueak.exceptions.ProcessSwitch;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.CannotReturnToTarget;
+import de.hpi.swa.trufflesqueak.exceptions.Returns.NonLocalReturn;
 import de.hpi.swa.trufflesqueak.exceptions.Returns.NonVirtualReturn;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
@@ -82,11 +83,21 @@ public final class StartContextRootNode extends AbstractRootNode {
                     interruptHandlerNode.execute(frame, image);
                 }
             }
-            return interpreterNode.execute(frame, initialPC, initialSP);
+            final Object result = interpreterNode.execute(frame, initialPC, initialSP);
+            if (createsClosures) {
+                FrameAccess.materializeCapturedContext(frame);
+            }
+            return result;
         } catch (final NonVirtualReturn | ProcessSwitch | CannotReturnToTarget nvr) {
             getOrCreateContextProfile.enter();
             FrameAccess.getOrCreateContextWithFrame(frame);
             throw nvr;
+        } catch (final NonLocalReturn nlr) {
+            /* Leaving the activation: a context captured by a closure needs its frame now. */
+            if (createsClosures) {
+                FrameAccess.materializeCapturedContext(frame);
+            }
+            throw nlr;
         } finally {
             if (inInterpreterOrCompilationRoot) {
                 image.exitingContext();
