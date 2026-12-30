@@ -85,7 +85,8 @@ public final class StartContextRootNode extends AbstractRootNode {
             return interpreterNode.execute(frame, initialPC, initialSP);
         } catch (final NonVirtualReturn | ProcessSwitch | CannotReturnToTarget nvr) {
             getOrCreateContextProfile.enter();
-            FrameAccess.getOrCreateContextWithFrame(frame);
+            /* The frame leaves the Truffle stack, its context continues on the heap. */
+            FrameAccess.getOrCreateContextWithFrame(frame).markAsInactiveOnTruffleStack();
             throw nvr;
         } finally {
             if (inInterpreterOrCompilationRoot) {
