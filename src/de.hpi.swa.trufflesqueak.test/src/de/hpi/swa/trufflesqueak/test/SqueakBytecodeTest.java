@@ -7,6 +7,7 @@
 package de.hpi.swa.trufflesqueak.test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
@@ -37,6 +38,7 @@ import de.hpi.swa.trufflesqueak.model.VariablePointersObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.ASSOCIATION;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.CONTEXT;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.METHOD_DICT;
+import de.hpi.swa.trufflesqueak.nodes.StartContextRootNode;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectSizeNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
@@ -828,5 +830,50 @@ public final class SqueakBytecodeTest extends AbstractSqueakTestCaseWithDummyIma
         final CompiledCodeObject block = ((BlockClosureObject) runMethod(method, 1L)).getCompiledBlock();
         // Closures loaded from an image or given a new start pc must use the same shadow block.
         assertSame(block, method.getOrCreateShadowBlock(block.getOuterMethodStartPC()));
+    }
+
+    @Test
+    public void testTrivialCode() {
+        assertTrue(isTrivial(0x70, 0x7C)); // ^ self
+        assertTrue(isTrivial(0x00, 0x7C)); // ^ instVar0
+        assertTrue(isTrivial(0x10, 0x60, 0x78)); // instVar0 := arg
+        assertTrue(isTrivial(0x80, 0x40, 0x7C)); // ^ arg, with an extended push
+        assertTrue(isTrivial(0x10, 0x76, 0xB0, 0x7C)); // ^ arg + 1
+        assertTrue(isTrivial(0x10, 0x73, 0xC6, 0x7C)); // ^ arg == nil
+        assertTrue(isTrivial(0x71, 0x98, 0x7A, 0x79)); // true ifTrue: [^ false]. ^ true
+        assertTrue(isTrivial(0xA4, 0x00, 0x78)); // long jump forward
+
+        assertFalse(isTrivial(0x70, 0xD0, 0x7C)); // send
+        assertFalse(isTrivial(0x10, 0x76, 0xB8, 0x7C)); // special selector without fast path
+        assertFalse(isTrivial(0x89, 0x7C)); // ^ thisContext
+        assertFalse(isTrivial(0x8A, 0x00, 0x7C)); // ^ Array new: 0
+        assertFalse(isTrivial(0x70, 0x87, 0xA3, 0xFC, 0x78)); // long jump backward
+        assertFalse(isTrivial(0x70, 0x88, 0x87, 0x88, 0x87, 0x88, 0x87, 0x88, 0x87, 0x88, 0x87, 0x88, 0x87, 0x88, 0x87, 0x88, 0x87, 0x7C)); // too long
+    }
+
+    @Test
+    public void testTrivialCodeStaysTrivialOnFastPath() {
+        final CompiledCodeObject method = makeMethod(makeHeaderWord(1, 1, 2, false, false), new Object[0], 0x10, 0x76, 0xB0, 0x7C); // ^ arg + 1
+        assertEquals(3L, runMethod(method, NilObject.SINGLETON, 2L));
+        assertTrue(isTrivial(method));
+    }
+
+    @Test
+    public void testTrivialShadowBlocks() {
+        // ^ [ :arg1 :arg2 | arg1 + arg2 ]
+        final CompiledCodeObject method = makeMethod(2, new Object[]{NilObject.SINGLETON, NilObject.SINGLETON}, 0x8F, 0x02, 0x00, 0x04, 0x10, 0x11, 0xB0, 0x7D, 0x7C);
+        assertFalse(isTrivial(method));
+        assertTrue(isTrivial(((BlockClosureObject) runMethod(method, 1L)).getCompiledBlock()));
+        // ^ [ ^ self ], with a non-local return
+        final CompiledCodeObject methodWithReturn = makeMethod(2, new Object[]{NilObject.SINGLETON, NilObject.SINGLETON}, 0x8F, 0x00, 0x00, 0x02, 0x70, 0x7C, 0x7C);
+        assertFalse(isTrivial(((BlockClosureObject) runMethod(methodWithReturn, 1L)).getCompiledBlock()));
+    }
+
+    private static boolean isTrivial(final int... intbytes) {
+        return isTrivial(makeMethod(makeHeaderWord(1, 1, 2, false, false), new Object[0], intbytes));
+    }
+
+    private static boolean isTrivial(final CompiledCodeObject code) {
+        return ((StartContextRootNode) code.getCallTarget().getRootNode()).isTrivial();
     }
 }

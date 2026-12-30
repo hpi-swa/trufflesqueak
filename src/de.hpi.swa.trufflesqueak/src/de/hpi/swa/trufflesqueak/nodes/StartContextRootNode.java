@@ -149,7 +149,7 @@ public final class StartContextRootNode extends AbstractRootNode {
      * inlining budget.
      */
     @Override
-    protected boolean isTrivial() {
+    public boolean isTrivial() {
         /* Not if the interpreter node is wrapped for instrumentation. */
         return interpreterNode instanceof final AbstractInterpreterNode node && node.isTrivial();
     }

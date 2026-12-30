@@ -1158,7 +1158,53 @@ public final class InterpreterV3PlusClosuresNode extends AbstractInterpreterNode
 
     @Override
     protected int[] findTrivialSendPCsOrNull(final byte[] bc, final int startPC, final int endPC) {
-        return null; // not yet supported for this bytecode set
+        int[] sendPCs = NO_PCS;
+        int maxJumpTargetPC = startPC;
+        int pc = startPC;
+        while (pc < endPC) {
+            final int b = getUnsignedInt(bc, pc);
+            final boolean isTrivial;
+            int numBytes = 1;
+            if (b <= BC.PUSH_RCVR_VAR_F) {
+                isTrivial = isReceiverVariableAccessTrivial(false);
+            } else if (BC.POP_INTO_RCVR_VAR_0 <= b && b <= BC.POP_INTO_RCVR_VAR_7) {
+                isTrivial = isReceiverVariableAccessTrivial(true);
+            } else if (b == BC.EXTENDED_PUSH) {
+                isTrivial = variableType(bc[pc + 1]) != 0 || isReceiverVariableAccessTrivial(false);
+                numBytes = 2;
+            } else if (b == BC.EXTENDED_STORE || b == BC.EXTENDED_POP) {
+                /* Not for literal variables. */
+                final byte type = variableType(bc[pc + 1]);
+                isTrivial = type == 1 || type == 0 && isReceiverVariableAccessTrivial(true);
+                numBytes = 2;
+            } else if (BC.RETURN_RECEIVER <= b && b <= BC.RETURN_TOP_FROM_BLOCK) {
+                /* A method return in a block is a non-local return. */
+                isTrivial = isBlock == (b == BC.RETURN_TOP_FROM_BLOCK);
+                if (isTrivial && maxJumpTargetPC <= pc) {
+                    /* The end of the code. */
+                    return sendPCs;
+                }
+            } else if (BC.SHORT_UJUMP_0 <= b && b <= BC.SHORT_CJUMP_FALSE_7) {
+                isTrivial = true;
+                maxJumpTargetPC = Math.max(maxJumpTargetPC, pc + 1 + calculateShortOffset(b));
+            } else if (BC.LONG_UJUMP_0 <= b && b <= BC.LONG_CJUMP_FALSE_3) {
+                /* The first four jump backward. */
+                isTrivial = b >= BC.LONG_UJUMP_4;
+                numBytes = 2;
+                maxJumpTargetPC = Math.max(maxJumpTargetPC, pc + 2 + ((b >= BC.LONG_CJUMP_TRUE_0 ? b & 3 : (b & 7) - 4) << 8) + getUnsignedInt(bc, pc + 1));
+            } else if (isFastPathedMessageSend(b)) {
+                sendPCs = appendPC(sendPCs, pc);
+                isTrivial = true;
+            } else {
+                isTrivial = b <= BC.PUSH_CONSTANT_TWO || b == BC.POP_STACK || b == BC.DUPLICATE_TOP || //
+                                b == BC.BYTECODE_PRIM_IDENTICAL || b == BC.BYTECODE_PRIM_CLASS || b == BC.BYTECODE_PRIM_NOT_IDENTICAL;
+            }
+            if (!isTrivial) {
+                return null;
+            }
+            pc += numBytes;
+        }
+        return sendPCs;
     }
 
     static class BC {
