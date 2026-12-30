@@ -169,6 +169,24 @@ public final class BecomeOneWayTest extends AbstractSqueakTestCaseWithImage {
     }
 
     @Test
+    public void testForwardedObjectsReadByRunningCode() {
+        // The same send sites read A from the heap before and after it is forwarded to B.
+        assertEquals(BooleanObject.TRUE, evaluate("""
+                        | a b holder assoc block sum |
+                        a := OrderedCollection with: 1.
+                        b := OrderedCollection with: 100.
+                        holder := { a }.
+                        assoc := #key -> a.
+                        block := [:x :y | x value first + y first first ].
+                        sum := 0.
+                        1 to: 1000 do: [:i | sum := sum + (block value: assoc value: holder) ].
+                        a becomeForward: b.
+                        1 to: 1000 do: [:i | sum := sum + (block value: assoc value: holder) ].
+                        sum = 202000 and: [ assoc value == b and: [ holder first == b and: [ a == b ] ] ]
+                        """));
+    }
+
+    @Test
     public void testForwardedObjectsInArrays() {
         final AbstractSqueakObjectWithClassAndHash a = newDummyObject();
         final AbstractSqueakObjectWithClassAndHash b = newDummyObject();
