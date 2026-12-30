@@ -245,6 +245,10 @@ public final class SqueakPrimitiveTest extends AbstractSqueakTestCaseWithDummyIm
         assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'a', string, 8L));
         assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'a', string, 1L << 40));
         assertEquals(0L, node.execute(null, NilObject.SINGLETON, (long) 'z', string, 1L));
+        /* Values that do not fit into a byte must not be truncated. */
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, 256L + 'a', string, 1L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, 'a' - 256L, string, 1L));
+        assertEquals(0L, node.execute(null, NilObject.SINGLETON, -1L, string, 1L));
     }
 
     @Test

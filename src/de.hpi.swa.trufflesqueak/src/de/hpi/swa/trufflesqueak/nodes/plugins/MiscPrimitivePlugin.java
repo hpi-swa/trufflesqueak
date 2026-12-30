@@ -481,7 +481,8 @@ public final class MiscPrimitivePlugin extends AbstractPrimitiveFactoryHolder {
                         @Cached final InlinedBranchProfile foundProfile,
                         @Cached final InlinedBranchProfile notFoundProfile) {
             final byte[] bytes = string.getByteStorage();
-            final int index = start > bytes.length ? -1 : ArrayUtils.indexOf(bytes, (int) start - 1, bytes.length, (byte) value);
+            /* Values that do not fit into a byte cannot be found. */
+            final int index = start > bytes.length || value != (value & 0xFF) ? -1 : ArrayUtils.indexOf(bytes, (int) start - 1, bytes.length, (byte) value);
             if (index >= 0) {
                 foundProfile.enter(node);
                 return index + 1;
