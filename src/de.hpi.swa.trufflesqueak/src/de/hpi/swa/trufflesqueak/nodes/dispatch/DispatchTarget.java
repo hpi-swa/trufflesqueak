@@ -10,6 +10,7 @@ import java.util.Arrays;
 
 import com.oracle.truffle.api.Assumption;
 
+import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject.DispatchFailureResult;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
@@ -17,15 +18,19 @@ import de.hpi.swa.trufflesqueak.model.NativeObject;
 
 /**
  * What a method lookup resolves to, independent of the receiver class it started from. Two
- * receiver classes with the same {@link DispatchTarget} can share one direct dispatch node.
+ * receiver classes with the same {@link DispatchTarget} can share one direct dispatch node. A
+ * failed lookup is the exception: its messages record the classes that the lookup passes started
+ * in, so that receiver classes only share a {@link Kind#MESSAGE_FALLBACK} target if these classes
+ * are the same.
  *
  * @param kind how the target is called
- * @param method the method to call ({@code null} for {@link Kind#BAD_ARGUMENTS})
+ * @param method the method to call ({@code null} for {@link Kind#BAD_ARGUMENTS},
+ *            {@link Kind#UNRESOLVED_FALLBACK}, and {@link Kind#OBJECT_AS_METHOD})
  * @param targetObject the object used as method for {@link Kind#OBJECT_AS_METHOD}, otherwise
  *            {@code null}
  * @param lookupClasses the lookup classes of the messages to create for
- *            {@link Kind#MESSAGE_FALLBACK} (see {@link DispatchFailureResult}), otherwise
- *            {@code null}
+ *            {@link Kind#MESSAGE_FALLBACK} (see {@link DispatchFailureResult}), the starting class
+ *            for {@link Kind#UNRESOLVED_FALLBACK}, otherwise {@code null}
  */
 record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject, ClassObject[] lookupClasses) {
     enum Kind {
@@ -35,6 +40,16 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
         BAD_ARGUMENTS,
         /** The lookup failed, {@code method} is {@code doesNotUnderstand:} or {@code cannotInterpret:}. */
         MESSAGE_FALLBACK,
+        /**
+         * The lookup failed, {@code method} is the method of the DNU shortcut for the number of
+         * arguments of the send. It is called without a message, so there are no lookup classes.
+         */
+        SHORTCUT_FALLBACK,
+        /**
+         * The lookup failed at a send site that does not know its number of arguments while DNU
+         * shortcuts are configured. Whether a shortcut applies is only known when called.
+         */
+        UNRESOLVED_FALLBACK,
         /** The lookup found a non-method object to invoke via {@code run:with:in:}. */
         OBJECT_AS_METHOD
     }
@@ -51,6 +66,21 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
      *            caller checks the number of arguments itself
      */
     static DispatchTarget resolve(final NativeObject selector, final ClassObject lookupClass, final Object lookupResult, final int expectedNumArgs, final boolean canPrimFail) {
+        return resolve(selector, lookupClass, lookupResult, expectedNumArgs, canPrimFail, true);
+    }
+
+    /**
+     * Resolves the result of looking up {@code selector} in {@code lookupClass}.
+     *
+     * @param expectedNumArgs the number of arguments of the send, or {@link #ANY_NUM_ARGS} if the
+     *            caller checks the number of arguments itself
+     * @param allowShortcuts whether a failed lookup may use a DNU shortcut. Must be {@code false}
+     *            if the lookup does not start in the class of the receiver (super sends): a
+     *            shortcut drops the lookup class, which the image needs to send the message again
+     *            (see {@code Message>>sentTo:}).
+     */
+    static DispatchTarget resolve(final NativeObject selector, final ClassObject lookupClass, final Object lookupResult, final int expectedNumArgs, final boolean canPrimFail,
+                    final boolean allowShortcuts) {
         if (lookupResult instanceof final CompiledCodeObject lookupMethod) {
             if (expectedNumArgs == ANY_NUM_ARGS || lookupMethod.getNumArgs() == expectedNumArgs) {
                 return new DispatchTarget(Kind.METHOD, lookupMethod, null, null);
@@ -61,8 +91,7 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
                 return new DispatchTarget(Kind.METHOD, lookupMethod, null, null);
             }
         } else if (lookupResult == null) {
-            final DispatchFailureResult failure = lookupClass.resolveDispatchFailure(selector);
-            return new DispatchTarget(Kind.MESSAGE_FALLBACK, failure.fallbackMethod(), null, failure.lookupClasses());
+            return forDispatchFailure(selector, lookupClass, expectedNumArgs, allowShortcuts);
         } else {
             return new DispatchTarget(Kind.OBJECT_AS_METHOD, null, lookupResult, null);
         }
@@ -80,10 +109,30 @@ record DispatchTarget(Kind kind, CompiledCodeObject method, Object targetObject,
         return new DispatchTarget(Kind.METHOD, method, null, null);
     }
 
+    private static DispatchTarget forDispatchFailure(final NativeObject selector, final ClassObject lookupClass, final int numArgs, final boolean allowShortcuts) {
+        final int arity;
+        if (!allowShortcuts || numArgs > SqueakImageContext.MAX_DNU_SHORTCUT_ARITY) {
+            arity = DispatchFailureResult.NO_SHORTCUTS;
+        } else if (numArgs != ANY_NUM_ARGS) {
+            arity = numArgs;
+        } else if (lookupClass.getDNUShortcutArityMask() != 0) {
+            /* The shortcut depends on the number of arguments, which is only known when called. */
+            return new DispatchTarget(Kind.UNRESOLVED_FALLBACK, null, null, new ClassObject[]{lookupClass});
+        } else {
+            arity = DispatchFailureResult.NO_SHORTCUTS;
+        }
+        final DispatchFailureResult result = lookupClass.resolveDispatchFailure(selector, arity);
+        if (result.isShortcut()) {
+            return new DispatchTarget(Kind.SHORTCUT_FALLBACK, result.fallbackMethod(), null, null);
+        } else {
+            return new DispatchTarget(Kind.MESSAGE_FALLBACK, result.fallbackMethod(), null, result.lookupClasses());
+        }
+    }
+
     /**
      * Assumptions for calling this target, independent of how it was looked up. Fallback methods
-     * ({@code doesNotUnderstand:}, {@code cannotInterpret:}, {@code run:with:in:}) are called
-     * directly as well, so their call targets must be stable, too.
+     * ({@code doesNotUnderstand:}, {@code cannotInterpret:}, DNU shortcuts) are called directly as
+     * well, so their call targets must be stable, too.
      */
     Assumption[] createTargetAssumptions() {
         return method != null ? new Assumption[]{method.getCallTargetStable()} : NO_ASSUMPTIONS;

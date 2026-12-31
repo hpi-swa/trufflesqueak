@@ -28,6 +28,7 @@ import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateNodeFactory;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NodeFactory;
+import com.oracle.truffle.api.dsl.NonIdempotent;
 import com.oracle.truffle.api.dsl.ReportPolymorphism.Megamorphic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.MaterializedFrame;
@@ -477,7 +478,7 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
             if (inheritsFromNode.execute(node, receiver, lookupClass)) {
                 final Object lookupResult = getContext(node).lookup(lookupClass, selector);
                 final Object[] argumentArray = getObjectArrayNode.execute(node, arguments);
-                return dispatchNode.execute(frame, true, selector, receiver, argumentArray, lookupClass, lookupResult);
+                return dispatchNode.executeInClass(frame, true, selector, receiver, argumentArray, lookupClass, lookupResult);
             } else {
                 throw PrimitiveFailed.throwBadArgumentInInterpreter();
             }
@@ -498,19 +499,39 @@ public final class ControlPrimitives extends AbstractPrimitiveFactoryHolder {
 
         protected abstract Object execute(VirtualFrame frame, ClassObject lookupClass, Object receiver, Object[] arguments);
 
-        @Specialization(guards = "lookupClass == cachedLookupClass", assumptions = {"cachedLookupClass.getClassHierarchyAndMethodDictStable()",
+        protected static final boolean hasShortcutFallback(final NativeObject selector, final ClassObject lookupClass) {
+            return DispatchDirectNaryNode.hasShortcutFallback(selector, lookupClass);
+        }
+
+        @NonIdempotent
+        protected final boolean isSameClass(final Object receiver, final ClassObject expectedClass) {
+            return DispatchDirectNaryNode.isSameLookupClass(this, receiver, expectedClass);
+        }
+
+        @Specialization(guards = {"lookupClass == cachedLookupClass", "!hasShortcutFallback"}, assumptions = {"cachedLookupClass.getClassHierarchyAndMethodDictStable()",
                         "dispatchDirectNode.getAssumptions()"}, limit = "3")
         protected static final Object doCached(final VirtualFrame frame, @SuppressWarnings("unused") final ClassObject lookupClass, final Object receiver, final Object[] arguments,
                         @SuppressWarnings("unused") @Cached("lookupClass") final ClassObject cachedLookupClass,
-                        @Cached("create(selector, cachedLookupClass)") final DispatchDirectNaryNode dispatchDirectNode) {
+                        @SuppressWarnings("unused") @Cached("hasShortcutFallback(selector, cachedLookupClass)") final boolean hasShortcutFallback,
+                        @Cached("create(selector, cachedLookupClass, true, false)") final DispatchDirectNaryNode dispatchDirectNode) {
+            return dispatchDirectNode.executeWithCheckedArguments(frame, receiver, arguments);
+        }
+
+        @Specialization(guards = {"lookupClass == cachedLookupClass", "hasShortcutFallback", "isSameClass(receiver, cachedLookupClass) == cachedAllowShortcuts"}, assumptions = {
+                        "cachedLookupClass.getClassHierarchyAndMethodDictStable()", "dispatchDirectNode.getAssumptions()"}, limit = "3")
+        protected static final Object doCachedWithShortcuts(final VirtualFrame frame, @SuppressWarnings("unused") final ClassObject lookupClass, final Object receiver, final Object[] arguments,
+                        @SuppressWarnings("unused") @Cached("lookupClass") final ClassObject cachedLookupClass,
+                        @SuppressWarnings("unused") @Cached("hasShortcutFallback(selector, cachedLookupClass)") final boolean hasShortcutFallback,
+                        @SuppressWarnings("unused") @Cached("isSameClass(receiver, cachedLookupClass)") final boolean cachedAllowShortcuts,
+                        @Cached("create(selector, cachedLookupClass, true, cachedAllowShortcuts)") final DispatchDirectNaryNode dispatchDirectNode) {
             return dispatchDirectNode.executeWithCheckedArguments(frame, receiver, arguments);
         }
 
         @Megamorphic
-        @Specialization(replaces = "doCached")
+        @Specialization(replaces = {"doCached", "doCachedWithShortcuts"})
         protected final Object doIndirect(final VirtualFrame frame, final ClassObject lookupClass, final Object receiver, final Object[] arguments,
                         @Cached final DispatchResolvedNaryNode dispatchNode) {
-            return dispatchNode.execute(frame, true, selector, receiver, arguments, lookupClass, getContext().lookup(lookupClass, selector));
+            return dispatchNode.executeInClass(frame, true, selector, receiver, arguments, lookupClass, getContext().lookup(lookupClass, selector));
         }
     }
 
