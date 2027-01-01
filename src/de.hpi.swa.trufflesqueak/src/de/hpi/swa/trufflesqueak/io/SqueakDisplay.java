@@ -906,12 +906,10 @@ public final class SqueakDisplay {
 
     @TruffleBoundary
     public void resizeTo(final int newWidth, final int newHeight) {
-        synchronized (this) {
-            width = newWidth;
-            height = newHeight;
-            clampDamageToBounds();
-        }
-
+        /*
+         * Only the window changes here. The display bitmap keeps its size until the image notices
+         * the new window size and installs a new one (see #open).
+         */
         final WindowMetrics metrics = windowMetrics;
         final int targetLogicalWidth = metrics.logicalWidth(newWidth);
         final int targetLogicalHeight = metrics.logicalHeight(newHeight);
@@ -925,8 +923,6 @@ public final class SqueakDisplay {
         if (!isNull(window)) {
             runOnMainThread(resizeTask, MemorySegment.NULL);
         }
-
-        fullDamage();
     }
 
     @TruffleBoundary
