@@ -708,19 +708,18 @@ public final class SqueakDisplay {
                 return;
             }
 
-            // Spatial Synchronization: Spin briefly, then wait if trying to overwrite pixels currently uploading
-            int spinCount = 0;
-            while (isUploading && intersects(safeLeft, safeTop, safeRight, safeBottom, activeUploadLeft, activeUploadTop, activeUploadRight, activeUploadBottom)) {
-                if (spinCount < 1000) {
-                    Thread.onSpinWait();
-                    spinCount++;
-                } else {
-                    try {
-                        this.wait();
-                    } catch (final InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    }
+            /*
+             * Spatial Synchronization: Wait if trying to overwrite pixels currently uploading. A
+             * changed layout rewrites the whole staging buffer, so it conflicts with any upload.
+             * Spinning would not help: the main thread needs this monitor to finish its upload.
+             */
+            final boolean isLayoutChange = stagingArena == null || stagingPitchBytes != (long) currentWidth * Integer.BYTES || stagingHeight != currentHeight;
+            while (isUploading && (isLayoutChange || intersects(safeLeft, safeTop, safeRight, safeBottom, activeUploadLeft, activeUploadTop, activeUploadRight, activeUploadBottom))) {
+                try {
+                    this.wait();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
             }
 
