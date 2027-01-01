@@ -318,13 +318,19 @@ public final class SqueakDisplay {
             return;
         }
 
-        if (!isNull(cursor)) {
-            SDL_DestroyCursor(cursor);
-            cursor = MemorySegment.NULL;
-        }
+        /*
+         * The previous cursor is destroyed only after its replacement is active: SDL switches to
+         * the default cursor when the active cursor is destroyed, which shows up as flicker.
+         */
+        final MemorySegment oldCursor = cursor;
 
         if (isBlankMaskedCursor(data)) {
-            checkSdlError(SDL_HideCursor());
+            cursor = MemorySegment.NULL;
+            try {
+                checkSdlError(SDL_HideCursor());
+            } finally {
+                destroyCursor(oldCursor);
+            }
             return;
         }
 
@@ -397,9 +403,11 @@ public final class SqueakDisplay {
             }
 
             cursor = checkSdlError(SDL_CreateColorCursor(surface, data.offsetX, data.offsetY));
-            if (!isNull(cursor)) {
+            try {
                 checkSdlError(SDL_SetCursor(cursor));
                 checkSdlError(SDL_ShowCursor());
+            } finally {
+                destroyCursor(oldCursor);
             }
         } finally {
             SDL_DestroySurface(surface);
@@ -441,6 +449,12 @@ public final class SqueakDisplay {
     public static SqueakDisplay create(final SqueakImageContext image) {
         CompilerAsserts.neverPartOfCompilation();
         return new SqueakDisplay(image);
+    }
+
+    private static void destroyCursor(final MemorySegment cursor) {
+        if (!isNull(cursor)) {
+            SDL_DestroyCursor(cursor);
+        }
     }
 
     private static boolean isBlankMaskedCursor(final CursorData data) {
