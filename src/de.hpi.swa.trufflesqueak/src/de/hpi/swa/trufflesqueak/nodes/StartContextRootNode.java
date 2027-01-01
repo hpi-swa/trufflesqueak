@@ -25,6 +25,7 @@ import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
 import de.hpi.swa.trufflesqueak.model.layout.ObjectLayouts.PROCESS;
 import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.AbstractPointersObjectWriteNode;
+import de.hpi.swa.trufflesqueak.nodes.interpreter.AbstractInterpreterNode;
 import de.hpi.swa.trufflesqueak.nodes.interrupts.CheckForInterruptsNode.CheckForInterruptsQuickNode;
 import de.hpi.swa.trufflesqueak.shared.SqueakLanguageConfig;
 import de.hpi.swa.trufflesqueak.util.FrameAccess;
@@ -140,6 +141,17 @@ public final class StartContextRootNode extends AbstractRootNode {
         for (int i = 0; i < numTempSlots; i++) {
             frame.setObjectStatic(slotIndex++, NilObject.SINGLETON);
         }
+    }
+
+    /*
+     * Tell Truffle about methods and blocks that are cheaper to inline than to call. The first tier
+     * only inlines such trivial call targets, and the last tier inlines them regardless of its
+     * inlining budget.
+     */
+    @Override
+    public boolean isTrivial() {
+        /* Not if the interpreter node is wrapped for instrumentation. */
+        return interpreterNode instanceof final AbstractInterpreterNode node && node.isTrivial();
     }
 
     @Override

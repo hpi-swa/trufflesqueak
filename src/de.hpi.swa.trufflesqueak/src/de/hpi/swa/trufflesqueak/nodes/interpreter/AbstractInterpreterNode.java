@@ -6,6 +6,8 @@
  */
 package de.hpi.swa.trufflesqueak.nodes.interpreter;
 
+import java.util.Arrays;
+
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
@@ -53,6 +55,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.Abst
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0Node;
 import de.hpi.swa.trufflesqueak.nodes.accessing.SqueakObjectAt0NodeGen;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractDispatchNode;
+import de.hpi.swa.trufflesqueak.nodes.dispatch.AbstractSendNode;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector0Node.Dispatch0Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector1Node.Dispatch1Node;
 import de.hpi.swa.trufflesqueak.nodes.dispatch.DispatchSelector2Node.Dispatch2Node;
@@ -89,9 +92,24 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
     private static final short FOLLOW_OBJECT = 1 << 12;
     private static final short FOLLOW_OTHER = 1 << 13;
 
+    /*
+     * The longest code (in bytes) that can be trivial. Almost all code without sends and loops is
+     * shorter, and the limit keeps the graphs of trivial code small.
+     */
+    private static final int MAX_TRIVIAL_BYTES = 16;
+    protected static final int[] NO_PCS = new int[0];
+    private static final byte RECEIVER_ACCESS_UNKNOWN = 0;
+    private static final byte RECEIVER_ACCESS_READ_WRITE = 1;
+    private static final byte RECEIVER_ACCESS_READ = 2;
+    private static final byte RECEIVER_ACCESS_NONE = 3;
+
     protected final CompiledCodeObject code;
     protected final boolean isBlock;
     private final boolean modifiesContext;
+    /* Only for findTrivialSendPCsOrNull(), which runs when this node is created. */
+    private byte receiverVariableAccess;
+    /* The pcs to check in isTrivial(), null if this code is not trivial. */
+    private int[] trivialSendPCs;
 
     @CompilationFinal(dimensions = 1) private final Object[] data;
     @CompilationFinal(dimensions = 1) private final short[] profiles;
@@ -107,6 +125,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         profiles = new short[endPC];
         final boolean hasPotentialContextIVStore = processBytecode(image, startPC, endPC);
         modifiesContext = couldMutateContextVariables(hasPotentialContextIVStore);
+        trivialSendPCs = findTrivialSendPCsOrNull(startPC, endPC);
     }
 
     @SuppressWarnings("this-escape")
@@ -121,6 +140,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
         data = new Object[endPC];
         profiles = new short[endPC];
         processBytecode(code.getSqueakClass().getImage(), startPC, endPC);
+        trivialSendPCs = findTrivialSendPCsOrNull(startPC, endPC);
         osrMetadata = null;
     }
 
@@ -669,6 +689,90 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
 
     protected final void setData(final long pc, final Object value) {
         UnsafeUtils.putObject(data, pc, value);
+    }
+
+    /**
+     * Returns true if this code is cheaper to inline than to call (see RootNode#isTrivial()): it is
+     * short and only pushes, stores, pops, returns to its caller, jumps forward, and uses special
+     * selectors with fast paths. Truffle requires trivial code to be free of calls after partial
+     * evaluation, so code with a special selector that has left its fast path is no longer trivial.
+     * Once this returns false, it never returns true again. Called by compiler threads.
+     */
+    public final boolean isTrivial() {
+        final int[] sendPCs = trivialSendPCs;
+        if (sendPCs == null) {
+            return false;
+        }
+        for (final int pc : sendPCs) {
+            if (!(data[pc] instanceof final AbstractSendNode sendNode && sendNode.hasNoTargets())) {
+                trivialSendPCs = null;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int[] findTrivialSendPCsOrNull(final int startPC, final int endPC) {
+        if (endPC - startPC > MAX_TRIVIAL_BYTES || !code.isShadowBlock() && code.hasPrimitive()) {
+            return null;
+        }
+        return findTrivialSendPCsOrNull(code.getBytes(), startPC, endPC);
+    }
+
+    /**
+     * Returns the pcs of the special selectors with fast paths if all bytecodes from startPC to
+     * endPC are trivial (see {@link #isTrivial()}), null otherwise.
+     */
+    protected abstract int[] findTrivialSendPCsOrNull(byte[] bc, int startPC, int endPC);
+
+    protected static final int[] appendPC(final int[] pcs, final int pc) {
+        final int[] newPCs = Arrays.copyOf(pcs, pcs.length + 1);
+        newPCs[pcs.length] = pc;
+        return newPCs;
+    }
+
+    /**
+     * Returns true if reading (or storing into) the instance variables of the receiver is trivial.
+     * Accessing the instance variables of contexts and storing into those of classes is not (e.g.,
+     * changing the format or the method dictionary of a class invalidates assumptions and flushes
+     * caches).
+     */
+    protected final boolean isReceiverVariableAccessTrivial(final boolean store) {
+        if (receiverVariableAccess == RECEIVER_ACCESS_UNKNOWN) {
+            receiverVariableAccess = determineReceiverVariableAccess();
+        }
+        return store ? receiverVariableAccess == RECEIVER_ACCESS_READ_WRITE : receiverVariableAccess != RECEIVER_ACCESS_NONE;
+    }
+
+    private byte determineReceiverVariableAccess() {
+        final ClassObject methodClass = code.getMethod().getMethodClassOrNullSlow();
+        if (methodClass == null) {
+            return RECEIVER_ACCESS_NONE;
+        }
+        final SqueakImageContext image = methodClass.getImage();
+        if (sharesInstanceVariables(methodClass, image.methodContextClass)) {
+            return RECEIVER_ACCESS_NONE;
+        } else if (sharesInstanceVariables(methodClass, image.metaClass)) {
+            return RECEIVER_ACCESS_READ;
+        } else {
+            return RECEIVER_ACCESS_READ_WRITE;
+        }
+    }
+
+    /**
+     * Returns true if the methods of methodClass can access instance variables of the instances of
+     * specialClass or of one of its subclasses: both have a superclass with instance variables in
+     * common (e.g., Class and Metaclass have ClassDescription).
+     */
+    private static boolean sharesInstanceVariables(final ClassObject methodClass, final ClassObject specialClass) {
+        for (ClassObject current = methodClass; current != null && current.getBasicInstanceSize() > 0; current = current.getSuperclassOrNull()) {
+            for (ClassObject special = specialClass; special != null && special.getBasicInstanceSize() > 0; special = special.getSuperclassOrNull()) {
+                if (current == special) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public final void visitDataNodes(final NodeVisitor nodeVisitor) {
