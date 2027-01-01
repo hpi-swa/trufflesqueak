@@ -20,6 +20,8 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.logging.Level;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 
 final class SqueakTCPSocket extends SqueakSocket {
@@ -386,6 +388,7 @@ final class SqueakTCPSocket extends SqueakSocket {
     }
 
     @Override
+    @TruffleBoundary
     protected void close() throws IOException {
         peekedByte = -1; // Reset peek state on close
         if (serverChannel != null) {

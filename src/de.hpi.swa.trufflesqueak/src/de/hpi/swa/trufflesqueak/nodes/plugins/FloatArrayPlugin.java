@@ -48,9 +48,7 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         protected static final NativeObject doAdd(final NativeObject receiver, final NativeObject floatArray) {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
-            for (int i = 0; i < ints1.length; i++) {
-                ints1[i] = Float.floatToRawIntBits(Float.intBitsToFloat(ints1[i]) + Float.intBitsToFloat(ints2[i]));
-            }
+            FloatVectors.add(ints1, ints2);
             return receiver;
         }
 
@@ -63,8 +61,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isIntType()"})
         protected static final NativeObject doAdd(final NativeObject receiver, final double scalarValue) {
             final int[] ints = receiver.getIntStorage();
-            for (int i = 0; i < ints.length; i++) {
-                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) + scalarValue));
+            final float floatValue = (float) scalarValue;
+            if (floatValue == scalarValue) {
+                /* The float result is the double result rounded to float if the scalar is a float. */
+                FloatVectors.add(ints, floatValue);
+            } else {
+                for (int i = 0; i < ints.length; i++) {
+                    ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) + scalarValue));
+                }
             }
             return receiver;
         }
@@ -135,14 +139,10 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
             /* "Check if any of the argument's values is zero". */
-            for (final int value : ints2) {
-                if (Float.intBitsToFloat(value) == 0) {
-                    throw PrimitiveFailed.andTransferToInterpreter();
-                }
+            if (FloatVectors.anyZero(ints2)) {
+                throw PrimitiveFailed.andTransferToInterpreter();
             }
-            for (int i = 0; i < ints1.length; i++) {
-                ints1[i] = Float.floatToRawIntBits(Float.intBitsToFloat(ints1[i]) / Float.intBitsToFloat(ints2[i]));
-            }
+            FloatVectors.div(ints1, ints2);
             return receiver;
         }
 
@@ -157,8 +157,13 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final int[] ints = receiver.getIntStorage();
             /* Like the OpenSmalltalk VM, multiply by the reciprocal. */
             final double inverse = 1.0 / scalarValue;
-            for (int i = 0; i < ints.length; i++) {
-                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) * inverse));
+            final float floatInverse = (float) inverse;
+            if (floatInverse == inverse) {
+                FloatVectors.mul(ints, floatInverse);
+            } else {
+                for (int i = 0; i < ints.length; i++) {
+                    ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) * inverse));
+                }
             }
             return receiver;
         }
@@ -191,13 +196,7 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
             if (words1.length != words2.length) {
                 return BooleanObject.FALSE;
             }
-            /* Compare float values (e.g. 0.0 = -0.0 and NaN ~= NaN), not their bits. */
-            for (int i = 0; i < words1.length; i++) {
-                if (Float.intBitsToFloat(words1[i]) != Float.intBitsToFloat(words2[i])) {
-                    return BooleanObject.FALSE;
-                }
-            }
-            return BooleanObject.TRUE;
+            return BooleanObject.wrap(FloatVectors.equal(words1, words2));
         }
 
         /*
@@ -252,9 +251,7 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
 
-            for (int i = 0; i < ints1.length; i++) {
-                ints1[i] = Float.floatToRawIntBits(Float.intBitsToFloat(ints1[i]) * Float.intBitsToFloat(ints2[i]));
-            }
+            FloatVectors.mul(ints1, ints2);
             return receiver;
         }
 
@@ -267,8 +264,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isIntType()"})
         protected static final NativeObject doMul(final NativeObject receiver, final double scalarValue) {
             final int[] ints = receiver.getIntStorage();
-            for (int i = 0; i < ints.length; i++) {
-                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) * scalarValue));
+            final float floatValue = (float) scalarValue;
+            if (floatValue == scalarValue) {
+                /* The float result is the double result rounded to float if the scalar is a float. */
+                FloatVectors.mul(ints, floatValue);
+            } else {
+                for (int i = 0; i < ints.length; i++) {
+                    ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) * scalarValue));
+                }
             }
             return receiver;
         }
@@ -309,9 +312,7 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
             final int[] ints1 = receiver.getIntStorage();
             final int[] ints2 = floatArray.getIntStorage();
 
-            for (int i = 0; i < ints1.length; i++) {
-                ints1[i] = Float.floatToRawIntBits(Float.intBitsToFloat(ints1[i]) - Float.intBitsToFloat(ints2[i]));
-            }
+            FloatVectors.sub(ints1, ints2);
             return receiver;
         }
 
@@ -324,8 +325,14 @@ public class FloatArrayPlugin extends AbstractPrimitiveFactoryHolder {
         @Specialization(guards = {"receiver.isIntType()"})
         protected static final NativeObject doSub(final NativeObject receiver, final double scalarValue) {
             final int[] ints = receiver.getIntStorage();
-            for (int i = 0; i < ints.length; i++) {
-                ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) - scalarValue));
+            final float floatValue = (float) scalarValue;
+            if (floatValue == scalarValue) {
+                /* The float result is the double result rounded to float if the scalar is a float. */
+                FloatVectors.sub(ints, floatValue);
+            } else {
+                for (int i = 0; i < ints.length; i++) {
+                    ints[i] = Float.floatToRawIntBits((float) (Float.intBitsToFloat(ints[i]) - scalarValue));
+                }
             }
             return receiver;
         }
