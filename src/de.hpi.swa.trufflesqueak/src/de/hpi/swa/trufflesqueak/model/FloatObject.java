@@ -14,7 +14,6 @@ import com.oracle.truffle.api.CompilerDirectives;
 import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageContext;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
-import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 
 public final class FloatObject extends AbstractSqueakObjectWithHash {
     public static final int PRECISION = 53;
@@ -96,10 +95,9 @@ public final class FloatObject extends AbstractSqueakObjectWithHash {
     }
 
     public static Object newFrom(final SqueakImageChunk chunk) {
-        assert chunk.getBytes().length == 2 * Integer.BYTES;
-        final long lowValue = Integer.toUnsignedLong(VarHandleUtils.getInt(chunk.getBytes(), 0));
-        final long highValue = Integer.toUnsignedLong(VarHandleUtils.getInt(chunk.getBytes(), 1));
-        final double value = Double.longBitsToDouble(highValue << 32 | lowValue);
+        assert chunk.getByteSize() == 2 * Integer.BYTES;
+        /* Two 32-bit words, least significant first. */
+        final double value = Double.longBitsToDouble(chunk.getWord(0));
         if (isUnboxable(value)) {
             final Object object = value;
             chunk.setObject(object);
@@ -190,7 +188,7 @@ public final class FloatObject extends AbstractSqueakObjectWithHash {
 
     @Override
     public void write(final SqueakImageWriter writer) {
-        writer.writeObjectHeader(getNumSlots(), getSqueakHash(), getSqueakClass(), 0);
+        writer.writeObjectHeader(getNumSlots(), getSqueakHash(), getSqueakClass(writer.getImage()), 0);
         writer.writeLong(Double.doubleToRawLongBits(doubleValue));
     }
 

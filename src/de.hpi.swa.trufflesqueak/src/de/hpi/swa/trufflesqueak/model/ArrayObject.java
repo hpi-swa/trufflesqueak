@@ -17,7 +17,6 @@ import de.hpi.swa.trufflesqueak.image.SqueakImageChunk;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants;
 import de.hpi.swa.trufflesqueak.image.SqueakImageWriter;
 import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectSizeNode;
-import de.hpi.swa.trufflesqueak.nodes.accessing.ArrayObjectNodes.ArrayObjectWriteNode;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
@@ -74,14 +73,77 @@ public final class ArrayObject extends AbstractSqueakObjectWithClassAndHash {
 
     @Override
     public void fillin(final SqueakImageChunk chunk) {
-        final int valuesLength = chunk.getWordSize();
-        storage = valuesLength;
-        if (valuesLength > 0) {
-            // Use a fresh write node because uncached node is too generic.
-            final ArrayObjectWriteNode writeNode = ArrayObjectWriteNode.create();
-            for (int i = 0; i < valuesLength; i++) {
-                writeNode.execute(writeNode, this, i, chunk.getPointer(i));
+        storage = toStorage(chunk.getPointers(0));
+    }
+
+    /**
+     * Answers the storage that writing the values one by one into an empty array would lead to
+     * (see ArrayObjectWriteNode), without going through the intermediate strategies.
+     */
+    private static Object toStorage(final Object[] values) {
+        final int length = values.length;
+        int firstNonNil = 0;
+        while (firstNonNil < length && values[firstNonNil] == NilObject.SINGLETON) {
+            firstNonNil++;
+        }
+        if (firstNonNil == length) {
+            return length; // empty strategy
+        }
+        final Object first = values[firstNonNil];
+        if (first instanceof Long) {
+            final long[] longs = new long[length];
+            for (int i = 0; i < length; i++) {
+                final Object value = values[i];
+                if (value instanceof final Long l && !isLongNilTag(l)) {
+                    longs[i] = l;
+                } else if (value == NilObject.SINGLETON) {
+                    longs[i] = LONG_NIL_TAG;
+                } else {
+                    return values;
+                }
             }
+            return longs;
+        } else if (first instanceof Boolean) {
+            final byte[] booleans = new byte[length];
+            for (int i = 0; i < length; i++) {
+                final Object value = values[i];
+                if (value instanceof final Boolean b) {
+                    booleans[i] = b ? BOOLEAN_TRUE_TAG : BOOLEAN_FALSE_TAG;
+                } else if (value == NilObject.SINGLETON) {
+                    booleans[i] = BOOLEAN_NIL_TAG;
+                } else {
+                    return values;
+                }
+            }
+            return booleans;
+        } else if (first instanceof Character) {
+            final char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                final Object value = values[i];
+                if (value instanceof final Character c && !isCharNilTag(c)) {
+                    chars[i] = c;
+                } else if (value == NilObject.SINGLETON) {
+                    chars[i] = CHAR_NIL_TAG;
+                } else {
+                    return values;
+                }
+            }
+            return chars;
+        } else if (first instanceof Double) {
+            final double[] doubles = new double[length];
+            for (int i = 0; i < length; i++) {
+                final Object value = values[i];
+                if (value instanceof final Double d && !isDoubleNilTag(d)) {
+                    doubles[i] = d;
+                } else if (value == NilObject.SINGLETON) {
+                    doubles[i] = DOUBLE_NIL_TAG;
+                } else {
+                    return values;
+                }
+            }
+            return doubles;
+        } else {
+            return values;
         }
     }
 

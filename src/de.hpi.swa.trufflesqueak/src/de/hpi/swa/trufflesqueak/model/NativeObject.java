@@ -71,7 +71,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     public static NativeObject newNativeInts(final SqueakImageChunk chunk) {
-        return new NativeObject(chunk, UnsafeUtils.toInts(chunk.getBytes()));
+        return new NativeObject(chunk, chunk.getInts());
     }
 
     public static NativeObject newNativeInts(final ClassObject klass, final int size) {
@@ -83,7 +83,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     public static NativeObject newNativeLongs(final SqueakImageChunk chunk) {
-        return new NativeObject(chunk, UnsafeUtils.toLongs(chunk.getBytes()));
+        return new NativeObject(chunk, chunk.getLongs());
     }
 
     public static NativeObject newNativeLongs(final ClassObject klass, final int size) {
@@ -95,7 +95,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
     }
 
     public static NativeObject newNativeShorts(final SqueakImageChunk chunk) {
-        return new NativeObject(chunk, UnsafeUtils.toShorts(chunk.getBytes()));
+        return new NativeObject(chunk, chunk.getShorts());
     }
 
     public static NativeObject newNativeShorts(final ClassObject klass, final int size) {
@@ -387,9 +387,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
             final int formatOffset = numSlots * SHORT_TO_WORD - shortLength;
             assert 0 <= formatOffset && formatOffset <= 3 : "too many odd bits (see instSpec)";
             if (writeHeader(writer, numSlots, formatOffset)) {
-                for (final short value : getShortStorage()) {
-                    writer.writeShort(value);
-                }
+                writer.writeShorts(getShortStorage());
                 writePaddingIfAny(writer, shortLength * Short.BYTES);
             }
         } else if (isIntType()) {
@@ -398,18 +396,14 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
             final int formatOffset = numSlots * INTEGER_TO_WORD - intLength;
             assert 0 <= formatOffset && formatOffset <= 1 : "too many odd bits (see instSpec)";
             if (writeHeader(writer, numSlots, formatOffset)) {
-                for (final int value : getIntStorage()) {
-                    writer.writeInt(value);
-                }
+                writer.writeInts(getIntStorage());
                 writePaddingIfAny(writer, intLength * Integer.BYTES);
             }
         } else if (isLongType()) {
             if (!writeHeader(writer)) {
                 return;
             }
-            for (final long value : getLongStorage()) {
-                writer.writeLong(value);
-            }
+            writer.writeLongs(getLongStorage());
             /* Padding not required. */
         } else {
             throw SqueakException.create("Unexpected object");
@@ -431,9 +425,7 @@ public final class NativeObject extends AbstractSqueakObjectWithClassAndHash {
             /* Free list is of format 9 and pinned. */
             writer.writeLong(SqueakImageConstants.ObjectHeader.getHeader(numSlots, getOrCreateSqueakHash(), 9, SqueakImageConstants.WORD_SIZE_CLASS_INDEX_PUN, true));
             /* Write content. */
-            for (final long value : getLongStorage()) {
-                writer.writeLong(value);
-            }
+            writer.writeLongs(getLongStorage());
         } else {
             throw SqueakException.create("Trying to write unexpected hidden native object");
         }

@@ -208,11 +208,7 @@ public final class SqueakMiscellaneousTest extends AbstractSqueakTestCaseWithDum
     }
 
     private static SqueakImageChunk newFloatChunk(final byte[] data) {
-        final SqueakImageChunk chunk = new SqueakImageChunk(
-                        new SqueakImageReader(image),
-                        ObjectHeader.getHeader(0, 3833906, 10, 34),
-                        data // 2 words
-        );
+        final SqueakImageChunk chunk = SqueakImageReader.newChunkForTesting(image, ObjectHeader.getHeader(1, 3833906, 10, 34), data /* 2 words */);
         chunk.setSqueakClass(image.floatClass);
         return chunk;
     }

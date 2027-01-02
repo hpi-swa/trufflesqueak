@@ -39,6 +39,7 @@ import de.hpi.swa.trufflesqueak.model.ContextObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject.FrameHandling;
 import de.hpi.swa.trufflesqueak.model.EphemeronObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
+import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
 
 public final class ObjectGraphUtils {
     private static final int ADDITIONAL_SPACE = 10_000;
@@ -62,6 +63,11 @@ public final class ObjectGraphUtils {
 
     public static int getLastSeenObjects() {
         return lastSeenObjects;
+    }
+
+    /** Updates the estimate for the number of objects, which is used to size data structures. */
+    public static void setLastSeenObjects(final int numObjects) {
+        lastSeenObjects = numObjects;
     }
 
     /**
@@ -128,6 +134,7 @@ public final class ObjectGraphUtils {
             tasks[i] = new AllInstancesTask(roots, objects, becomeMap);
         }
         runTasks(tasks);
+        roots.markWeaklyReachableObjects(becomeMap);
         postProcessBecomeMap(null);
 
         int totalSize = 0;
@@ -188,6 +195,7 @@ public final class ObjectGraphUtils {
             tasks[i] = new AllInstancesOfTask(targetClass, roots, objects, becomeMap);
         }
         runTasks(tasks);
+        roots.markWeaklyReachableObjects(becomeMap);
         postProcessBecomeMap(targetClass);
 
         int totalSize = 0;
@@ -229,6 +237,10 @@ public final class ObjectGraphUtils {
                 tracer.tracePointers(currentObject);
             }
         }
+        if (result == NilObject.SINGLETON) {
+            /* The traversal was completed and the marks are kept. */
+            tracer.markWeaklyReachableObjects(EconomicMap.emptyMap());
+        }
         if (trackOperations) {
             ObjectGraphOperations.SOME_INSTANCE_OF.addNanos(System.nanoTime() - startTime);
         }
@@ -261,6 +273,10 @@ public final class ObjectGraphUtils {
             }
             tracer.tracePointers(currentObject);
             currentObject = tracer.getNext();
+        }
+        if (currentObject == null) {
+            /* The traversal was completed and the marks are kept. */
+            tracer.markWeaklyReachableObjects(EconomicMap.emptyMap());
         }
         if (trackOperations) {
             ObjectGraphOperations.NEXT_OBJECT.addNanos(System.nanoTime() - startTime);
@@ -414,6 +430,7 @@ public final class ObjectGraphUtils {
             tasks[i] = new BecomeOneWayManyPairsTask(roots, becomeMap);
         }
         runTasks(tasks); // TODO: run these tasks async?
+        roots.markWeaklyReachableObjects(becomeMap);
         postProcessBecomeMap(null);
     }
 
@@ -572,6 +589,9 @@ public final class ObjectGraphUtils {
         // through ephemerons.
         traceRemainingEphemerons(ephemeronsToBeTraced, roots);
 
+        // Only now, so that weakly reachable keys do not keep their ephemerons from firing.
+        roots.markWeaklyReachableObjects(EconomicMap.emptyMap());
+
         // Make sure that they do not signal more than once.
         image.ephemeronsQueue.addAll(ephemeronsToBeTraced);
         for (EphemeronObject ephemeronObject : ephemeronsToBeTraced) {
@@ -626,16 +646,71 @@ public final class ObjectGraphUtils {
     }
 
     private static void runTasks(final Runnable[] tasks) {
+        assert tasks.length == Workers.COUNT;
         try {
-            final Future<?>[] futures = new Future<?>[Workers.COUNT];
-            for (int i = 0; i < Workers.COUNT; i++) {
-                futures[i] = Workers.EXECUTOR.submit(tasks[i]);
+            runInParallel(tasks);
+        } catch (final RuntimeException e) {
+            throw CompilerDirectives.shouldNotReachHere("runTasks failed", e);
+        }
+    }
+
+    public static int getNumWorkers() {
+        return Workers.COUNT;
+    }
+
+    /**
+     * Runs the tasks on the worker threads (at most {@link #getNumWorkers()} at a time) and waits
+     * until all are done. The workers have not entered the context, so tasks must not use
+     * {@link SqueakImageContext#get}. Rethrows the first exception of a task.
+     */
+    @TruffleBoundary
+    public static void runInParallel(final Runnable[] tasks) {
+        if (tasks.length == 1) {
+            tasks[0].run();
+        } else {
+            awaitWorkers(submitToWorkers(tasks));
+        }
+    }
+
+    /** Like {@link #runInParallel}, but does not wait. Must be followed by {@link #awaitWorkers}. */
+    @TruffleBoundary
+    public static Future<?>[] submitToWorkers(final Runnable[] tasks) {
+        final Future<?>[] futures = new Future<?>[tasks.length];
+        for (int i = 0; i < tasks.length; i++) {
+            futures[i] = Workers.EXECUTOR.submit(tasks[i]);
+        }
+        return futures;
+    }
+
+    /** Waits until all tasks are done and rethrows the first exception of a task. */
+    @TruffleBoundary
+    public static void awaitWorkers(final Future<?>[] futures) {
+        Throwable failure = null;
+        boolean interrupted = false;
+        for (final Future<?> future : futures) {
+            while (true) {
+                try {
+                    future.get();
+                    break;
+                } catch (final InterruptedException e) {
+                    interrupted = true; /* Still wait: the tasks must not outlive their caller. */
+                } catch (final ExecutionException e) {
+                    if (failure == null) {
+                        failure = e.getCause();
+                    }
+                    break;
+                }
             }
-            for (Future<?> future : futures) {
-                future.get();
-            }
-        } catch (final ExecutionException | InterruptedException e) {
-            throw CompilerDirectives.shouldNotReachHere("runTasks was interrupted", e);
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (failure instanceof final RuntimeException e) {
+            throw e;
+        } else if (failure instanceof final Error e) {
+            throw e;
+        } else if (failure != null) {
+            throw new IllegalStateException(failure);
         }
     }
 
@@ -651,16 +726,58 @@ public final class ObjectGraphUtils {
         public final SqueakImageContext image;
         private final boolean currentMarkingFlag;
         public final FrameHandling frameHandling;
+        /** The traced objects with weak pointers, shared by all tracers of a traversal. */
+        private final ArrayDeque<WeakVariablePointersObject> weakObjects;
 
-        private ObjectTracer(final SqueakImageContext image, final boolean markingFlag, final FrameHandling frameHandling) {
+        private ObjectTracer(final SqueakImageContext image, final boolean markingFlag, final FrameHandling frameHandling, final ArrayDeque<WeakVariablePointersObject> weakObjects) {
             this.image = image;
             this.currentMarkingFlag = markingFlag;
             this.frameHandling = frameHandling;
+            this.weakObjects = weakObjects;
         }
 
         /** Return an empty traversal based on this root traversal. */
         public ObjectTracer copyEmpty() {
-            return new ObjectTracer(image, currentMarkingFlag, frameHandling);
+            return new ObjectTracer(image, currentMarkingFlag, frameHandling, weakObjects);
+        }
+
+        /** Weak pointers are not traced, but see {@link #markWeaklyReachableObjects}. */
+        public void addWeakObject(final WeakVariablePointersObject object) {
+            synchronized (weakObjects) {
+                weakObjects.add(object);
+            }
+        }
+
+        /**
+         * Marks the objects that are reachable through weak pointers only. Must be called on the
+         * root tracer when a traversal has marked all other objects and keeps its marks.
+         *
+         * <p>
+         * An object counts as marked if its mark bit has the value of the traversal's marking
+         * flag, which alternates between two values. Each complete traversal must thus mark every
+         * object that may be part of a later traversal: an object that is not marked keeps the
+         * value of the traversal before, which is the value of the next one, and that traversal
+         * would neither visit the object nor trace its pointers. Weakly reachable objects are such
+         * objects: they become part of later traversals when the image reads them from their weak
+         * container and stores them elsewhere (e.g., a symbol that is only in the symbol table and
+         * then interned again). They are not added to the results of a traversal, but pending
+         * forwarding pointers are resolved in them like in all other objects.
+         */
+        private void markWeaklyReachableObjects(final UnmodifiableEconomicMap<Object, Object> fromToMap) {
+            assert workStack.isEmpty() : "All strongly reachable objects must have been traced";
+            final boolean needsBecome = !fromToMap.isEmpty();
+            WeakVariablePointersObject weakObject;
+            /* Tracing a weakly reachable object may add further objects with weak pointers. */
+            while ((weakObject = weakObjects.pollFirst()) != null) {
+                weakObject.traceWeakPointers(this);
+                AbstractSqueakObjectWithHash currentObject;
+                while ((currentObject = getNext()) != null) {
+                    if (needsBecome) {
+                        currentObject.pointersBecomeOneWay(fromToMap);
+                    }
+                    tracePointers(currentObject);
+                }
+            }
         }
 
         /**
@@ -668,7 +785,7 @@ public final class ObjectGraphUtils {
          * Truffle frames. Flips the global marking flag.
          */
         private static ObjectTracer fromRoots(final SqueakImageContext image, final boolean includeActiveFrames, final FrameHandling frameHandling) {
-            final ObjectTracer tracer = new ObjectTracer(image, image.toggleCurrentMarkingFlag(), frameHandling);
+            final ObjectTracer tracer = new ObjectTracer(image, image.toggleCurrentMarkingFlag(), frameHandling, new ArrayDeque<>());
             tracer.addRoots(includeActiveFrames);
             return tracer;
         }
