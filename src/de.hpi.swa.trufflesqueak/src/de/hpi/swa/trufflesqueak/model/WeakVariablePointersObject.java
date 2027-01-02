@@ -107,7 +107,15 @@ public final class WeakVariablePointersObject extends AbstractVariablePointersOb
 
     @Override
     protected void traceVariablePart(final ObjectTracer tracer) {
-        /* Weak pointers excluded from tracing. */
+        /* Weak pointers are excluded from tracing, but their referents are marked after all other objects. */
+        tracer.addWeakObject(this);
+    }
+
+    /** See {@link ObjectTracer#addWeakObject}. */
+    public void traceWeakPointers(final ObjectTracer tracer) {
+        for (final Object value : variablePart) {
+            tracer.addIfUnmarked(value instanceof final TruffleWeakReference<?> weakRef ? weakRef.get() : value);
+        }
     }
 
     @Override
