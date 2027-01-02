@@ -276,10 +276,8 @@ public final class SqueakDisplay {
             SDL_DestroyRenderer(renderer);
             renderer = MemorySegment.NULL;
         }
-        if (!isNull(cursor)) {
-            SDL_DestroyCursor(cursor);
-            cursor = MemorySegment.NULL;
-        }
+        destroyCursor(cursor);
+        cursor = MemorySegment.NULL;
         if (!isNull(window)) {
             SDL_DestroyWindow(window);
             window = MemorySegment.NULL;
@@ -403,13 +401,17 @@ public final class SqueakDisplay {
                 SDL_UnlockSurface(surface);
             }
 
-            cursor = checkSdlError(SDL_CreateColorCursor(surface, data.offsetX, data.offsetY));
+            final MemorySegment newCursor = checkSdlError(SDL_CreateColorCursor(surface, data.offsetX, data.offsetY));
             try {
-                checkSdlError(SDL_SetCursor(cursor));
-                checkSdlError(SDL_ShowCursor());
-            } finally {
-                destroyCursor(oldCursor);
+                checkSdlError(SDL_SetCursor(newCursor));
+            } catch (final IllegalStateException e) {
+                // The previous cursor stays active.
+                SDL_DestroyCursor(newCursor);
+                throw e;
             }
+            cursor = newCursor;
+            destroyCursor(oldCursor);
+            checkSdlError(SDL_ShowCursor());
         } finally {
             SDL_DestroySurface(surface);
         }
@@ -655,6 +657,8 @@ public final class SqueakDisplay {
             SDL_DestroyTexture(texture);
             texture = MemorySegment.NULL;
         }
+        textureWidth = -1;
+        textureHeight = -1;
     }
 
     /** Main thread only: redraw the window from the texture at the end of this event loop pass. */
