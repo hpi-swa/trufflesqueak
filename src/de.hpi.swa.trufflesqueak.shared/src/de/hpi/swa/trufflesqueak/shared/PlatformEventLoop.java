@@ -16,6 +16,7 @@ import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_EVENT_USER;
 import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_GETEVENT;
 import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_HINT_MAC_BACKGROUND_APP;
 import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK;
+import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE;
 import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_HINT_RENDER_VSYNC;
 import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_HINT_VIDEO_X11_NET_WM_PING;
 import static de.hpi.swa.trufflesqueak.sdl3.SDL3Constants.SDL_INIT_VIDEO;
@@ -120,6 +121,8 @@ public final class PlatformEventLoop {
             checkSdlError(SDL_SetHint(arena.allocateFrom(SDL_HINT_VIDEO_X11_NET_WM_PING), arena.allocateFrom("0")));
             checkSdlError(SDL_SetHint(arena.allocateFrom(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK), arena.allocateFrom("1")));
             checkSdlError(SDL_SetHint(arena.allocateFrom(SDL_HINT_MAC_BACKGROUND_APP), arena.allocateFrom("0")));
+            // The close button already sends SDL_EVENT_WINDOW_CLOSE_REQUESTED: do not follow it with SDL_EVENT_QUIT.
+            checkSdlError(SDL_SetHint(arena.allocateFrom(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE), arena.allocateFrom("0")));
 
             // Initialize SDL
             checkSdlError(SDL_Init(SDL_INIT_VIDEO));

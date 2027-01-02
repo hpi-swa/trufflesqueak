@@ -232,6 +232,9 @@ public final class SqueakDisplay {
 
     private boolean deferUpdates;
     private boolean frameRequested = false;
+    // Set when the window needs to be redrawn from the texture, even without new pixels.
+    private boolean presentRequested = false;
+    private String lastRenderFailure;
 
     // UI thread tracking
     private int textureWidth = -1;
@@ -242,6 +245,7 @@ public final class SqueakDisplay {
 
     private final MemorySegment windowWidthPointer;
     private final MemorySegment windowHeightPointer;
+    private final MemorySegment uploadRect;
 
     private volatile WindowMetrics windowMetrics = new WindowMetrics(0, 0, 0, 0, 1.0f);
 
@@ -267,18 +271,13 @@ public final class SqueakDisplay {
 
     final SDL_MainThreadCallback.Function closeTask = (_) -> {
         stagingArena = null; // Just drop the reference so the GC can safely free the native memory
-        if (!isNull(texture)) {
-            SDL_DestroyTexture(texture);
-            texture = MemorySegment.NULL;
-        }
+        destroyTexture();
         if (!isNull(renderer)) {
             SDL_DestroyRenderer(renderer);
             renderer = MemorySegment.NULL;
         }
-        if (!isNull(cursor)) {
-            SDL_DestroyCursor(cursor);
-            cursor = MemorySegment.NULL;
-        }
+        destroyCursor(cursor);
+        cursor = MemorySegment.NULL;
         if (!isNull(window)) {
             SDL_DestroyWindow(window);
             window = MemorySegment.NULL;
@@ -318,13 +317,19 @@ public final class SqueakDisplay {
             return;
         }
 
-        if (!isNull(cursor)) {
-            SDL_DestroyCursor(cursor);
-            cursor = MemorySegment.NULL;
-        }
+        /*
+         * The previous cursor is destroyed only after its replacement is active: SDL switches to
+         * the default cursor when the active cursor is destroyed, which shows up as flicker.
+         */
+        final MemorySegment oldCursor = cursor;
 
         if (isBlankMaskedCursor(data)) {
-            checkSdlError(SDL_HideCursor());
+            cursor = MemorySegment.NULL;
+            try {
+                checkSdlError(SDL_HideCursor());
+            } finally {
+                destroyCursor(oldCursor);
+            }
             return;
         }
 
@@ -396,11 +401,17 @@ public final class SqueakDisplay {
                 SDL_UnlockSurface(surface);
             }
 
-            cursor = checkSdlError(SDL_CreateColorCursor(surface, data.offsetX, data.offsetY));
-            if (!isNull(cursor)) {
-                checkSdlError(SDL_SetCursor(cursor));
-                checkSdlError(SDL_ShowCursor());
+            final MemorySegment newCursor = checkSdlError(SDL_CreateColorCursor(surface, data.offsetX, data.offsetY));
+            try {
+                checkSdlError(SDL_SetCursor(newCursor));
+            } catch (final IllegalStateException e) {
+                // The previous cursor stays active.
+                SDL_DestroyCursor(newCursor);
+                throw e;
             }
+            cursor = newCursor;
+            destroyCursor(oldCursor);
+            checkSdlError(SDL_ShowCursor());
         } finally {
             SDL_DestroySurface(surface);
         }
@@ -424,6 +435,7 @@ public final class SqueakDisplay {
         final Arena uiArena = Arena.ofAuto();
         this.windowWidthPointer = uiArena.allocate(ValueLayout.JAVA_INT);
         this.windowHeightPointer = uiArena.allocate(ValueLayout.JAVA_INT);
+        this.uploadRect = SDL_Rect.allocate(uiArena);
 
         PlatformEventLoop.start(this::processEvent, this::performRenderIfNeeded);
 
@@ -441,6 +453,12 @@ public final class SqueakDisplay {
     public static SqueakDisplay create(final SqueakImageContext image) {
         CompilerAsserts.neverPartOfCompilation();
         return new SqueakDisplay(image);
+    }
+
+    private static void destroyCursor(final MemorySegment cursor) {
+        if (!isNull(cursor)) {
+            SDL_DestroyCursor(cursor);
+        }
     }
 
     private static boolean isBlankMaskedCursor(final CursorData data) {
@@ -504,110 +522,150 @@ public final class SqueakDisplay {
 
     // Called by the main thread at the end of the event loop
     private void performRenderIfNeeded() {
-        final int safeTop;
-        final int safeBottom;
-        final int safeLeft;
-        final int safeRight;
+        try {
+            renderFrameIfNeeded();
+        } catch (final IllegalStateException e) {
+            /*
+             * A failed SDL call must not escape: that would end the event loop and, with it, the
+             * VM. Drop the texture and keep the damage, so that the next frame starts over.
+             */
+            final String message = String.valueOf(e.getMessage());
+            if (!message.equals(lastRenderFailure)) {
+                lastRenderFailure = message;
+                warning("Failed to render frame: " + message);
+            }
+            destroyTexture();
+            fullDamage();
+        }
+    }
 
-        final int uploadWidth;
-        final int uploadHeight;
-        final int uploadPitchBytes;
-        final MemorySegment uploadStagingBuffer;
+    private void renderFrameIfNeeded() {
+        final boolean upload;
+        int safeTop = 0;
+        int safeBottom = 0;
+        int safeLeft = 0;
+        int safeRight = 0;
+
+        int uploadWidth = 0;
+        int uploadHeight = 0;
+        int uploadPitchBytes = 0;
+        MemorySegment uploadStagingBuffer = MemorySegment.NULL;
 
         // Lock briefly to read damage bounds and set the active upload rect
         synchronized (this) {
             final boolean wasRequested = frameRequested;
             frameRequested = false;
+            final boolean presentOnly = presentRequested;
+            presentRequested = false;
 
-            // Exit if a render wasn't requested or if the staging buffer is invalid
-            if (!wasRequested //
-                            || isNull(renderer) || isNull(stagingBuffer) //
-                            || stagingPitchBytes != (long) width * Integer.BYTES //
-                            || stagingHeight != height //
-                            || stagingBuffer.byteSize() < (long) stagingPitchBytes * height) {
+            if (!wasRequested || isNull(renderer)) {
                 return;
             }
 
-            // Capture stagingBuffer state.
-            uploadWidth = width;
-            uploadHeight = height;
-            uploadPitchBytes = stagingPitchBytes;
-            uploadStagingBuffer = stagingBuffer;
+            // Only upload if the staging buffer matches the display (it is stale after a resize).
+            final boolean isStagingValid = !isNull(stagingBuffer) //
+                            && stagingPitchBytes == (long) width * Integer.BYTES //
+                            && stagingHeight == height //
+                            && stagingBuffer.byteSize() >= (long) stagingPitchBytes * height;
+            boolean hasDamage = false;
+            if (isStagingValid) {
+                // Capture stagingBuffer state.
+                uploadWidth = width;
+                uploadHeight = height;
+                uploadPitchBytes = stagingPitchBytes;
+                uploadStagingBuffer = stagingBuffer;
 
-            // Clip damage against stagingBuffer dimensions.
-            safeTop = Math.max(0, dirtyTop);
-            safeBottom = Math.min(uploadHeight, dirtyBottom);
-            int tempLeft = Math.max(0, dirtyLeft);
-            int tempRight = Math.min(uploadWidth, dirtyRight);
+                // Clip damage against stagingBuffer dimensions.
+                safeTop = Math.max(0, dirtyTop);
+                safeBottom = Math.min(uploadHeight, dirtyBottom);
+                safeLeft = Math.max(0, dirtyLeft);
+                safeRight = Math.min(uploadWidth, dirtyRight);
 
-            resetDamage();
+                resetDamage();
 
-            // Exit if nothing to draw.
-            if (safeTop >= safeBottom || tempLeft >= tempRight) {
+                hasDamage = safeTop < safeBottom && safeLeft < safeRight;
+            }
+
+            if (hasDamage) {
+                // If damage is wider than 75% of screen, redraw full width.
+                if ((safeRight - safeLeft) >= (uploadWidth * 3) / 4) {
+                    safeLeft = 0;
+                    safeRight = uploadWidth;
+                }
+
+                // Claim the region for upload
+                isUploading = true;
+                activeUploadLeft = safeLeft;
+                activeUploadTop = safeTop;
+                activeUploadRight = safeRight;
+                activeUploadBottom = safeBottom;
+            } else if (!presentOnly || isNull(texture)) {
+                // Nothing to upload and nothing to redraw.
                 return;
             }
-
-            // If damage is wider than 75% of screen, redraw full width.
-            if ((tempRight - tempLeft) >= (uploadWidth * 3) / 4) {
-                tempLeft = 0;
-                tempRight = uploadWidth;
-            }
-
-            safeLeft = tempLeft;
-            safeRight = tempRight;
-
-            // Claim the region for upload
-            isUploading = true;
-            activeUploadLeft = safeLeft;
-            activeUploadTop = safeTop;
-            activeUploadRight = safeRight;
-            activeUploadBottom = safeBottom;
+            upload = hasDamage;
         }
 
-        // Texture creation/validation
-        if (textureWidth != uploadWidth || textureHeight != uploadHeight || isNull(texture)) {
-            if (!isNull(texture)) {
-                SDL_DestroyTexture(texture);
-            }
-            textureWidth = uploadWidth;
-            textureHeight = uploadHeight;
-            texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, textureWidth, textureHeight);
-            checkSdlError(texture);
-            checkSdlError(SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE));
-            checkSdlError(SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST));
-        }
+        if (upload) {
+            // Unlocked GPU upload (interpreter thread is free to write elsewhere)
+            try {
+                // Texture creation/validation
+                if (textureWidth != uploadWidth || textureHeight != uploadHeight || isNull(texture)) {
+                    destroyTexture();
+                    textureWidth = uploadWidth;
+                    textureHeight = uploadHeight;
+                    texture = checkSdlError(SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, textureWidth, textureHeight));
+                    checkSdlError(SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE));
+                    checkSdlError(SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST));
+                }
 
-        // Unlocked GPU upload (interpreter thread is free to write elsewhere)
-        try (Arena arena = Arena.ofConfined()) {
-            final MemorySegment dirtyRect = SDL_Rect.allocate(arena);
-            SDL_Rect.x(dirtyRect, safeLeft);
-            SDL_Rect.y(dirtyRect, safeTop);
-            SDL_Rect.w(dirtyRect, safeRight - safeLeft);
-            SDL_Rect.h(dirtyRect, safeBottom - safeTop);
+                SDL_Rect.x(uploadRect, safeLeft);
+                SDL_Rect.y(uploadRect, safeTop);
+                SDL_Rect.w(uploadRect, safeRight - safeLeft);
+                SDL_Rect.h(uploadRect, safeBottom - safeTop);
 
-            uploadTexture(dirtyRect, safeLeft, safeTop, safeRight, safeBottom, uploadStagingBuffer, uploadPitchBytes);
-        } finally {
-            // Clear the active region and wake the interpreter thread if it was blocked
-            synchronized (this) {
-                isUploading = false;
-                this.notifyAll();
+                uploadTexture(uploadRect, safeLeft, safeTop, safeRight, safeBottom, uploadStagingBuffer, uploadPitchBytes);
+            } finally {
+                // Clear the active region and wake the interpreter thread if it was blocked
+                synchronized (this) {
+                    isUploading = false;
+                    this.notifyAll();
+                }
             }
         }
 
         checkSdlError(SDL_RenderClear(renderer));
         checkSdlError(SDL_RenderTexture(renderer, texture, MemorySegment.NULL, MemorySegment.NULL));
         checkSdlError(SDL_RenderPresent(renderer));
+        lastRenderFailure = null;
 
         // Show the window and move it to the front, if needed.
         if (isWindowHidden) {
             final WindowMetrics metrics = windowMetrics;
-            final int currentLogicalWidth = metrics.logicalWidth(uploadWidth);
-            final int currentLogicalHeight = metrics.logicalHeight(uploadHeight);
+            final int currentLogicalWidth = metrics.logicalWidth(textureWidth);
+            final int currentLogicalHeight = metrics.logicalHeight(textureHeight);
             if (currentLogicalWidth == getLogicalWindowWidth() && currentLogicalHeight == getLogicalWindowHeight()) {
                 isWindowHidden = false;
                 checkSdlError(SDL_ShowWindow(window));
                 checkSdlError(SDL_RaiseWindow(window));
             }
+        }
+    }
+
+    private void destroyTexture() {
+        if (!isNull(texture)) {
+            SDL_DestroyTexture(texture);
+            texture = MemorySegment.NULL;
+        }
+        textureWidth = -1;
+        textureHeight = -1;
+    }
+
+    /** Main thread only: redraw the window from the texture at the end of this event loop pass. */
+    private void requestPresent() {
+        synchronized (this) {
+            presentRequested = true;
+            frameRequested = true;
         }
     }
 
@@ -694,19 +752,18 @@ public final class SqueakDisplay {
                 return;
             }
 
-            // Spatial Synchronization: Spin briefly, then wait if trying to overwrite pixels currently uploading
-            int spinCount = 0;
-            while (isUploading && intersects(safeLeft, safeTop, safeRight, safeBottom, activeUploadLeft, activeUploadTop, activeUploadRight, activeUploadBottom)) {
-                if (spinCount < 1000) {
-                    Thread.onSpinWait();
-                    spinCount++;
-                } else {
-                    try {
-                        this.wait();
-                    } catch (final InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return;
-                    }
+            /*
+             * Spatial Synchronization: Wait if trying to overwrite pixels currently uploading. A
+             * changed layout rewrites the whole staging buffer, so it conflicts with any upload.
+             * Spinning would not help: the main thread needs this monitor to finish its upload.
+             */
+            final boolean isLayoutChange = stagingArena == null || stagingPitchBytes != (long) currentWidth * Integer.BYTES || stagingHeight != currentHeight;
+            while (isUploading && (isLayoutChange || intersects(safeLeft, safeTop, safeRight, safeBottom, activeUploadLeft, activeUploadTop, activeUploadRight, activeUploadBottom))) {
+                try {
+                    this.wait();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
             }
 
@@ -906,12 +963,10 @@ public final class SqueakDisplay {
 
     @TruffleBoundary
     public void resizeTo(final int newWidth, final int newHeight) {
-        synchronized (this) {
-            width = newWidth;
-            height = newHeight;
-            clampDamageToBounds();
-        }
-
+        /*
+         * Only the window changes here. The display bitmap keeps its size until the image notices
+         * the new window size and installs a new one (see #open).
+         */
         final WindowMetrics metrics = windowMetrics;
         final int targetLogicalWidth = metrics.logicalWidth(newWidth);
         final int targetLogicalHeight = metrics.logicalHeight(newHeight);
@@ -925,8 +980,6 @@ public final class SqueakDisplay {
         if (!isNull(window)) {
             runOnMainThread(resizeTask, MemorySegment.NULL);
         }
-
-        fullDamage();
     }
 
     @TruffleBoundary
@@ -1021,8 +1074,8 @@ public final class SqueakDisplay {
                 break;
             case SDL_EVENT_WINDOW_EXPOSED:
                 addWindowEvent(WINDOW.PAINT);
-                fullDamage();
-                requestRender();
+                // The texture still holds the current frame: redraw it without another upload.
+                requestPresent();
                 break;
             case SDL_EVENT_WINDOW_MINIMIZED:
                 addWindowEvent(WINDOW.ICONISE);
@@ -1037,16 +1090,10 @@ public final class SqueakDisplay {
                 updateWindowMetrics();
                 image.flags.setScreenSize(getLogicalWindowWidth(), getLogicalWindowHeight());
                 addWindowEvent(WINDOW.METRIC_CHANGE);
-                fullDamage();
-                requestRender();
+                requestPresent();
                 break;
             case SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET:
-                synchronized (this) {
-                    if (!isNull(texture)) {
-                        SDL_DestroyTexture(texture);
-                        texture = MemorySegment.NULL;
-                    }
-                }
+                destroyTexture();
                 fullDamage();
                 requestRender();
                 break;
