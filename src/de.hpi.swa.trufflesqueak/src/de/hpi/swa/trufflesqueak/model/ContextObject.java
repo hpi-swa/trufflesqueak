@@ -251,7 +251,7 @@ public final class ContextObject extends AbstractSqueakObjectWithHash {
         }
 
         CompilerDirectives.transferToInterpreterAndInvalidate();
-        assert senderOrFrameOrState == chunk;
+        assert senderOrFrameOrState instanceof final SqueakImageChunk c && c.isSameAs(chunk);
         senderOrFrameOrState = state;
     }
 

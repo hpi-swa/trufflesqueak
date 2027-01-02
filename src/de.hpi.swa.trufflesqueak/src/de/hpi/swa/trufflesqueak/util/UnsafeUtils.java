@@ -123,6 +123,48 @@ public final class UnsafeUtils {
         UNSAFE.freeMemory(address);
     }
 
+    /**
+     * Copies raw memory into a new array. {@code base} is either {@code null} (then {@code offset}
+     * is a native address) or a {@code byte[]} (then {@code offset} is an index into it). The
+     * caller is responsible for all bounds checks.
+     */
+    public static byte[] copyMemoryToBytes(final Object base, final long offset, final int length) {
+        final byte[] result = new byte[length];
+        UNSAFE.copyMemory(base, memoryOffset(base, offset), result, Unsafe.ARRAY_BYTE_BASE_OFFSET, length);
+        return result;
+    }
+
+    /** See {@link #copyMemoryToBytes(Object, long, int)}. */
+    public static short[] copyMemoryToShorts(final Object base, final long offset, final int length) {
+        final short[] result = new short[length];
+        UNSAFE.copyMemory(base, memoryOffset(base, offset), result, Unsafe.ARRAY_SHORT_BASE_OFFSET, (long) length * Short.BYTES);
+        return result;
+    }
+
+    /** See {@link #copyMemoryToBytes(Object, long, int)}. */
+    public static int[] copyMemoryToInts(final Object base, final long offset, final int length) {
+        final int[] result = new int[length];
+        UNSAFE.copyMemory(base, memoryOffset(base, offset), result, Unsafe.ARRAY_INT_BASE_OFFSET, (long) length * Integer.BYTES);
+        return result;
+    }
+
+    /** See {@link #copyMemoryToBytes(Object, long, int)}. */
+    public static long[] copyMemoryToLongs(final Object base, final long offset, final int length) {
+        final long[] result = new long[length];
+        UNSAFE.copyMemory(base, memoryOffset(base, offset), result, Unsafe.ARRAY_LONG_BASE_OFFSET, (long) length * Long.BYTES);
+        return result;
+    }
+
+    /** Reads a long in native byte order (see {@link #copyMemoryToBytes(Object, long, int)}). */
+    public static long getLongFromMemory(final Object base, final long offset) {
+        return UNSAFE.getLong(base, memoryOffset(base, offset));
+    }
+
+    private static long memoryOffset(final Object base, final long offset) {
+        assert base == null || base instanceof byte[];
+        return base == null ? offset : Unsafe.ARRAY_BYTE_BASE_OFFSET + offset;
+    }
+
     public static long fromLongsOffset(final long offset) {
         return (offset - Unsafe.ARRAY_LONG_BASE_OFFSET) / Unsafe.ARRAY_LONG_INDEX_SCALE;
     }

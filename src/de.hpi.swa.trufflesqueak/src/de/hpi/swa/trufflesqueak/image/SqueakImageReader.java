@@ -30,6 +30,7 @@ import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithClassAndHash;
 import de.hpi.swa.trufflesqueak.model.AbstractSqueakObjectWithHash;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BooleanObject;
+import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.NativeObject;
 import de.hpi.swa.trufflesqueak.model.NilObject;
@@ -42,12 +43,16 @@ import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.MemorySegmentReader;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
+import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils;
+import de.hpi.swa.trufflesqueak.util.UnsafeUtils;
 
+/**
+ * Loads a Spur image. The image file is mapped into memory and read in place: a first pass over
+ * the object headers records where objects start ({@link ObjectStarts}), which is all that is
+ * needed to resolve object pointers to entries of the object table. Objects are then created and
+ * filled in directly from the mapped file (see {@link SqueakImageChunk}).
+ */
 public final class SqueakImageReader {
-    public SqueakImageChunk hiddenRootsChunk;
-
-    public final AddressToChunkMap chunkMap = new AddressToChunkMap();
-
     /*
      * Boxed values that end up in object arrays (method literals, array storage, generic slots)
      * are shared while loading: images contain many equal small integers and floats.
@@ -58,10 +63,42 @@ public final class SqueakImageReader {
     private final HashMap<Double, Double> boxedDoubleCache = new HashMap<>();
     public final SqueakImageContext image;
 
-    private int headerSize;
-    private long specialObjectsPointer;
+    /*
+     * The image data (everything after the image header), either off-heap (memoryBase is null and
+     * memoryOffset an address) or a byte array (memoryOffset is an index into it).
+     */
+    private Object memoryBase;
+    private long memoryOffset;
+    private long dataSize;
 
-    private SqueakImageChunk freePageList;
+    /*
+     * Segments of the image. Consecutive segments are adjacent in the file, but not necessarily in
+     * the address space that the object pointers of the image refer to.
+     */
+    private int numSegments;
+    private long[] segmentAddresses = new long[4];
+    private long[] segmentPositions = new long[4];
+    private long[] segmentSizes = new long[4];
+
+    private final ObjectStarts objectStarts = new ObjectStarts();
+    /*
+     * The object table: one entry per object in the image, in file order. It is split into chunks
+     * that are allocated when first written to. A single large array is always part of the old
+     * generation, so each reference store needs the expensive part of the GC's write barrier (G1:
+     * a memory barrier on AArch64); young chunks avoid this for most stores, as the table is
+     * filled in roughly the same order as the objects appear in the file.
+     */
+    private static final int OBJECTS_CHUNK_SHIFT = 14;
+    private static final int OBJECTS_CHUNK_SIZE = 1 << OBJECTS_CHUNK_SHIFT;
+    private Object[][] objects;
+    private int numObjects;
+    /** Classes by class index. */
+    private ClassObject[] classes = new ClassObject[SqueakImageConstants.CLASS_TABLE_PAGE_SIZE];
+
+    private long specialObjectsPointer;
+    private long freePageListPosition = -1;
+    private long hiddenRootsPosition = -1;
+    private SqueakImageChunk hiddenRootsChunk;
 
     public SqueakImageReader(final SqueakImageContext image) {
         this.image = image;
@@ -75,7 +112,7 @@ public final class SqueakImageReader {
 
     private void run() {
         SqueakImageContext.initializeBeforeLoadingImage();
-        final long start = MiscUtils.currentTimeMillis();
+        final long start = System.nanoTime();
         final TruffleFile truffleFile = image.env.getPublicTruffleFile(image.getImagePath());
         if (!truffleFile.isRegularFile()) {
             throw SqueakException.create(MiscUtils.format("Image at '%s' does not exist.", image.getImagePath()));
@@ -90,17 +127,26 @@ public final class SqueakImageReader {
                     /* The file system of an embedder may not support memory mapping. */
                     segment = readFully(channel, fileSize);
                 }
-                readImage(new MemorySegmentReader(segment, ByteOrder.LITTLE_ENDIAN));
+                /* The objects are created from the mapped file, which must thus stay mapped until all are filled in. */
+                readHeaderAndScanObjects(segment);
+                final long scanned = System.nanoTime();
+                initObjects();
+                image.setHiddenRoots((ArrayObject) hiddenRootsChunk.asObject());
+                ObjectGraphUtils.setLastSeenObjects(numObjects);
+                if (LogUtils.IMAGE.isLoggable(Level.FINE)) {
+                    final long end = System.nanoTime();
+                    LogUtils.IMAGE.fine("Image loaded in " + (end - start) / 1_000_000 + "ms (" + numObjects + " objects, " + fileSize + " bytes; scan: " + (scanned - start) / 1_000_000 +
+                                    "ms, objects: " + (end - scanned) / 1_000_000 + "ms).");
+                    LogUtils.IMAGE.fine("Image screen size is " + image.flags.getScreenWidth() + "x" + image.flags.getScreenHeight());
+                }
+            } finally {
+                memoryBase = null;
+                memoryOffset = 0;
+                dataSize = 0;
             }
         } catch (final IOException e) {
             throw SqueakException.create("Failed to read Smalltalk image:", e.getMessage());
         }
-        initObjects();
-        if (LogUtils.IMAGE.isLoggable(Level.FINE)) {
-            LogUtils.IMAGE.fine("Image loaded in " + (MiscUtils.currentTimeMillis() - start) + "ms.");
-            LogUtils.IMAGE.fine("Image screen size is " + image.flags.getScreenWidth() + "x" + image.flags.getScreenHeight());
-        }
-        image.setHiddenRoots((ArrayObject) hiddenRootsChunk.asObject());
         image.getSqueakImage();
     }
 
@@ -112,10 +158,17 @@ public final class SqueakImageReader {
         while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
             // read the remaining bytes
         }
+        if (buffer.hasRemaining()) {
+            throw new IOException("Unexpected end of image file");
+        }
         return MemorySegment.ofArray(buffer.array());
     }
 
-    private void readImage(final MemorySegmentReader segmentReader) {
+    private void readHeaderAndScanObjects(final MemorySegment segment) {
+        if (segment.byteSize() < SqueakImageConstants.IMAGE_HEADER_SIZE) {
+            throw SqueakException.create("Image file is too small to contain an image header.");
+        }
+        final MemorySegmentReader segmentReader = new MemorySegmentReader(segment, ByteOrder.LITTLE_ENDIAN);
         // Read header
         image.imageFormat = segmentReader.getInt();
         if (!ArrayUtils.contains(SqueakImageConstants.SUPPORTED_IMAGE_FORMATS, image.imageFormat)) {
@@ -124,8 +177,8 @@ public final class SqueakImageReader {
         }
 
         // Base header start
-        headerSize = segmentReader.getInt();
-        final long dataSize = segmentReader.getLong();
+        final int headerSize = segmentReader.getInt();
+        final long imageDataSize = segmentReader.getLong();
         final long oldBaseAddress = segmentReader.getLong();
         specialObjectsPointer = segmentReader.getLong();
         // 1 word last used hash
@@ -153,86 +206,284 @@ public final class SqueakImageReader {
 
         image.flags.initialize(oldBaseAddress, headerFlags, snapshotScreenSize, maxExternalSemaphoreTableSize);
 
-        segmentReader.skip(headerSize - segmentReader.position());
-        assert segmentReader.position() == headerSize;
+        if (headerSize < segmentReader.position() || imageDataSize < 0 || imageDataSize > segment.byteSize() - headerSize || imageDataSize % SqueakImageConstants.WORD_SIZE != 0) {
+            throw SqueakException.create(MiscUtils.format("Corrupt image: header size %s and data size %s do not match file size %s.", headerSize, imageDataSize, segment.byteSize()));
+        }
+        dataSize = imageDataSize;
+        if (segment.isNative()) {
+            memoryBase = null;
+            memoryOffset = segment.address() + headerSize;
+        } else {
+            memoryBase = segment.heapBase().orElseThrow();
+            memoryOffset = headerSize;
+        }
+        scanObjects(oldBaseAddress, firstSegmentSize);
+    }
 
-        // Read body
-        long segmentEnd = headerSize + firstSegmentSize;
-        long currentAddressSwizzle = oldBaseAddress;
-        while (segmentReader.position() < segmentEnd) {
-            while (segmentReader.position() < segmentEnd - SqueakImageConstants.IMAGE_BRIDGE_SIZE) {
-                readObject(segmentReader, currentAddressSwizzle);
+    /** Records the position of each object in {@link #objectStarts} and sets up the object table. */
+    private void scanObjects(final long oldBaseAddress, final long firstSegmentSize) {
+        objectStarts.initialize(dataSize);
+        final LongList ignoredObjects = new LongList();
+        long segmentStart = 0;
+        long segmentAddress = oldBaseAddress;
+        long segmentSize = firstSegmentSize;
+        while (true) {
+            if (segmentSize < SqueakImageConstants.IMAGE_BRIDGE_SIZE || segmentSize > dataSize - segmentStart) {
+                throw SqueakException.create(MiscUtils.format("Corrupt image: segment of %s bytes at position %s exceeds the image data (%s bytes).", segmentSize, segmentStart, dataSize));
             }
-            assert hiddenRootsChunk != null : "hiddenRootsChunk must be known from now on.";
-            final long bridge = segmentReader.getLong();
-            long bridgeSpan = 0;
-            if ((bridge & SqueakImageConstants.SLOTS_MASK) != 0) {
-                bridgeSpan = bridge & ~SqueakImageConstants.SLOTS_MASK;
+            final long bridgePosition = segmentStart + segmentSize - SqueakImageConstants.IMAGE_BRIDGE_SIZE;
+            addSegment(segmentAddress, segmentStart, segmentSize - SqueakImageConstants.IMAGE_BRIDGE_SIZE);
+            long position = segmentStart;
+            while (position < bridgePosition) {
+                position = scanObject(position, bridgePosition, ignoredObjects);
             }
-            final long nextSegmentSize = segmentReader.getLong();
-            assert bridgeSpan >= 0 && nextSegmentSize >= 0 && segmentReader.position() == segmentEnd;
+            assert position == bridgePosition;
+            /* The bridge connects to the next segment: its span and the size of the next segment. */
+            final long bridge = getLong(bridgePosition);
+            final long bridgeSpan = (bridge & SqueakImageConstants.SLOTS_MASK) != 0 ? bridge & ~SqueakImageConstants.SLOTS_MASK : 0;
+            final long nextSegmentSize = getLong(bridgePosition + SqueakImageConstants.WORD_SIZE);
             if (nextSegmentSize == 0) {
                 break;
             }
-            segmentEnd += nextSegmentSize;
-            currentAddressSwizzle += bridgeSpan * SqueakImageConstants.WORD_SIZE;
+            segmentAddress += segmentSize + bridgeSpan * SqueakImageConstants.WORD_SIZE;
+            segmentStart += segmentSize;
+            segmentSize = nextSegmentSize;
         }
-        assert segmentReader.position() == headerSize + dataSize;
+        if (hiddenRootsPosition < 0) {
+            throw SqueakException.create("Corrupt image: hidden roots object not found.");
+        }
+        numObjects = objectStarts.finish();
+        objects = new Object[(numObjects + OBJECTS_CHUNK_SIZE - 1) >>> OBJECTS_CHUNK_SHIFT][];
+        /* Ignored objects are nil. */
+        for (int i = 0; i < ignoredObjects.size; i++) {
+            setObject(objectStarts.indexOf(ignoredObjects.values[i]), NilObject.SINGLETON);
+        }
+        hiddenRootsChunk = getChunkAtPosition(hiddenRootsPosition);
     }
 
-    private void readObject(final MemorySegmentReader segmentReader, final long currentAddressSwizzle) {
-        long pos = segmentReader.position() - headerSize;
-        assert pos % SqueakImageConstants.WORD_SIZE == 0 : "every object must be 64-bit aligned: " + pos % SqueakImageConstants.WORD_SIZE;
-        long headerWord = segmentReader.getLong();
+    private void addSegment(final long address, final long position, final long size) {
+        if (numSegments == segmentAddresses.length) {
+            segmentAddresses = Arrays.copyOf(segmentAddresses, numSegments * 2);
+            segmentPositions = Arrays.copyOf(segmentPositions, numSegments * 2);
+            segmentSizes = Arrays.copyOf(segmentSizes, numSegments * 2);
+        }
+        segmentAddresses[numSegments] = address;
+        segmentPositions[numSegments] = position;
+        segmentSizes[numSegments] = size;
+        numSegments++;
+    }
+
+    /** Answers the position after the object that starts at the given position. */
+    private long scanObject(final long objectPosition, final long limit, final LongList ignoredObjects) {
+        long position = objectPosition;
+        long headerWord = getLong(position);
         long numSlots = SqueakImageConstants.ObjectHeader.getNumSlots(headerWord);
         if (numSlots == SqueakImageConstants.OVERFLOW_SLOTS) {
             numSlots = headerWord & ~SqueakImageConstants.SLOTS_MASK;
-            assert numSlots >= SqueakImageConstants.OVERFLOW_SLOTS;
-            pos = segmentReader.position() - headerSize;
-            headerWord = segmentReader.getLong();
-            assert SqueakImageConstants.ObjectHeader.getNumSlots(headerWord) == SqueakImageConstants.OVERFLOW_SLOTS : "Objects with long header must have 255 in slot count";
-        }
-        final long size = numSlots;
-        assert size >= 0 : "Negative object size";
-        final int classIndex = SqueakImageConstants.ObjectHeader.getClassIndex(headerWord);
-        final byte[] objectData;
-        if (ignoreObjectData(headerWord, classIndex, size)) {
-            /* Skip some hidden objects for performance reasons. */
-            objectData = null;
-            segmentReader.skip(size * SqueakImageConstants.WORD_SIZE);
-        } else {
-            final int format = SqueakImageConstants.ObjectHeader.getFormat(headerWord);
-            objectData = nextObjectData(segmentReader, size, format);
-        }
-        final SqueakImageChunk chunk = new SqueakImageChunk(this, headerWord, objectData);
-        if (hiddenRootsChunk == null && isHiddenObject(classIndex)) {
-            if (freePageList == null) {
-                assert classIndex == SqueakImageConstants.WORD_SIZE_CLASS_INDEX_PUN && size == SqueakImageConstants.NUM_FREE_LISTS;
-                freePageList = chunk; /* First hidden object. */
-            } else {
-                assert classIndex == SqueakImageConstants.ARRAY_CLASS_INDEX_PUN &&
-                                size == SqueakImageConstants.CLASS_TABLE_ROOT_SLOTS + SqueakImageConstants.HIDDEN_ROOT_SLOTS : "hiddenRootsObj has unexpected size";
-                hiddenRootsChunk = chunk; /* Second hidden object. */
+            position += SqueakImageConstants.WORD_SIZE;
+            if (position >= limit) {
+                throw corruptObject(objectPosition);
+            }
+            headerWord = getLong(position);
+            if (SqueakImageConstants.ObjectHeader.getNumSlots(headerWord) != SqueakImageConstants.OVERFLOW_SLOTS) {
+                throw corruptObject(objectPosition);
             }
         }
-        chunkMap.put(pos + currentAddressSwizzle, chunk);
+        /* Objects without slots are followed by an alignment word. */
+        final long end = position + SqueakImageConstants.WORD_SIZE + Math.max(numSlots, 1) * SqueakImageConstants.WORD_SIZE;
+        if (numSlots > Integer.MAX_VALUE / SqueakImageConstants.WORD_SIZE || end > limit) {
+            if (numSlots <= (limit - position) / SqueakImageConstants.WORD_SIZE) {
+                throw SqueakException.create(MiscUtils.format("Image object at byte offset %s is too large (%s slots). Maximum supported object size is %s slots.", objectPosition, numSlots,
+                                Integer.MAX_VALUE / SqueakImageConstants.WORD_SIZE));
+            }
+            throw corruptObject(objectPosition);
+        }
+        objectStarts.add(position);
+        final int classIndex = SqueakImageConstants.ObjectHeader.getClassIndex(headerWord);
+        if (ignoreObjectData(headerWord, classIndex, numSlots)) {
+            /* Skip some hidden objects for performance reasons. */
+            ignoredObjects.add(position);
+        }
+        if (hiddenRootsPosition < 0 && isHiddenObject(classIndex)) {
+            if (freePageListPosition < 0) {
+                assert classIndex == SqueakImageConstants.WORD_SIZE_CLASS_INDEX_PUN && numSlots == SqueakImageConstants.NUM_FREE_LISTS;
+                freePageListPosition = position; /* First hidden object. */
+            } else {
+                if (classIndex != SqueakImageConstants.ARRAY_CLASS_INDEX_PUN || numSlots != SqueakImageConstants.CLASS_TABLE_ROOT_SLOTS + SqueakImageConstants.HIDDEN_ROOT_SLOTS) {
+                    throw SqueakException.create("Corrupt image: hidden roots object has an unexpected size or class index.");
+                }
+                hiddenRootsPosition = position; /* Second hidden object. */
+            }
+        }
+        return end;
     }
 
-    private static byte[] nextObjectData(final MemorySegmentReader segmentReader, final long size, final int format) {
-        if (size == 0) {
-            segmentReader.skip(SqueakImageConstants.WORD_SIZE); // skip trailing alignment word
-            return ArrayUtils.EMPTY_BYTE_ARRAY;
+    private static SqueakException corruptObject(final long position) {
+        return SqueakException.create(MiscUtils.format("Corrupt image: object at byte offset %s of the image data exceeds its segment.", position));
+    }
+
+    /*
+     * Memory access. The bounds are always checked: the positions come from the image file, and the image data
+     * is released when the image has been loaded.
+     */
+
+    long getLong(final long position) {
+        checkBounds(position, Long.BYTES);
+        return UnsafeUtils.getLongFromMemory(memoryBase, memoryOffset + position);
+    }
+
+    byte[] copyBytes(final long position, final int length) {
+        checkBounds(position, length);
+        return UnsafeUtils.copyMemoryToBytes(memoryBase, memoryOffset + position, length);
+    }
+
+    short[] copyShorts(final long position, final int length) {
+        checkBounds(position, (long) length * Short.BYTES);
+        return UnsafeUtils.copyMemoryToShorts(memoryBase, memoryOffset + position, length);
+    }
+
+    int[] copyInts(final long position, final int length) {
+        checkBounds(position, (long) length * Integer.BYTES);
+        return UnsafeUtils.copyMemoryToInts(memoryBase, memoryOffset + position, length);
+    }
+
+    long[] copyLongs(final long position, final int length) {
+        checkBounds(position, (long) length * Long.BYTES);
+        return UnsafeUtils.copyMemoryToLongs(memoryBase, memoryOffset + position, length);
+    }
+
+    private void checkBounds(final long position, final long numBytes) {
+        if (position < 0 || numBytes < 0 || position > dataSize - numBytes) {
+            throw SqueakException.create(MiscUtils.format("Corrupt image: access to %s bytes at position %s of %s bytes of image data.", numBytes, position, dataSize));
         }
-        final long paddedObjectSize = size * SqueakImageConstants.WORD_SIZE;
-        final int padding = calculateObjectPadding(format);
-        final long objectDataSize = paddedObjectSize - padding;
-        if (objectDataSize > Integer.MAX_VALUE) {
-            throw SqueakException.create(MiscUtils.format("Image object at byte offset %s is too large (%s bytes). Maximum supported object payload size is %s bytes.",
-                            segmentReader.position(), objectDataSize, Integer.MAX_VALUE));
+    }
+
+    /*
+     * Object table
+     */
+
+    /** Answers the position of the object header that the given object pointer refers to. */
+    private long positionOf(final long address) {
+        /* The common case: a single segment. */
+        final long firstSegmentOffset = address - segmentAddresses[0];
+        if (Long.compareUnsigned(firstSegmentOffset, segmentSizes[0]) < 0) {
+            return firstSegmentOffset;
         }
-        final byte[] bytes = segmentReader.getBytes((int) objectDataSize);
-        segmentReader.skip(padding);
-        return bytes;
+        for (int i = 1; i < numSegments; i++) {
+            final long offset = address - segmentAddresses[i];
+            if (Long.compareUnsigned(offset, segmentSizes[i]) < 0) {
+                return segmentPositions[i] + offset;
+            }
+        }
+        throw SqueakException.create(MiscUtils.format("Corrupt image: object pointer 0x%s is outside of the image.", Long.toHexString(address)));
+    }
+
+    Object getObject(final int objectIndex) {
+        final Object[] chunk = objects[objectIndex >>> OBJECTS_CHUNK_SHIFT];
+        return chunk == null ? null : chunk[objectIndex & OBJECTS_CHUNK_SIZE - 1];
+    }
+
+    void setObject(final int objectIndex, final Object value) {
+        Object[] chunk = objects[objectIndex >>> OBJECTS_CHUNK_SHIFT];
+        if (chunk == null) {
+            chunk = new Object[OBJECTS_CHUNK_SIZE];
+            objects[objectIndex >>> OBJECTS_CHUNK_SHIFT] = chunk;
+        }
+        chunk[objectIndex & OBJECTS_CHUNK_SIZE - 1] = value;
+    }
+
+    SqueakImageChunk getChunk(final long address) {
+        final long position = positionOf(address);
+        final int index = objectStarts.indexOf(position);
+        if (index < 0) {
+            throw SqueakException.create(MiscUtils.format("Corrupt image: object pointer 0x%s does not refer to an object.", Long.toHexString(address)));
+        }
+        return newChunk(position, index);
+    }
+
+    private SqueakImageChunk getChunkAtPosition(final long position) {
+        return newChunk(position, objectStarts.indexOf(position));
+    }
+
+    /** Creates the chunk for the object whose header is at the given position. */
+    private SqueakImageChunk newChunk(final long position, final int objectIndex) {
+        final long headerWord = getLong(position);
+        int numSlots = SqueakImageConstants.ObjectHeader.getNumSlots(headerWord);
+        if (numSlots == SqueakImageConstants.OVERFLOW_SLOTS) {
+            /* Has been validated by scanObject. */
+            numSlots = (int) (getLong(position - SqueakImageConstants.WORD_SIZE) & ~SqueakImageConstants.SLOTS_MASK);
+        }
+        return new SqueakImageChunk(this, headerWord, position + SqueakImageConstants.WORD_SIZE, numSlots, objectIndex);
+    }
+
+    Object decodePointer(final long ptr) {
+        switch ((int) (ptr & 7)) {
+            case SqueakImageConstants.OBJECT_TAG:
+                final long position = positionOf(ptr);
+                final int index = objectStarts.indexOf(position);
+                if (index < 0) {
+                    throw SqueakException.create(MiscUtils.format("Corrupt image: object pointer 0x%s does not refer to an object.", Long.toHexString(ptr)));
+                }
+                final Object object = getObject(index);
+                return object != null ? object : newChunk(position, index).asObject();
+            case SqueakImageConstants.SMALL_INTEGER_TAG: // SmallInteger
+                return boxSmallInteger(ptr >> SqueakImageConstants.NUM_TAG_BITS);
+            case SqueakImageConstants.CHARACTER_TAG: // Character
+                return CharacterObject.valueOf(MiscUtils.toIntExact(ptr >> SqueakImageConstants.NUM_TAG_BITS));
+            case SqueakImageConstants.SMALL_FLOAT_TAG:
+                /* SmallFloat (see Spur64BitMemoryManager>>#smallFloatBitsOf:). */
+                long valueWithoutTag = ptr >>> SqueakImageConstants.NUM_TAG_BITS;
+                if (valueWithoutTag > 1) {
+                    valueWithoutTag += SqueakImageConstants.SMALL_FLOAT_TAG_BITS_MASK;
+                }
+                final double value = Double.longBitsToDouble(Long.rotateRight(valueWithoutTag, 1));
+                assert Double.isFinite(value) : "SmallFloats must be finite";
+                return boxSmallFloat(value);
+            default:
+                throw SqueakException.create("Unexpected pointer");
+        }
+    }
+
+    /** Answers the chunk of the class with the given index, or {@code null} if there is none. */
+    SqueakImageChunk getClassChunk(final int classIndex) {
+        final int majorIndex = SqueakImageConstants.majorClassIndexOf(classIndex);
+        final int minorIndex = SqueakImageConstants.minorClassIndexOf(classIndex);
+        final SqueakImageChunk classTablePage = getChunk(hiddenRootsChunk.getWord(majorIndex));
+        if (classTablePage.isNil() || classTablePage.getWordSize() != SqueakImageConstants.CLASS_TABLE_PAGE_SIZE) {
+            return null; /* Not a class table page. */
+        }
+        final long classPointer = classTablePage.getWord(minorIndex);
+        return (classPointer & 7) == SqueakImageConstants.OBJECT_TAG ? getChunk(classPointer) : null;
+    }
+
+    /** Answers the class with the given index, or {@code null} if there is none. */
+    ClassObject getClassObject(final int classIndex) {
+        if (classIndex < classes.length) {
+            final ClassObject cachedClass = classes[classIndex];
+            if (cachedClass != null) {
+                return cachedClass;
+            }
+        }
+        final SqueakImageChunk classChunk = getClassChunk(classIndex);
+        final ClassObject classObject = classChunk == null ? null : classChunk.asClassObject();
+        if (classObject != null) {
+            if (classIndex >= classes.length) {
+                classes = Arrays.copyOf(classes, Math.max(classes.length * 2, classIndex + 1));
+            }
+            classes[classIndex] = classObject;
+        }
+        return classObject;
+    }
+
+    /** For tests: creates a chunk for an object with the given data that is not part of an image. */
+    public static SqueakImageChunk newChunkForTesting(final SqueakImageContext image, final long header, final byte[] data) {
+        assert data.length % SqueakImageConstants.WORD_SIZE == 0;
+        final SqueakImageReader reader = new SqueakImageReader(image);
+        reader.memoryBase = data;
+        reader.dataSize = data.length;
+        reader.numObjects = 1;
+        reader.objects = new Object[1][];
+        return new SqueakImageChunk(reader, header, 0, data.length / SqueakImageConstants.WORD_SIZE, 0);
     }
 
     private static boolean ignoreObjectData(final long headerWord, final int classIndex, final long size) {
@@ -272,7 +523,7 @@ public final class SqueakImageReader {
     }
 
     private SqueakImageChunk specialObjectChunk(final SqueakImageChunk specialObjectsChunk, final int idx) {
-        return chunkMap.get(specialObjectsChunk.getWord(idx));
+        return getChunk(specialObjectsChunk.getWord(idx));
     }
 
     private void initializeClass(final SqueakImageChunk specialChunk, final int index, final ClassObject targetClass) {
@@ -284,7 +535,9 @@ public final class SqueakImageReader {
     private void setPrebuiltObject(final SqueakImageChunk specialObjectsChunk, final int idx, final NativeObject object) {
         final SqueakImageChunk chunk = specialObjectChunk(specialObjectsChunk, idx);
         object.initializeFrom(chunk);
-        assert 15 < chunk.getFormat() && chunk.getFormat() <= 23 : "non-byte NativeObject in special objects array";
+        if (chunk.getFormat() <= 15 || chunk.getFormat() > 23) {
+            throw SqueakException.create("Corrupt image: non-byte object in special objects array at index " + idx);
+        }
         object.setStorage(chunk.getBytes());
     }
 
@@ -304,7 +557,7 @@ public final class SqueakImageReader {
     }
 
     private void initPrebuiltConstant() {
-        final SqueakImageChunk specialChunk = chunkMap.get(specialObjectsPointer);
+        final SqueakImageChunk specialChunk = getChunk(specialObjectsPointer);
         specialChunk.setObject(image.specialObjectsArray);
 
         // first we find the Metaclass, we need it to correctly instantiate
@@ -384,7 +637,7 @@ public final class SqueakImageReader {
          * Locate Metaclass and its superclasses on chunk level (Metaclass is the class of the class
          * of the class of the specialObjectsArray), which works before any object is materialized.
          */
-        final SqueakImageChunk specialObjectsChunk = chunkMap.get(specialObjectsPointer);
+        final SqueakImageChunk specialObjectsChunk = getChunk(specialObjectsPointer);
         final SqueakImageChunk sqArray = specialObjectsChunk.getClassChunk();
         final SqueakImageChunk sqArrayClass = sqArray.getClassChunk();
         final SqueakImageChunk sqMetaclass = sqArrayClass.getClassChunk();
@@ -395,15 +648,17 @@ public final class SqueakImageReader {
 
         /* Pass 1: Instantiate ClassObjects for all metaclasses and their sole instance (thisClass). */
         for (int p = 0; p < SqueakImageConstants.CLASS_TABLE_ROOT_SLOTS; p++) {
-            final SqueakImageChunk classTablePage = chunkMap.get(hiddenRootsChunk.getWord(p));
-            if (classTablePage == null || classTablePage.isNil()) {
+            final SqueakImageChunk classTablePage = getChunk(hiddenRootsChunk.getWord(p));
+            if (classTablePage.isNil() || classTablePage.getWordSize() != SqueakImageConstants.CLASS_TABLE_PAGE_SIZE) {
                 break; /* End of classTable reached (pages are consecutive). */
             }
             for (int i = 0; i < SqueakImageConstants.CLASS_TABLE_PAGE_SIZE; i++) {
                 final long potentialClassPtr = classTablePage.getWord(i);
-                assert potentialClassPtr != 0;
-                final SqueakImageChunk classChunk = chunkMap.get(potentialClassPtr);
-                if (classChunk == null || classChunk.isNil()) {
+                if ((potentialClassPtr & 7) != SqueakImageConstants.OBJECT_TAG) {
+                    continue;
+                }
+                final SqueakImageChunk classChunk = getChunk(potentialClassPtr);
+                if (classChunk.isNil()) {
                     continue;
                 }
 
@@ -414,7 +669,9 @@ public final class SqueakImageReader {
                     assert metaClassObject != null;
                     metaClassObject.setInstancesAreClasses();
                     final SqueakImageChunk classInstance = getThisClassChunk(classChunk);
-                    classInstance.asClassObject();
+                    if (classInstance != null) {
+                        classInstance.asClassObject();
+                    }
                 }
             }
         }
@@ -462,8 +719,9 @@ public final class SqueakImageReader {
             return false;
         }
         SqueakImageChunk current = classChunk.getClassChunk();
-        while (current != null && !current.isNil()) {
-            if (current == sqMetaclass) {
+        /* Bounded, so that a cyclic hierarchy in a corrupt image cannot hang the reader. */
+        for (int depth = 0; current != null && !current.isNil() && depth < numObjects; depth++) {
+            if (current.isSameAs(sqMetaclass)) {
                 return true;
             }
             current = getSuperclassChunk(current);
@@ -500,23 +758,37 @@ public final class SqueakImageReader {
     }
 
     private SqueakImageChunk getClassChunkAt(final SqueakImageChunk classChunk, final int index) {
+        if (index >= classChunk.getWordSize()) {
+            return null;
+        }
         final long pointer = classChunk.getWord(index);
-        final SqueakImageChunk chunk = chunkMap.get(pointer);
-        return chunk == null || chunk.isNil() ? null : chunk;
+        if ((pointer & 7) != SqueakImageConstants.OBJECT_TAG) {
+            return null;
+        }
+        final SqueakImageChunk chunk = getChunk(pointer);
+        return chunk.isNil() ? null : chunk;
     }
 
     private void fillInObjects() {
-        for (final SqueakImageChunk chunk : chunkMap.getChunks()) {
-            if (chunk == null) {
-                continue;
+        /* In file order, which is also the order of the object table. */
+        int objectIndex = 0;
+        for (long position = objectStarts.next(0); position >= 0; position = objectStarts.next(position + SqueakImageConstants.WORD_SIZE)) {
+            final int index = objectIndex++;
+            Object object = getObject(index);
+            if (object == NilObject.SINGLETON) {
+                continue; /* Ignored object or nil, nothing to fill in. */
             }
-            final Object chunkObject = chunk.asObject();
-            if (chunkObject instanceof final AbstractSqueakObjectWithHash obj) {
+            final SqueakImageChunk chunk = newChunk(position, index);
+            if (object == null) {
+                object = chunk.asObject();
+            }
+            if (object instanceof final AbstractSqueakObjectWithHash obj) {
                 assert !(obj instanceof final AbstractSqueakObjectWithClassAndHash o) || !o.needsSqueakClass() : "object is missing class";
                 assert obj.getSqueakHashInt() == chunk.getHash() : "object is missing hash";
                 obj.fillin(chunk);
             }
         }
+        assert objectIndex == numObjects;
     }
 
     private void fillInClassesFromCompactClassList() {
@@ -526,9 +798,11 @@ public final class SqueakImageReader {
     private ClassObject lookupClassInCompactClassList(final int compactIndex) {
         final int majorIndex = SqueakImageConstants.majorClassIndexOf(compactIndex);
         final int minorIndex = SqueakImageConstants.minorClassIndexOf(compactIndex);
-        final ArrayObject classTablePage = (ArrayObject) chunkMap.get(hiddenRootsChunk.getWord(majorIndex)).asObject();
-        final Object result = ArrayObjectReadNode.executeUncached(classTablePage, minorIndex);
-        return result instanceof final ClassObject c ? c : null;
+        if (getChunk(hiddenRootsChunk.getWord(majorIndex)).asObject() instanceof final ArrayObject classTablePage) {
+            return ArrayObjectReadNode.executeUncached(classTablePage, minorIndex) instanceof final ClassObject c ? c : null;
+        } else {
+            return null;
+        }
     }
 
     /* Calculate odd bits (see Behavior>>instSpec). */
@@ -547,69 +821,85 @@ public final class SqueakImageReader {
         }
     }
 
-    public static class AddressToChunkMap {
-        private static final int INITIAL_CAPACITY = 1_000_000;
-        private static final float THRESHOLD_PERCENTAGE = 0.75f;
-        private static final float RESIZE_FACTOR = 1.5f;
-        private static final int COLLISION_OFFSET = 31;
+    /**
+     * Records at which positions of the image data objects start (one bit per word) and maps such
+     * a position to the index of its object (the number of objects that start before it).
+     */
+    private static final class ObjectStarts {
+        private long[] bits;
+        /** Number of objects that start before the first word of each element of {@link #bits}. */
+        private int[] ranks;
 
-        private int capacity = INITIAL_CAPACITY;
-        private int threshold = (int) (capacity * THRESHOLD_PERCENTAGE);
-        private long[] addresses = new long[capacity];
-        private SqueakImageChunk[] chunks = new SqueakImageChunk[capacity];
+        private void initialize(final long dataSize) {
+            final long numWords = dataSize / SqueakImageConstants.WORD_SIZE;
+            final long numElements = (numWords + Long.SIZE - 1) / Long.SIZE;
+            if (numElements > Integer.MAX_VALUE - 8) {
+                throw SqueakException.create("Image is too large");
+            }
+            bits = new long[(int) numElements];
+        }
+
+        private void add(final long position) {
+            final long word = position / SqueakImageConstants.WORD_SIZE;
+            bits[(int) (word >>> 6)] |= 1L << word;
+        }
+
+        /** Answers the total number of objects. */
+        private int finish() {
+            ranks = new int[bits.length];
+            long count = 0;
+            for (int i = 0; i < bits.length; i++) {
+                ranks[i] = (int) count;
+                count += Long.bitCount(bits[i]);
+            }
+            if (count > Integer.MAX_VALUE - 8) {
+                throw SqueakException.create("Image contains too many objects: " + count);
+            }
+            return (int) count;
+        }
+
+        /** Answers the index of the object that starts at the given position, or -1 if none does. */
+        private int indexOf(final long position) {
+            final long word = position >>> 3;
+            final long element = word >>> 6;
+            if ((position & 7) != 0 || element >= bits.length) {
+                return -1;
+            }
+            final long elementBits = bits[(int) element];
+            final long bit = 1L << word;
+            if ((elementBits & bit) == 0) {
+                return -1;
+            }
+            return ranks[(int) element] + Long.bitCount(elementBits & (bit - 1));
+        }
+
+        /** Answers the first position >= the given one at which an object starts, or -1. */
+        private long next(final long position) {
+            final long word = position / SqueakImageConstants.WORD_SIZE;
+            int element = (int) (word >>> 6);
+            if (element >= bits.length) {
+                return -1;
+            }
+            long elementBits = bits[element] & -1L << word;
+            while (elementBits == 0) {
+                if (++element == bits.length) {
+                    return -1;
+                }
+                elementBits = bits[element];
+            }
+            return ((long) element * Long.SIZE + Long.numberOfTrailingZeros(elementBits)) * SqueakImageConstants.WORD_SIZE;
+        }
+    }
+
+    private static final class LongList {
+        private long[] values = new long[64];
         private int size;
 
-        public void put(final long address, final SqueakImageChunk chunk) {
-            if (size > threshold) {
-                resize();
+        private void add(final long value) {
+            if (size == values.length) {
+                values = Arrays.copyOf(values, size * 2);
             }
-            int slot = getSlot(address);
-            while (true) {
-                if (chunks[slot] == null) {
-                    addresses[slot] = address;
-                    chunks[slot] = chunk;
-                    size++;
-                    return;
-                }
-                slot = (slot + COLLISION_OFFSET) % capacity;
-            }
-        }
-
-        public SqueakImageChunk get(final long address) {
-            int slot = getSlot(address);
-            while (true) {
-                assert chunks[slot] != null;
-                if (addresses[slot] == address) {
-                    return chunks[slot];
-                }
-                slot = (slot + COLLISION_OFFSET) % capacity;
-            }
-        }
-
-        private int getSlot(final long address) {
-            /* Object addresses are word-aligned, so discard the alignment bits before hashing. */
-            return (int) ((address >>> SqueakImageConstants.NUM_TAG_BITS) % capacity);
-        }
-
-        private SqueakImageChunk[] getChunks() {
-            return chunks;
-        }
-
-        private void resize() {
-            capacity = (int) (capacity * RESIZE_FACTOR);
-            threshold = (int) (capacity * THRESHOLD_PERCENTAGE);
-            LogUtils.READER.log(Level.FINE, "Resizing chunk map to {0}", capacity);
-            final long[] oldAddresses = addresses;
-            final SqueakImageChunk[] oldChunks = chunks;
-            addresses = new long[capacity];
-            chunks = new SqueakImageChunk[capacity];
-            size = 0;
-            for (int i = 0; i < oldChunks.length; i++) {
-                final SqueakImageChunk chunk = oldChunks[i];
-                if (chunk != null) {
-                    put(oldAddresses[i], chunk);
-                }
-            }
+            values[size++] = value;
         }
     }
 }

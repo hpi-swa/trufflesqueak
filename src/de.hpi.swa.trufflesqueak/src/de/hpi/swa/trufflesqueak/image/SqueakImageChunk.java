@@ -6,13 +6,10 @@
  */
 package de.hpi.swa.trufflesqueak.image;
 
-import com.oracle.truffle.api.CompilerDirectives;
-
 import de.hpi.swa.trufflesqueak.exceptions.SqueakExceptions.SqueakException;
 import de.hpi.swa.trufflesqueak.image.SqueakImageConstants.ObjectHeader;
 import de.hpi.swa.trufflesqueak.model.ArrayObject;
 import de.hpi.swa.trufflesqueak.model.BlockClosureObject;
-import de.hpi.swa.trufflesqueak.model.CharacterObject;
 import de.hpi.swa.trufflesqueak.model.ClassObject;
 import de.hpi.swa.trufflesqueak.model.CompiledCodeObject;
 import de.hpi.swa.trufflesqueak.model.ContextObject;
@@ -27,27 +24,38 @@ import de.hpi.swa.trufflesqueak.model.WeakVariablePointersObject;
 import de.hpi.swa.trufflesqueak.nodes.plugins.LargeIntegers;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.MiscUtils;
-import de.hpi.swa.trufflesqueak.util.VarHandleUtils;
 
+/**
+ * A transient view on one object of the image that is being loaded. Chunks do not own any data:
+ * they read from the memory of the {@link SqueakImageReader}, which also keeps track of the objects
+ * that have already been created. A chunk is therefore cheap to create, and two chunks for the same
+ * object are interchangeable (see {@link #isSameAs(SqueakImageChunk)}).
+ */
 public final class SqueakImageChunk {
     private final SqueakImageReader reader;
     private final long header;
-    private final byte[] bytes;
+    /** Position of the first slot relative to the start of the image data. */
+    private final long dataPosition;
+    private final int numSlots;
+    /** Index of the object in {@link SqueakImageReader}'s object table. */
+    private final int objectIndex;
 
-    private Object object;
     private ClassObject squeakClass;
 
-    public SqueakImageChunk(final SqueakImageReader reader, final long header, final byte[] bytes) {
+    SqueakImageChunk(final SqueakImageReader reader, final long header, final long dataPosition, final int numSlots, final int objectIndex) {
         this.reader = reader;
         this.header = header;
-        this.bytes = bytes;
-        if (bytes == null) { /* Ignored object (see SqueakImageReader#ignoreObjectData) */
-            assert SqueakImageReader.isHiddenObject(getClassIndex());
-            object = NilObject.SINGLETON;
-        }
+        this.dataPosition = dataPosition;
+        this.numSlots = numSlots;
+        this.objectIndex = objectIndex;
+    }
+
+    public boolean isSameAs(final SqueakImageChunk other) {
+        return other != null && objectIndex == other.objectIndex;
     }
 
     public ClassObject asClassObject() {
+        final Object object = reader.getObject(objectIndex);
         if (object == null) {
             assert getFormat() == 1;
             return new ClassObject(this);
@@ -59,14 +67,15 @@ public final class SqueakImageChunk {
     }
 
     public Object asObject() {
+        final Object object = reader.getObject(objectIndex);
         if (object != null) {
             return object;
         }
         final ClassObject classObject = getSqueakClass();
         if (classObject == null) {
             // nil out unreachable object without class
-            object = NilObject.SINGLETON;
-            return object;
+            setObject(NilObject.SINGLETON);
+            return NilObject.SINGLETON;
         }
         final SqueakImageContext image = getImage();
         final int format = getFormat();
@@ -99,7 +108,7 @@ public final class SqueakImageChunk {
         } else if (format == 5) { // fixed fields, special notification
             return new EphemeronObject(this);
         } else if (format <= 8) {
-            throw CompilerDirectives.shouldNotReachHere("Should never happen (unused format)");
+            throw SqueakException.create("Image contains an object with the unused format " + format);
         } else if (format == 9) { // 64-bit integers
             return NativeObject.newNativeLongs(this);
         } else if (format <= 11) { // 32-bit integers
@@ -111,9 +120,9 @@ public final class SqueakImageChunk {
         } else if (format <= 15) { // 16-bit integers
             return NativeObject.newNativeShorts(this);
         } else if (format <= 23) { // bytes
-            if (squeakClass == image.largePositiveIntegerClass) {
+            if (classObject == image.largePositiveIntegerClass) {
                 return LargeIntegers.normalize(this, false);
-            } else if (squeakClass == image.largeNegativeIntegerClass) {
+            } else if (classObject == image.largeNegativeIntegerClass) {
                 return LargeIntegers.normalize(this, true);
             } else {
                 return NativeObject.newNativeBytes(this);
@@ -125,18 +134,17 @@ public final class SqueakImageChunk {
     }
 
     public void setObject(final Object value) {
-        assert object == null : "Cannot set object to " + MiscUtils.toObjectString(value) + " as it is already set to " + MiscUtils.toObjectString(object);
-        object = value;
+        assert reader.getObject(objectIndex) == null : "Cannot set object to " + MiscUtils.toObjectString(value) + " as it is already set to " +
+                        MiscUtils.toObjectString(reader.getObject(objectIndex));
+        reader.setObject(objectIndex, value);
     }
 
     public boolean isNil() {
-        return object == NilObject.SINGLETON;
+        return reader.getObject(objectIndex) == NilObject.SINGLETON;
     }
 
     int getFormat() {
-        final int format = ObjectHeader.getFormat(header);
-        assert 0 <= format && format != 6 && format != 8 && format <= 31 : "Unexpected format";
-        return format;
+        return ObjectHeader.getFormat(header);
     }
 
     public int getHash() {
@@ -149,7 +157,7 @@ public final class SqueakImageChunk {
 
     public ClassObject getSqueakClass() {
         if (squeakClass == null) {
-            squeakClass = getClassChunk().asClassObject();
+            squeakClass = reader.getClassObject(getClassIndex());
         }
         return squeakClass;
     }
@@ -158,15 +166,9 @@ public final class SqueakImageChunk {
         return reader.image;
     }
 
+    /** Answers the chunk of this object's class, or {@code null} if the class table has no entry. */
     public SqueakImageChunk getClassChunk() {
-        final int classIndex = getClassIndex();
-        final int majorIndex = SqueakImageConstants.majorClassIndexOf(classIndex);
-        final int minorIndex = SqueakImageConstants.minorClassIndexOf(classIndex);
-        final SqueakImageChunk classTablePage = reader.chunkMap.get(reader.hiddenRootsChunk.getWord(majorIndex));
-        assert !classTablePage.isNil() : "Class page does not exist";
-        final SqueakImageChunk classChunk = reader.chunkMap.get(classTablePage.getWord(minorIndex));
-        assert classChunk != null : "Unable to find class chunk.";
-        return classChunk;
+        return reader.getClassChunk(getClassIndex());
     }
 
     public void setSqueakClass(final ClassObject baseSqueakObject) {
@@ -174,19 +176,15 @@ public final class SqueakImageChunk {
     }
 
     public SqueakImageChunk getChunk(final int index) {
-        final long pointer = getWord(index);
-        assert (pointer & 7) == SqueakImageConstants.OBJECT_TAG;
-        final SqueakImageChunk chunk = reader.chunkMap.get(pointer);
-        assert chunk != null : "Unable to find chunk for index " + index;
-        return chunk;
+        return reader.getChunk(getWord(index));
     }
 
     public Object getPointer(final int index) {
-        return decodePointer(getWord(index));
+        return reader.decodePointer(getWord(index));
     }
 
     public Object[] getPointers(final int start) {
-        return getPointers(start, getWordSize());
+        return getPointers(start, numSlots);
     }
 
     public Object[] getPointers(final int start, final int end) {
@@ -194,50 +192,66 @@ public final class SqueakImageChunk {
         if (numObjects == 0) {
             return ArrayUtils.EMPTY_ARRAY;
         }
+        if (start < 0 || numObjects < 0 || end > numSlots) {
+            throw outOfBounds(end);
+        }
         final Object[] result = new Object[numObjects];
         for (int i = 0; i < numObjects; i++) {
-            result[i] = getPointer(start + i);
+            result[i] = reader.decodePointer(reader.getLong(dataPosition + (long) (start + i) * SqueakImageConstants.WORD_SIZE));
         }
         return result;
-    }
-
-    private Object decodePointer(final long ptr) {
-        switch ((int) (ptr & 7)) {
-            case SqueakImageConstants.OBJECT_TAG:
-                final SqueakImageChunk chunk = reader.chunkMap.get(ptr);
-                assert bytes != null : "Must not be an ignored object";
-                return chunk.asObject();
-            case SqueakImageConstants.SMALL_INTEGER_TAG: // SmallInteger
-                return reader.boxSmallInteger(ptr >> SqueakImageConstants.NUM_TAG_BITS);
-            case SqueakImageConstants.CHARACTER_TAG: // Character
-                return CharacterObject.valueOf(MiscUtils.toIntExact(ptr >> SqueakImageConstants.NUM_TAG_BITS));
-            case SqueakImageConstants.SMALL_FLOAT_TAG:
-                /* SmallFloat (see Spur64BitMemoryManager>>#smallFloatBitsOf:). */
-                long valueWithoutTag = ptr >>> SqueakImageConstants.NUM_TAG_BITS;
-                if (valueWithoutTag > 1) {
-                    valueWithoutTag += SqueakImageConstants.SMALL_FLOAT_TAG_BITS_MASK;
-                }
-                final double value = Double.longBitsToDouble(Long.rotateRight(valueWithoutTag, 1));
-                assert Double.isFinite(value) : "SmallFloats must be finite";
-                return reader.boxSmallFloat(value);
-            default:
-                throw SqueakException.create("Unexpected pointer");
-        }
     }
 
     public int getClassIndex() {
         return ObjectHeader.getClassIndex(header);
     }
 
+    /** The size of the object's data in bytes, without the padding of non-pointer objects. */
+    public int getByteSize() {
+        return numSlots == 0 ? 0 : MiscUtils.toIntExact((long) numSlots * SqueakImageConstants.WORD_SIZE - SqueakImageReader.calculateObjectPadding(getFormat()));
+    }
+
+    /** Answers a copy of the object's data. */
     public byte[] getBytes() {
-        return bytes;
+        return getBytes(0);
+    }
+
+    /** Answers a copy of the object's data, starting at the given byte. */
+    public byte[] getBytes(final int start) {
+        final int length = getByteSize() - start;
+        if (length == 0) {
+            return ArrayUtils.EMPTY_BYTE_ARRAY;
+        }
+        if (start < 0 || length < 0) {
+            throw outOfBounds(start);
+        }
+        return reader.copyBytes(dataPosition + start, length);
+    }
+
+    public short[] getShorts() {
+        return reader.copyShorts(dataPosition, getByteSize() / Short.BYTES);
+    }
+
+    public int[] getInts() {
+        return reader.copyInts(dataPosition, getByteSize() / Integer.BYTES);
+    }
+
+    public long[] getLongs() {
+        return reader.copyLongs(dataPosition, numSlots);
     }
 
     public long getWord(final int index) {
-        return VarHandleUtils.getLong(bytes, index);
+        if (index < 0 || index >= numSlots) {
+            throw outOfBounds(index);
+        }
+        return reader.getLong(dataPosition + (long) index * SqueakImageConstants.WORD_SIZE);
     }
 
     public int getWordSize() {
-        return bytes.length / SqueakImageConstants.WORD_SIZE;
+        return numSlots;
+    }
+
+    private SqueakException outOfBounds(final int index) {
+        return SqueakException.create(MiscUtils.format("Corrupt image: access to slot %s of an object with %s slots (format %s, class index %s)", index, numSlots, getFormat(), getClassIndex()));
     }
 }

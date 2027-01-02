@@ -65,6 +65,11 @@ public final class ObjectGraphUtils {
         return lastSeenObjects;
     }
 
+    /** Updates the estimate for the number of objects, which is used to size data structures. */
+    public static void setLastSeenObjects(final int numObjects) {
+        lastSeenObjects = numObjects;
+    }
+
     /**
      * Triggered by a Smalltalk garbage collection request. We need to do two things: remove
      * forwarding pointers, and remove spurious references from the stacks of dead frames. Any
