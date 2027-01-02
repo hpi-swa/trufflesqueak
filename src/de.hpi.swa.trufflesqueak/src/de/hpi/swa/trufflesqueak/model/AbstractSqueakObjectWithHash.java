@@ -304,7 +304,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
     }
 
     public void trace(final SqueakImageWriter writer) {
-        writer.traceIfNecessary(getSqueakClass());
+        writer.traceIfNecessary(getSqueakClass(writer.getImage()));
     }
 
     public abstract void write(SqueakImageWriter writer);
@@ -320,7 +320,7 @@ public abstract class AbstractSqueakObjectWithHash extends AbstractSqueakObject 
             writer.writeLong(numSlots | SqueakImageConstants.SLOTS_MASK);
             numSlots = SqueakImageConstants.OVERFLOW_SLOTS;
         }
-        writer.writeObjectHeader(numSlots, getSqueakHash(), getSqueakClass(), formatOffset);
+        writer.writeObjectHeader(numSlots, getSqueakHash(), getSqueakClass(writer.getImage()), formatOffset);
         if (numSlots == 0) {
             writer.writePadding(SqueakImageConstants.WORD_SIZE); /* Write alignment word. */
             return false;

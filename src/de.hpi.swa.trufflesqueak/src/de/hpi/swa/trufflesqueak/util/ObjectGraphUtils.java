@@ -646,16 +646,71 @@ public final class ObjectGraphUtils {
     }
 
     private static void runTasks(final Runnable[] tasks) {
+        assert tasks.length == Workers.COUNT;
         try {
-            final Future<?>[] futures = new Future<?>[Workers.COUNT];
-            for (int i = 0; i < Workers.COUNT; i++) {
-                futures[i] = Workers.EXECUTOR.submit(tasks[i]);
+            runInParallel(tasks);
+        } catch (final RuntimeException e) {
+            throw CompilerDirectives.shouldNotReachHere("runTasks failed", e);
+        }
+    }
+
+    public static int getNumWorkers() {
+        return Workers.COUNT;
+    }
+
+    /**
+     * Runs the tasks on the worker threads (at most {@link #getNumWorkers()} at a time) and waits
+     * until all are done. The workers have not entered the context, so tasks must not use
+     * {@link SqueakImageContext#get}. Rethrows the first exception of a task.
+     */
+    @TruffleBoundary
+    public static void runInParallel(final Runnable[] tasks) {
+        if (tasks.length == 1) {
+            tasks[0].run();
+        } else {
+            awaitWorkers(submitToWorkers(tasks));
+        }
+    }
+
+    /** Like {@link #runInParallel}, but does not wait. Must be followed by {@link #awaitWorkers}. */
+    @TruffleBoundary
+    public static Future<?>[] submitToWorkers(final Runnable[] tasks) {
+        final Future<?>[] futures = new Future<?>[tasks.length];
+        for (int i = 0; i < tasks.length; i++) {
+            futures[i] = Workers.EXECUTOR.submit(tasks[i]);
+        }
+        return futures;
+    }
+
+    /** Waits until all tasks are done and rethrows the first exception of a task. */
+    @TruffleBoundary
+    public static void awaitWorkers(final Future<?>[] futures) {
+        Throwable failure = null;
+        boolean interrupted = false;
+        for (final Future<?> future : futures) {
+            while (true) {
+                try {
+                    future.get();
+                    break;
+                } catch (final InterruptedException e) {
+                    interrupted = true; /* Still wait: the tasks must not outlive their caller. */
+                } catch (final ExecutionException e) {
+                    if (failure == null) {
+                        failure = e.getCause();
+                    }
+                    break;
+                }
             }
-            for (Future<?> future : futures) {
-                future.get();
-            }
-        } catch (final ExecutionException | InterruptedException e) {
-            throw CompilerDirectives.shouldNotReachHere("runTasks was interrupted", e);
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (failure instanceof final RuntimeException e) {
+            throw e;
+        } else if (failure instanceof final Error e) {
+            throw e;
+        } else if (failure != null) {
+            throw new IllegalStateException(failure);
         }
     }
 

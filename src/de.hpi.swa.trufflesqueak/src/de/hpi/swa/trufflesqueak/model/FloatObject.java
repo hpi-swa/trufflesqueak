@@ -188,7 +188,7 @@ public final class FloatObject extends AbstractSqueakObjectWithHash {
 
     @Override
     public void write(final SqueakImageWriter writer) {
-        writer.writeObjectHeader(getNumSlots(), getSqueakHash(), getSqueakClass(), 0);
+        writer.writeObjectHeader(getNumSlots(), getSqueakHash(), getSqueakClass(writer.getImage()), 0);
         writer.writeLong(Double.doubleToRawLongBits(doubleValue));
     }
 
