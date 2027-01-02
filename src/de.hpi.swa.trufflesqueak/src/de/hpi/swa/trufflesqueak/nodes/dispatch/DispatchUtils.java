@@ -64,7 +64,8 @@ public final class DispatchUtils {
      * and calling {@code target} for it (see {@link SqueakImageContext#getLookupAssumption}).
      */
     static Assumption createLookupAssumption(final ClassObject startClass, final Object lookupResult, final NativeObject selector, final DispatchTarget target) {
-        return startClass.getImage().getLookupAssumption(startClass, selector, lookupResult, lookupResult instanceof CompiledCodeObject ? null : target.method());
+        final boolean isShortcut = target.kind() == DispatchTarget.Kind.SHORTCUT_FALLBACK;
+        return startClass.getImage().getLookupAssumption(startClass, selector, lookupResult, lookupResult instanceof CompiledCodeObject ? null : target.method(), isShortcut);
     }
 
     /**

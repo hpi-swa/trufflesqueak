@@ -15,6 +15,7 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.utilities.CyclicAssumption;
 
 import de.hpi.swa.trufflesqueak.exceptions.PrimitiveFailed;
@@ -35,6 +36,7 @@ import de.hpi.swa.trufflesqueak.nodes.accessing.AbstractPointersObjectNodes.Abst
 import de.hpi.swa.trufflesqueak.nodes.dispatch.LookupClassGuard;
 import de.hpi.swa.trufflesqueak.util.ArrayUtils;
 import de.hpi.swa.trufflesqueak.util.DependentAssumptions;
+import de.hpi.swa.trufflesqueak.util.LogUtils;
 import de.hpi.swa.trufflesqueak.util.ObjectGraphUtils.ObjectTracer;
 
 /*
@@ -621,15 +623,28 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      * The result of resolving a failed lookup (see {@link #resolveDispatchFailure}).
      *
      * @param fallbackMethod the {@code doesNotUnderstand:} or {@code cannotInterpret:} method to
-     *            call
+     *            call, or the method of a DNU shortcut
      * @param lookupClasses the classes in which the lookup passes started, one per {@code Message}
      *            to create: the first one is for the original message, each further one for a
-     *            {@code cannotInterpret:} message that wraps the previous message
+     *            {@code cannotInterpret:} message that wraps the previous message. {@code null}
+     *            for a DNU shortcut, which is called with the arguments of the send followed by
+     *            the selector instead of a {@code Message}.
      */
     public record DispatchFailureResult(CompiledCodeObject fallbackMethod, ClassObject[] lookupClasses) {
+        /** The arity to resolve a failure for if DNU shortcuts must not be used. */
+        public static final int NO_SHORTCUTS = -1;
+
         public DispatchFailureResult {
-            assert fallbackMethod != null && fallbackMethod.getNumArgs() == 1 : "Fallback method with unexpected number of arguments";
-            assert lookupClasses != null && lookupClasses.length >= 1;
+            assert fallbackMethod != null : "Fallback method must not be null";
+            assert lookupClasses == null
+                            ? fallbackMethod.getNumArgs() >= 1 && fallbackMethod.getNumArgs() <= SqueakImageContext.MAX_DNU_SHORTCUT_ARITY + 1
+                            : fallbackMethod.getNumArgs() == 1 : "Fallback method with unexpected number of arguments, got " + fallbackMethod.getNumArgs();
+            assert lookupClasses == null || lookupClasses.length >= 1;
+        }
+
+        @Idempotent
+        public boolean isShortcut() {
+            return lookupClasses == null;
         }
     }
 
@@ -642,6 +657,10 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      * pass can run into another nil method dictionary, and so on. Each failed pass wraps the
      * message in a {@code Message} whose lookup class is the class the pass started in. If
      * {@code cannotInterpret:} is not found, the last pass ends with {@code doesNotUnderstand:}.
+     * <p>
+     * If the image configured DNU shortcuts and no method dictionary is nil, the method of the
+     * shortcut selector for {@code arity} is called instead of {@code doesNotUnderstand:}, without
+     * creating a {@code Message}.
      *
      * @param originalSelector The selector that failed (used for error context).
      * @return The fallback method and the lookup classes of the messages to create.
@@ -649,9 +668,15 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
      */
     @TruffleBoundary
     public DispatchFailureResult resolveDispatchFailure(final NativeObject originalSelector) {
+        return resolveDispatchFailure(originalSelector, DispatchFailureResult.NO_SHORTCUTS);
+    }
+
+    /** Resolves a failed lookup, allowing a DNU shortcut for {@code arity} if applicable. */
+    @TruffleBoundary
+    public DispatchFailureResult resolveDispatchFailure(final NativeObject originalSelector, final int arity) {
         CompilerAsserts.neverPartOfCompilation();
         final ClassObject nilDictClass = findFirstNilMethodDictClass();
-        return nilDictClass == null ? resolveDNU(originalSelector) : resolveCannotInterpret(nilDictClass);
+        return nilDictClass == null ? resolveDNU(originalSelector, arity) : resolveCannotInterpret(nilDictClass);
     }
 
     private ClassObject findFirstNilMethodDictClass() {
@@ -665,15 +690,55 @@ public final class ClassObject extends AbstractSqueakObjectWithClassAndHash {
         return null;
     }
 
-    private DispatchFailureResult resolveDNU(final NativeObject originalSelector) {
+    private DispatchFailureResult resolveDNU(final NativeObject originalSelector, final int arity) {
         if (originalSelector == image.doesNotUnderstand) {
             throw SqueakException.create("Fatal dispatch error: Recursive #doesNotUnderstand: in", this);
+        }
+        final CompiledCodeObject shortcutMethod = lookupDNUShortcut(arity, true);
+        if (shortcutMethod != null) {
+            return new DispatchFailureResult(shortcutMethod, null);
         }
         final CompiledCodeObject dnuMethod = lookupMethodInMethodDictSlow(image.doesNotUnderstand);
         if (dnuMethod != null && dnuMethod.getNumArgs() == 1) {
             return new DispatchFailureResult(dnuMethod, new ClassObject[]{this});
         }
         throw SqueakException.create("Fatal dispatch error: #doesNotUnderstand: not found in", this);
+    }
+
+    /**
+     * Returns a bitmask of arities {@code 0..MAX_DNU_SHORTCUT_ARITY} for which this class has a
+     * usable DNU shortcut, or {@code 0} if none apply (including when a method dictionary is nil).
+     */
+    public int getDNUShortcutArityMask() {
+        CompilerAsserts.neverPartOfCompilation();
+        if (!image.hasDNUShortcuts() || findFirstNilMethodDictClass() != null) {
+            return 0;
+        }
+        int mask = 0;
+        for (int arity = 0; arity <= SqueakImageContext.MAX_DNU_SHORTCUT_ARITY; arity++) {
+            if (lookupDNUShortcut(arity, false) != null) {
+                mask |= 1 << arity;
+            }
+        }
+        return mask;
+    }
+
+    private CompiledCodeObject lookupDNUShortcut(final int arity, final boolean logWarning) {
+        final NativeObject shortcutSelector = image.getDNUShortcutSelector(arity);
+        if (shortcutSelector == null) {
+            return null;
+        }
+        if (lookupInMethodDictSlow(shortcutSelector) instanceof final CompiledCodeObject shortcutMethod) {
+            if (shortcutMethod.getNumArgs() == arity + 1) {
+                return shortcutMethod;
+            }
+            image.recordRejectedDNUShortcutMethod(shortcutMethod);
+            if (logWarning) {
+                LogUtils.DEBUG.warning("Ignoring misconfigured DNU shortcut " + shortcutSelector +
+                                ": expected " + (arity + 1) + " arguments, but got " + shortcutMethod.getNumArgs());
+            }
+        }
+        return null;
     }
 
     private DispatchFailureResult resolveCannotInterpret(final ClassObject firstNilDictClass) {

@@ -187,6 +187,7 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
                 case BAD_ARGUMENTS -> new DispatchDirectPrimitiveBadArguments4Node(assumptions);
                 case MESSAGE_FALLBACK -> new DispatchDirectMessageFallback4Node(assumptions, selector, target.method(), target.lookupClasses());
                 case OBJECT_AS_METHOD -> new DispatchDirectObjectAsMethod4Node(assumptions, selector, target.targetObject());
+                case SHORTCUT_FALLBACK, UNRESOLVED_FALLBACK -> throw CompilerDirectives.shouldNotReachHere("DNU shortcuts are not supported for 4 arguments");
             };
         }
 
@@ -343,14 +344,19 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
                 if (!(lookupResult instanceof CompiledCodeObject) && !(lookupResult instanceof MethodCacheEntry)) {
                     return dispatchObjectAsMethod(frame, selector, receiver, arg1, arg2, arg3, arg4, lookupResult);
                 }
-                final CompiledCodeObject method = methodNode.execute(this, getContext(), 4, canPrimFail, selector, receiverClass, lookupResult);
-                /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
-                final Object result = lookupResult instanceof CompiledCodeObject ? tryPrimitiveNode.execute(frame, method, receiver, arg1, arg2, arg3, arg4) : null;
-                if (result != null) {
-                    return result;
+                final Object resolved = methodNode.execute(this, 4, canPrimFail, false, selector, receiverClass, lookupResult);
+                final CompiledCodeObject method;
+                if (resolved instanceof final CompiledCodeObject foundMethod) {
+                    /* Only methods that the lookup found have a primitive that matches the arguments of the send. */
+                    final Object result = tryPrimitiveNode.execute(frame, foundMethod, receiver, arg1, arg2, arg3, arg4);
+                    if (result != null) {
+                        return result;
+                    }
+                    method = foundMethod;
                 } else {
-                    return callNode.call(method.getCallTarget(), argumentsNode.execute(this, frame, receiver, arg1, arg2, arg3, arg4, receiverClass, lookupResult, selector));
+                    method = ((DispatchFailureResult) resolved).fallbackMethod();
                 }
+                return callNode.call(method.getCallTarget(), argumentsNode.execute(this, frame, receiver, arg1, arg2, arg3, arg4, resolved, selector));
             }
 
             private Object dispatchObjectAsMethod(final VirtualFrame frame, final NativeObject selector, final Object receiver, final Object arg1, final Object arg2, final Object arg3,
@@ -419,24 +425,22 @@ public final class DispatchSelector4Node extends DispatchSelectorNode {
         @GenerateInline
         @GenerateCached(false)
         protected abstract static class CreateFrameArgumentsForIndirectCall4Node extends AbstractCreateFrameArgumentsForIndirectCallNode {
-            abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object arg1, Object arg2, Object arg3, Object arg4, ClassObject receiverClass, Object lookupResult,
-                            NativeObject selector);
+            abstract Object[] execute(Node node, VirtualFrame senderFrame, Object receiver, Object arg1, Object arg2, Object arg3, Object arg4, Object resolvedTarget, NativeObject selector);
 
             @Specialization
             @SuppressWarnings("unused")
             protected static final Object[] doMethod(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2, final Object arg3,
-                            final Object arg4, final ClassObject receiverClass, final CompiledCodeObject lookupResult, final NativeObject selector) {
+                            final Object arg4, final CompiledCodeObject method, final NativeObject selector) {
                 return FrameAccess.newWith(senderFrame, null, receiver, arg1, arg2, arg3, arg4);
             }
 
             @Specialization
             protected static final Object[] doMessageFallback(final Node node, final VirtualFrame senderFrame, final Object receiver, final Object arg1, final Object arg2, final Object arg3,
-                            final Object arg4, final ClassObject receiverClass, final MethodCacheEntry failureEntry, final NativeObject selector,
+                            final Object arg4, final DispatchFailureResult result, final NativeObject selector,
                             @Bind final SqueakImageContext image,
                             @Cached final InlinedConditionProfile isNestedProfile,
                             @Cached(inline = false) final AbstractPointersObjectWriteNode writeNode) {
                 final Object[] arguments = new Object[]{arg1, arg2, arg3, arg4};
-                final DispatchFailureResult result = failureEntry.getOrCreateDispatchFailure(receiverClass, selector);
                 return newMessage(node, senderFrame, receiver, arguments, selector, result, image, isNestedProfile, writeNode);
             }
         }

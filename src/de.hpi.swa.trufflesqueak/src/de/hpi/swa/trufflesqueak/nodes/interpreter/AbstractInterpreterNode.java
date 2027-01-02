@@ -204,7 +204,7 @@ public abstract class AbstractInterpreterNode extends AbstractInterpreterInstrum
             case 3 -> Dispatch3Node.create(selector);
             case 4 -> Dispatch4Node.create(selector);
             case 5 -> Dispatch5Node.create(selector);
-            default -> DispatchNaryNode.create(selector);
+            default -> DispatchNaryNode.create(selector, numArgs);
         };
     }
 

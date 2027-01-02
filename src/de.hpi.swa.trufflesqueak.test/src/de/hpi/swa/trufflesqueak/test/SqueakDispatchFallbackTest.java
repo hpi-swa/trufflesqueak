@@ -31,11 +31,22 @@ import de.hpi.swa.trufflesqueak.util.MethodCacheEntry;
 /**
  * Tests sends whose lookup fails or resolves to an object-as-method: the messages passed to
  * {@code doesNotUnderstand:} and {@code cannotInterpret:} record the class in which each lookup
- * pass started, objects used as methods dispatch {@code run:with:in:}, and negative lookups are
- * cached.
+ * pass started, DNU shortcuts are called without a message, objects used as methods dispatch
+ * {@code run:with:in:}, and negative lookups are cached.
  */
 @SuppressWarnings("static-method")
 public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWithImage {
+    private static final String SHORTCUTS = "#(#tsDnu0: #tsDnu1:selector: #tsDnu2:and:selector: #tsDnu3:and:and:selector:)";
+
+    /** A class whose instances understand the shortcut selectors and answer their arguments. */
+    private static final String SHORTCUT_CLASS = String.join(" ",
+                    "a := Object newSubclass.",
+                    "a compileSilently: 'tsDnu0: selector ^ {selector}'.",
+                    "a compileSilently: 'tsDnu1: arg1 selector: selector ^ {arg1. selector}'.",
+                    "a compileSilently: 'tsDnu2: arg1 and: arg2 selector: selector ^ {arg1. arg2. selector}'.",
+                    "a compileSilently: 'tsDnu3: arg1 and: arg2 and: arg3 selector: selector ^ {arg1. arg2. arg3. selector}'.",
+                    "a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.");
+
     private static void assertEvaluatesToTrue(final String... lines) {
         assertTrue((boolean) evaluate(String.join(" ", lines)));
     }
@@ -543,6 +554,562 @@ public final class SqueakDispatchFallbackTest extends AbstractSqueakTestCaseWith
                         "    ensure: [base removeSelectorSilently: #tsReclaimProbe].",
                         "(sender tsSendReclaimProbe: a new) == a and: [(sender tsSendReclaimProbe: b new) == b]");
         final Dispatch0Node sendNode = findSend0Node("tsSendReclaimProbe", "tsReclaimProbe");
+        assertFalse(sendNode.isMegamorphicLookup());
+        assertFalse(sendNode.isMegamorphicCall());
+        assertEquals(2, sendNode.getNumCachedClasses());
+        assertEquals(2, sendNode.getNumCachedTargets());
+        assertEquals(0, sendNode.getNumOutdatedClasses());
+    }
+
+    /*
+     * DNU shortcuts
+     */
+
+    private static void defineShortcutPrimitive() {
+        patchMethod("Object class", "tsSetDNUShortcuts:",
+                        "tsSetDNUShortcuts: anArray <primitive: ''primitiveSetDNUShortcutSelectors'' module: ''TruffleSqueakPlugin''> ^ self primitiveFailed");
+    }
+
+    /** Evaluates the script with the given shortcuts and removes them afterwards. */
+    private static String withShortcuts(final String shortcuts, final String script) {
+        return "[Object tsSetDNUShortcuts: " + shortcuts + ". " + script + "] ensure: [Object tsSetDNUShortcuts: #()].";
+    }
+
+    private static void assertShortcutsState(final boolean expectedPresent) {
+        context.enter();
+        try {
+            assertEquals(expectedPresent, image.hasDNUShortcuts());
+            assertEquals(!expectedPresent, image.getDNUShortcutsAbsent().isValid());
+        } finally {
+            context.leave();
+        }
+    }
+
+    /** A shortcut is called with the arguments of the send followed by the selector. */
+    @Test
+    public void testShortcuts() {
+        defineShortcutPrimitive();
+        patchMethod("Object", "tsSendShortcut0:", "tsSendShortcut0: x ^ x tsShortcut0");
+        patchMethod("Object", "tsSendShortcut1:", "tsSendShortcut1: x ^ x tsShortcut1: 1");
+        patchMethod("Object", "tsSendShortcut2:", "tsSendShortcut2: x ^ x tsShortcut2: 1 with: 2");
+        patchMethod("Object", "tsSendShortcut3:", "tsSendShortcut3: x ^ x tsShortcut3: 1 with: 2 with: 3");
+        patchMethod("Object", "tsSendShortcut4:", "tsSendShortcut4: x ^ x tsShortcut4: 1 with: 2 with: 3 with: 4");
+        patchMethod("Object", "tsSendShortcut5:", "tsSendShortcut5: x ^ x tsShortcut5: 1 with: 2 with: 3 with: 4 with: 5");
+        patchMethod("Object", "tsSendShortcut6:", "tsSendShortcut6: x ^ x tsShortcut6: 1 with: 2 with: 3 with: 4 with: 5 with: 6");
+        final String script = String.join(" ",
+                        "| a sender results |",
+                        SHORTCUT_CLASS,
+                        "sender := Object new.",
+                        withShortcuts(SHORTCUTS, String.join(" ",
+                                        "results := (1 to: 3) collect: [:i | {sender tsSendShortcut0: a new. sender tsSendShortcut1: a new.",
+                                        "    sender tsSendShortcut2: a new. sender tsSendShortcut3: a new. sender tsSendShortcut4: a new.",
+                                        "    sender tsSendShortcut5: a new. sender tsSendShortcut6: a new}]")),
+                        "results allSatisfy: [:r | (r first: 4) = #(#(#tsShortcut0) #(1 #tsShortcut1:) #(1 2 #tsShortcut2:with:) #(1 2 3 #tsShortcut3:with:with:))",
+                        "    and: [(r at: 5) selector == #tsShortcut4:with:with:with: and: [(r at: 5) arguments = #(1 2 3 4) and: [(r at: 5) lookupClass == a",
+                        "    and: [(r at: 6) selector == #tsShortcut5:with:with:with:with: and: [(r at: 6) arguments = #(1 2 3 4 5) and: [(r at: 6) lookupClass == a",
+                        "    and: [(r at: 7) selector == #tsShortcut6:with:with:with:with:with: and: [(r at: 7) arguments = #(1 2 3 4 5 6) and: [(r at: 7) lookupClass == a]]]]]]]]]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendShortcut0", "tsShortcut0");
+        makeMegamorphic1("tsSendShortcut1", "tsShortcut1:");
+        evaluate(RECEIVERS + " do: [:x | [Object new tsSendShortcut2: x] on: MessageNotUnderstood do: [:e | e return: nil]]");
+        evaluate(RECEIVERS + " do: [:x | [Object new tsSendShortcut3: x] on: MessageNotUnderstood do: [:e | e return: nil]]");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * A perform with an arguments array does not know the number of arguments in advance, so the
+     * shortcut is resolved on each call.
+     */
+    @Test
+    public void testShortcutsOfPerformWithArguments() {
+        defineShortcutPrimitive();
+        patchMethod("Object", "tsPerformShortcut:with:", "tsPerformShortcut: x with: arguments ^ x perform: #tsPerformShortcutProbe withArguments: arguments");
+        assertEvaluatesToTrue(
+                        "| a sender results last |",
+                        SHORTCUT_CLASS,
+                        "sender := Object new.",
+                        withShortcuts(SHORTCUTS,
+                                        "results := (1 to: 3) collect: [:i | #(#() #(1) #(1 2) #(1 2 3) #(1 2 3 4)) collect: [:arguments | sender tsPerformShortcut: a new with: arguments]]"),
+                        "last := sender tsPerformShortcut: a new with: #(1).",
+                        "(results allSatisfy: [:r |",
+                        "    (r first: 4) = #(#(#tsPerformShortcutProbe) #(1 #tsPerformShortcutProbe) #(1 2 #tsPerformShortcutProbe) #(1 2 3 #tsPerformShortcutProbe))",
+                        "    and: [r last selector == #tsPerformShortcutProbe and: [r last arguments = #(1 2 3 4)]]])",
+                        "    and: [last selector == #tsPerformShortcutProbe and: [last arguments = #(1)]]");
+    }
+
+    /** Send sites follow the configuration of the shortcuts. */
+    @Test
+    public void testShortcutsCanBeToggled() {
+        defineShortcutPrimitive();
+        defineSender("tsSendToggleProbe", "tsToggleProbe");
+        final String script = String.join(" ",
+                        "| a sender before during after |",
+                        SHORTCUT_CLASS,
+                        "sender := Object new.",
+                        "before := sender tsSendToggleProbe: a new.",
+                        withShortcuts(SHORTCUTS, "during := sender tsSendToggleProbe: a new"),
+                        "after := sender tsSendToggleProbe: a new.",
+                        "before selector == #tsToggleProbe and: [during = #(#tsToggleProbe) and: [after selector == #tsToggleProbe]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendToggleProbe", "tsToggleProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * A receiver that does not understand the shortcut selector gets {@code doesNotUnderstand:}
+     * until its class implements the shortcut selector, and again after the method was removed.
+     */
+    @Test
+    public void testShortcutMethodAddedAndRemoved() {
+        defineShortcutPrimitive();
+        defineSender("tsSendLateProbe", "tsLateProbe");
+        final String script = String.join(" ",
+                        "| a sender before during after |",
+                        "a := Object newSubclass. a compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.",
+                        "sender := Object new.",
+                        withShortcuts(SHORTCUTS, String.join(" ",
+                                        "before := sender tsSendLateProbe: a new.",
+                                        "a compileSilently: 'tsDnu0: selector ^ {selector}'.",
+                                        "during := sender tsSendLateProbe: a new.",
+                                        "a removeSelectorSilently: #tsDnu0:.",
+                                        "after := sender tsSendLateProbe: a new")),
+                        "before selector == #tsLateProbe and: [during = #(#tsLateProbe) and: [after selector == #tsLateProbe]]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendLateProbe", "tsLateProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * Sends whose lookup does not start in the class of the receiver do not use shortcuts, so that
+     * the message records the lookup class.
+     */
+    @Test
+    public void testShortcutsAreNotUsedForSuperSends() {
+        defineShortcutPrimitive();
+        assertEvaluatesToTrue(
+                        "| a leaf results |",
+                        SHORTCUT_CLASS,
+                        "leaf := a newSubclass.",
+                        "leaf compileSilently: 'tsSuperSend ^ super tsMissingInSuper'.",
+                        "leaf compileSilently: 'tsSelfSend ^ self tsMissingInSelf'.",
+                        withShortcuts(SHORTCUTS,
+                                        "results := (1 to: 3) collect: [:i | {leaf new tsSuperSend. leaf new tsSelfSend. leaf new perform: #tsMissingInSuper withArguments: #() inSuperclass: a}]"),
+                        "results allSatisfy: [:r | r first selector == #tsMissingInSuper and: [r first lookupClass == a",
+                        "    and: [r second = #(#tsMissingInSelf) and: [r third selector == #tsMissingInSuper and: [r third lookupClass == a]]]]]");
+    }
+
+    /**
+     * Cached, indirect, and generic {@code perform:withArguments:inSuperclass:} and
+     * {@code Context>>#object:perform:withArguments:inClass:} calls use DNU shortcuts when
+     * {@code lookupClass == receiver class} (mirror sends) and bypass shortcuts when
+     * {@code lookupClass ~= receiver class} so {@code Message>>#lookupClass} is preserved.
+     */
+    @Test
+    public void testShortcutsAreNotUsedForMegamorphicPerformInSuperclass() {
+        defineShortcutPrimitive();
+        patchMethod("Object", "tsPerformSuperShortcut:selector:in:",
+                        "tsPerformSuperShortcut: x selector: s in: cls ^ x perform: s withArguments: #(42) inSuperclass: cls");
+        patchMethod("Object", "tsPerformContextShortcut:selector:in:",
+                        "tsPerformContextShortcut: x selector: s in: cls ^ thisContext object: x perform: s withArguments: #(42) inClass: cls");
+        assertEvaluatesToTrue(
+                        "| a classes leafClasses selectors sender superResults mirrorResults |",
+                        SHORTCUT_CLASS,
+                        "classes := (1 to: 4) collect: [:i | a newSubclass].",
+                        "leafClasses := classes collect: [:c | c newSubclass].",
+                        "selectors := #(#tsSuperShort1: #tsSuperShort2: #tsSuperShort3: #tsSuperShort4: #tsSuperShort5:).",
+                        "sender := Object new.",
+                        "superResults := OrderedCollection new.",
+                        "mirrorResults := OrderedCollection new.",
+                        withShortcuts(SHORTCUTS, String.join(" ",
+                                        "2 timesRepeat: [selectors do: [:s | 1 to: 4 do: [:idx | | cls inst leaf |",
+                                        "    cls := classes at: idx. inst := cls new. leaf := (leafClasses at: idx) new.",
+                                        "    mirrorResults add: {sender tsPerformSuperShortcut: inst selector: s in: cls. s}.",
+                                        "    mirrorResults add: {sender tsPerformContextShortcut: inst selector: s in: cls. s}.",
+                                        "    superResults add: {sender tsPerformSuperShortcut: leaf selector: s in: cls. s. cls}.",
+                                        "    superResults add: {sender tsPerformContextShortcut: leaf selector: s in: cls. s. cls}]]]")),
+                        "(mirrorResults allSatisfy: [:entry | entry first = {42. entry second}]) and: [",
+                        "superResults allSatisfy: [:entry | | msg s cls |",
+                        "    msg := entry first. s := entry second. cls := entry third.",
+                        "    (msg isKindOf: Message) and: [msg selector == s and: [msg arguments = #(42) and: [msg lookupClass == cls]]]]]");
+    }
+
+    /**
+     * A send that uses a shortcut and a super send that must not use it fail the same lookup, but
+     * call different methods. Their send sites must not invalidate the caches of each other.
+     */
+    @Test
+    public void testShortcutAndMessageFallbackOfSameLookup() {
+        defineShortcutPrimitive();
+        defineSender("tsSendSharedLookupProbe", "tsSharedLookupProbe");
+        evaluate(String.join(" ",
+                        "| a leaf |",
+                        SHORTCUT_CLASS,
+                        "leaf := a newSubclass.",
+                        "leaf compileSilently: 'tsSuperSend ^ super tsSharedLookupProbe'.",
+                        "Smalltalk at: #TsSharedLookupBase put: a. Smalltalk at: #TsSharedLookupLeaf put: leaf"));
+        try {
+            evaluate("Object tsSetDNUShortcuts: " + SHORTCUTS);
+            final String script = String.join(" ",
+                            "(Object new tsSendSharedLookupProbe: TsSharedLookupBase new) = #(#tsSharedLookupProbe)",
+                            "and: [TsSharedLookupLeaf new tsSuperSend lookupClass == TsSharedLookupBase]");
+            for (int i = 0; i < 3; i++) {
+                assertEvaluatesToTrue(script);
+                assertEquals(0, findSend0Node("tsSendSharedLookupProbe", "tsSharedLookupProbe").getNumOutdatedClasses());
+            }
+        } finally {
+            evaluate("Object tsSetDNUShortcuts: #(). Smalltalk globals removeKey: #TsSharedLookupBase; removeKey: #TsSharedLookupLeaf");
+        }
+    }
+
+    /**
+     * A negative lookup assumption can simultaneously record one Message fallback method and one
+     * DNU shortcut method, while a second distinct shortcut method invalidates the assumption.
+     */
+    @Test
+    public void testSharedNegativeLookupAssumptionWithShortcut() {
+        final ClassObject recvClass = (ClassObject) evaluate(
+                        "| c | c := Object newSubclass. c compileSilently: 'doesNotUnderstand: aMessage ^ #dnu'. c compileSilently: 'tsDnu0: s ^ s'. c");
+        final CompiledCodeObject shortcut0 = (CompiledCodeObject) evaluate(
+                        "| c | c := Object newSubclass. c compileSilently: 'tsShortA: s ^ s'. c >> #tsShortA:");
+        final CompiledCodeObject altShortcut = (CompiledCodeObject) evaluate(
+                        "| c | c := Object newSubclass. c compileSilently: 'tsShortB: s ^ s'. c >> #tsShortB:");
+        context.enter();
+        try {
+            final NativeObject selector = image.asByteSymbol("tsSharedNegShortcutProbe");
+            final Assumption shared = image.getLookupAssumption(recvClass, selector, null);
+            final DispatchFailureResult failure = recvClass.resolveDispatchFailure(selector);
+            assertSame(shared, image.getLookupAssumption(recvClass, selector, null, failure.fallbackMethod(), false));
+            assertSame(shared, image.getLookupAssumption(recvClass, selector, null, shortcut0, true));
+            assertSame(shared, image.getLookupAssumption(recvClass, selector, null, shortcut0, true));
+            assertSame(shared, image.getLookupAssumption(recvClass, selector, null, failure.fallbackMethod(), false));
+            assertTrue(shared.isValid());
+            final Assumption replaced = image.getLookupAssumption(recvClass, selector, null, altShortcut, true);
+            assertNotSame(shared, replaced);
+            assertFalse(shared.isValid());
+            assertTrue(replaced.isValid());
+        } finally {
+            context.leave();
+        }
+    }
+
+    /** A shortcut method with an unexpected number of arguments or non-method entry is ignored. */
+    @Test
+    public void testMisconfiguredShortcut() {
+        defineShortcutPrimitive();
+        defineSender("tsSendMisconfiguredProbe", "tsMisconfiguredProbe");
+        final String script = String.join(" ",
+                        "| a nonMethodClass wrongArity nonMethod |",
+                        SHORTCUT_CLASS,
+                        withShortcuts("#(#tsDnu1:selector:)", "wrongArity := Object new tsSendMisconfiguredProbe: a new"),
+                        "nonMethodClass := Object newSubclass. nonMethodClass compileSilently: 'doesNotUnderstand: aMessage ^ aMessage'.",
+                        "nonMethodClass methodDict at: #tsDnu0: put: Object new. #tsDnu0: flushCache.",
+                        withShortcuts("#(#tsDnu0:)", "nonMethod := Object new tsSendMisconfiguredProbe: nonMethodClass new"),
+                        "wrongArity selector == #tsMisconfiguredProbe and: [nonMethod selector == #tsMisconfiguredProbe]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendMisconfiguredProbe", "tsMisconfiguredProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /** The primitive only accepts up to four symbols or nils. */
+    @Test
+    public void testShortcutPrimitiveArguments() {
+        defineShortcutPrimitive();
+        defineSender("tsSendPartialProbe", "tsPartialProbe");
+        assertEvaluatesToTrue(
+                        "| failed |",
+                        "failed := [:shortcuts | [Object tsSetDNUShortcuts: shortcuts. false] on: Error do: [:e | e return: true]].",
+                        "[(failed value: #(1)) and: [(failed value: #(#a #b #c #d #e)) and: [(failed value: 3) and: [(failed value: {Object new})]]]]",
+                        "    ensure: [Object tsSetDNUShortcuts: #()]");
+        /* A nil entry means that there is no shortcut for that number of arguments. */
+        assertEvaluatesToTrue(
+                        "| a result |",
+                        SHORTCUT_CLASS,
+                        withShortcuts("{nil. #tsDnu1:selector:}", "result := Object new tsSendPartialProbe: a new"),
+                        "result selector == #tsPartialProbe");
+    }
+
+    /**
+     * A megamorphic send site that first sees a failed lookup while shortcuts are already set
+     * must still use the shortcut, and clearing shortcuts restores the assumption for new sites.
+     */
+    @Test
+    public void testMegamorphicSiteCreatedWhileShortcutsAreSet() {
+        defineShortcutPrimitive();
+        defineSender("tsSendWhileShortcutsSetProbe", "tsWhileShortcutsSetProbe");
+        try {
+            evaluate("Object tsSetDNUShortcuts: " + SHORTCUTS);
+            assertShortcutsState(true);
+            makeMegamorphic("tsSendWhileShortcutsSetProbe", "tsWhileShortcutsSetProbe");
+            assertEvaluatesToTrue(
+                            "| a |",
+                            SHORTCUT_CLASS,
+                            "(1 to: 3) allSatisfy: [:i | (Object new tsSendWhileShortcutsSetProbe: a new) = #(#tsWhileShortcutsSetProbe)]");
+        } finally {
+            evaluate("Object tsSetDNUShortcuts: #()");
+        }
+        assertShortcutsState(false);
+    }
+
+    /** Querying shortcut selectors while none are configured answers {@code null}. */
+    @Test
+    public void testGetDNUShortcutSelectorWhenUnset() {
+        context.enter();
+        try {
+            assertFalse(image.hasDNUShortcuts());
+            assertNull(image.getDNUShortcutSelector(0));
+            assertNull(image.getDNUShortcutSelector(3));
+            assertNull(image.getDNUShortcutSelector(-1));
+            assertNull(image.getDNUShortcutSelector(4));
+        } finally {
+            context.leave();
+        }
+    }
+
+    /**
+     * With DNU shortcuts configured, an object used as a method without {@code run:with:in:} uses
+     * the arity-3 shortcut on the object-as-method itself (not the outer send's arity or receiver).
+     */
+    @Test
+    public void testObjectAsMethodWithoutRunWithInUsesArity3Shortcut() {
+        defineShortcutPrimitive();
+        defineSender("tsSendOamShortcutProbe", "tsOamShortcutProbe");
+        final String script = String.join(" ",
+                        "| oamClass recvClass oam recv results |",
+                        "oamClass := Object newSubclass.",
+                        "oamClass compileSilently: 'tsDnu0: selector ^ #wrongArity'.",
+                        "oamClass compileSilently: 'tsDnu3: arg1 and: arg2 and: arg3 selector: selector ^ {self. arg1. arg2. arg3. selector}'.",
+                        "oamClass compileSilently: 'doesNotUnderstand: aMessage ^ #unexpectedDNU'.",
+                        "recvClass := Object newSubclass.",
+                        "recvClass compileSilently: 'tsDnu0: selector ^ #wrongReceiver'.",
+                        "recvClass compileSilently: 'doesNotUnderstand: aMessage ^ #wrongReceiver'.",
+                        "oam := oamClass new. recv := recvClass new.",
+                        withShortcuts(SHORTCUTS, String.join(" ",
+                                        "[recvClass methodDict at: #tsOamShortcutProbe put: oam. #tsOamShortcutProbe flushCache.",
+                                        "    results := (1 to: 3) collect: [:i | Object new tsSendOamShortcutProbe: recv]]",
+                                        "    ensure: [recvClass methodDict removeKey: #tsOamShortcutProbe ifAbsent: []. #tsOamShortcutProbe flushCache]")),
+                        "results allSatisfy: [:r | r = {oam. #tsOamShortcutProbe. #(). recv. #run:with:in:}]");
+        assertEvaluatesToTrue(script);
+        makeMegamorphic("tsSendOamShortcutProbe", "tsOamShortcutProbe");
+        assertEvaluatesToTrue(script);
+    }
+
+    /**
+     * All-{@code nil} shortcut arrays disable shortcuts like {@code #()}, and setting an unchanged
+     * shortcut configuration does not invalidate assumptions or flush the method cache.
+     */
+    @Test
+    public void testAllNilShortcutsAndNoOpFlush() {
+        defineShortcutPrimitive();
+        defineSender("tsSendNoOpShortcutProbe", "tsNoOpShortcutProbe");
+        final ClassObject recvClass = (ClassObject) evaluate(
+                        "| a | " + SHORTCUT_CLASS + " Smalltalk at: #TsNoOpShortcutClass put: a. a");
+        try {
+            assertEvaluatesToTrue("(Object new tsSendNoOpShortcutProbe: TsNoOpShortcutClass new) selector == #tsNoOpShortcutProbe");
+            final Dispatch0Node sendNode = findSend0Node("tsSendNoOpShortcutProbe", "tsNoOpShortcutProbe");
+            assertEquals(0, sendNode.getNumOutdatedClasses());
+
+            final Assumption initialAssumption;
+            context.enter();
+            try {
+                initialAssumption = image.getDNUShortcutsAbsent();
+                final NativeObject selector = image.asByteSymbol("tsNoOpCacheProbe");
+                final Object rawResult = image.lookup(recvClass, selector);
+                final MethodCacheEntry entry = image.findMethodCacheEntry(recvClass, selector);
+                assertSame(entry, rawResult);
+                final DispatchFailureResult cachedFailure = entry.getOrCreateDispatchFailure(recvClass, selector, 0);
+                image.setDNUShortcutSelectors(new NativeObject[]{null, null});
+                assertFalse(image.hasDNUShortcuts());
+                assertSame(initialAssumption, image.getDNUShortcutsAbsent());
+                assertTrue(entry.hasResult());
+                assertSame(cachedFailure, entry.getOrCreateDispatchFailure(recvClass, selector, 0));
+            } finally {
+                context.leave();
+            }
+
+            /* Primitive calls with #() or all-nil arrays while unset are also no-ops. */
+            evaluate("Object tsSetDNUShortcuts: #(). Object tsSetDNUShortcuts: {nil. nil}");
+            assertShortcutsState(false);
+            assertEquals(0, sendNode.getNumOutdatedClasses());
+            context.enter();
+            try {
+                assertSame(initialAssumption, image.getDNUShortcutsAbsent());
+            } finally {
+                context.leave();
+            }
+
+            /* Trailing nils normalize to the same configuration, so re-setting is a no-op. */
+            evaluate("Object tsSetDNUShortcuts: {#tsDnu0:. nil}");
+            assertShortcutsState(true);
+            assertEvaluatesToTrue("(Object new tsSendNoOpShortcutProbe: TsNoOpShortcutClass new) = #(#tsNoOpShortcutProbe)");
+            assertEquals(0, sendNode.getNumOutdatedClasses());
+            evaluate("Object tsSetDNUShortcuts: #(#tsDnu0:)");
+            assertShortcutsState(true);
+            assertEquals(0, sendNode.getNumOutdatedClasses());
+
+            /* An all-nil array clears active shortcuts and restores the fast-path assumption. */
+            evaluate("Object tsSetDNUShortcuts: {nil. nil. nil. nil}");
+            assertShortcutsState(false);
+            assertEvaluatesToTrue("(Object new tsSendNoOpShortcutProbe: TsNoOpShortcutClass new) selector == #tsNoOpShortcutProbe");
+        } finally {
+            evaluate("Object tsSetDNUShortcuts: #(). Smalltalk globals removeKey: #TsNoOpShortcutClass ifAbsent: []");
+        }
+    }
+
+    /**
+     * A {@link MethodCacheEntry} caches {@code NO_SHORTCUTS} and per-arity shortcut resolutions
+     * simultaneously without eviction, and primitive 116 flushes cached shortcut methods.
+     */
+    @Test
+    public void testMethodCacheEntryCoexistingShortcutAndMessageFallbacks() {
+        defineShortcutPrimitive();
+        defineSender("tsSendPrim116ShortcutProbe", "tsPrim116ShortcutProbe");
+        patchMethod("Object", "tsPerformPrim116ShortcutProbe:arguments:",
+                        "tsPerformPrim116ShortcutProbe: x arguments: args ^ x perform: #tsPrim116PerformProbe withArguments: args");
+        final ClassObject recvClass = (ClassObject) evaluate(String.join(" ",
+                        "| a b |",
+                        SHORTCUT_CLASS,
+                        "b := Object newSubclass. b compileSilently: 'tsDnu0: selector ^ #replacedShortcut'.",
+                        "Smalltalk at: #TsCacheShortcutClass put: a.",
+                        "Smalltalk at: #TsPrim116OldShortcut put: (a >> #tsDnu0:).",
+                        "Smalltalk at: #TsPrim116NewShortcut put: (b >> #tsDnu0:). a"));
+        try {
+            evaluate("Object tsSetDNUShortcuts: " + SHORTCUTS);
+            context.enter();
+            try {
+                final NativeObject selector = image.asByteSymbol("tsCoexistingCacheProbe");
+                final MethodCacheEntry entry = (MethodCacheEntry) image.lookup(recvClass, selector);
+                final DispatchFailureResult messageFallback = entry.getOrCreateDispatchFailure(recvClass, selector);
+                assertFalse(messageFallback.isShortcut());
+                final DispatchFailureResult shortcut0 = entry.getOrCreateDispatchFailure(recvClass, selector, 0);
+                final DispatchFailureResult shortcut2 = entry.getOrCreateDispatchFailure(recvClass, selector, 2);
+                assertTrue(shortcut0.isShortcut());
+                assertTrue(shortcut2.isShortcut());
+                assertNotSame(shortcut0.fallbackMethod(), shortcut2.fallbackMethod());
+                assertSame(messageFallback, entry.getOrCreateDispatchFailure(recvClass, selector));
+                assertSame(messageFallback, entry.getOrCreateDispatchFailure(recvClass, selector, 4));
+                assertSame(shortcut0, entry.getOrCreateDispatchFailure(recvClass, selector, 0));
+                assertSame(shortcut2, entry.getOrCreateDispatchFailure(recvClass, selector, 2));
+                assertTrue(entry.usesMethod(messageFallback.fallbackMethod()));
+                assertTrue(entry.usesMethod(shortcut0.fallbackMethod()));
+                assertTrue(entry.usesMethod(shortcut2.fallbackMethod()));
+
+                assertTrue(image.getLookupAssumption(recvClass, selector, null, shortcut0.fallbackMethod(), true).isValid());
+                assertSame(image.getLookupAssumption(recvClass, selector, null, shortcut0.fallbackMethod(), true),
+                                image.getLookupAssumption(recvClass, selector, null, shortcut2.fallbackMethod(), true));
+                assertSame(image.getLookupAssumption(recvClass, selector, null, shortcut0.fallbackMethod(), true),
+                                image.getLookupAssumption(recvClass, selector, null, messageFallback.fallbackMethod(), false));
+                assertTrue(image.getLookupAssumption(recvClass, selector, null, shortcut0.fallbackMethod(), true).isValid());
+            } finally {
+                context.leave();
+            }
+
+            evaluate("Object tsSetDNUShortcuts: #()");
+            context.enter();
+            try {
+                final NativeObject disabledSelector = image.asByteSymbol("tsCoexistingCacheProbeDisabled");
+                final MethodCacheEntry disabledEntry = (MethodCacheEntry) image.lookup(recvClass, disabledSelector);
+                final DispatchFailureResult disabled0 = disabledEntry.getOrCreateDispatchFailure(recvClass, disabledSelector, 0);
+                assertFalse(disabled0.isShortcut());
+                assertSame(disabled0, disabledEntry.getOrCreateDispatchFailure(recvClass, disabledSelector));
+            } finally {
+                context.leave();
+            }
+            evaluate("Object tsSetDNUShortcuts: " + SHORTCUTS);
+
+            makeMegamorphic("tsSendPrim116ShortcutProbe", "tsPrim116ShortcutProbe");
+            assertEvaluatesToTrue("(Object new tsSendPrim116ShortcutProbe: TsCacheShortcutClass new) = #(#tsPrim116ShortcutProbe)");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #()) = #(#tsPrim116PerformProbe)");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #(1)) = #(1 #tsPrim116PerformProbe)");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #(1 2)) = #(1 2 #tsPrim116PerformProbe)");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #(1 2 3)) = #(1 2 3 #tsPrim116PerformProbe)");
+            assertEvaluatesToTrue("((Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #(1 2 3 4)) isKindOf: Message)");
+            evaluate("| values | values := TsCacheShortcutClass methodDict instVarNamed: #array. values at: (values indexOf: TsPrim116OldShortcut) put: TsPrim116NewShortcut");
+            assertEvaluatesToTrue("(Object new tsSendPrim116ShortcutProbe: TsCacheShortcutClass new) = #(#tsPrim116ShortcutProbe)");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #()) = #(#tsPrim116PerformProbe)");
+            evaluate("TsPrim116OldShortcut flushCache");
+            assertEvaluatesToTrue("(Object new tsSendPrim116ShortcutProbe: TsCacheShortcutClass new) == #replacedShortcut");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #()) == #replacedShortcut");
+            assertEvaluatesToTrue("(Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #(1)) = #(1 #tsPrim116PerformProbe)");
+            assertEvaluatesToTrue("((Object new tsPerformPrim116ShortcutProbe: TsCacheShortcutClass new arguments: #(1 2 3 4)) isKindOf: Message)");
+        } finally {
+            evaluate(String.join(" ",
+                            "TsCacheShortcutClass methodDict at: #tsDnu0: put: TsPrim116OldShortcut.",
+                            "Object tsSetDNUShortcuts: #(). #tsDnu0: flushCache.",
+                            "Smalltalk globals removeKey: #TsCacheShortcutClass; removeKey: #TsPrim116OldShortcut; removeKey: #TsPrim116NewShortcut"));
+        }
+    }
+
+    @Test
+    public void testFixingWrongArityShortcutInPlaceAndWideSymbolSelector() {
+        defineShortcutPrimitive();
+        defineSender("tsSendWrongArityFixProbe", "tsWrongArityFixProbe");
+        patchMethod("Object", "tsDirectWrongArityFixProbe:",
+                        "tsDirectWrongArityFixProbe: x ^ x tsDirectWrongArityProbe");
+        patchMethod("Object", "tsPerformWrongArityFixProbe:",
+                        "tsPerformWrongArityFixProbe: x ^ x perform: #tsWrongArityPerformProbe withArguments: #()");
+        patchMethod("Object", "tsSend6ArgOnShortcutClass:",
+                        "tsSend6ArgOnShortcutClass: x ^ x tsSix1: 1 a2: 2 a3: 3 a4: 4 a5: 5 a6: 6");
+        evaluate(String.join(" ",
+                        "| a donor |",
+                        "a := Object newSubclass.",
+                        "a compileSilently: 'doesNotUnderstand: m ^ #dnuFallback'.",
+                        "donor := Object newSubclass.",
+                        "donor compileSilently: 'tsWrong0: x extra: y ^ #wrongArity'.",
+                        "donor compileSilently: 'tsRight0: s ^ {#fixedShortcut. s}'.",
+                        "a methodDict at: #tsDnu0: put: (donor >> #tsWrong0:extra:).",
+                        "Smalltalk at: #TsWrongArityClass put: a.",
+                        "Smalltalk at: #TsRightArityMethod put: (donor >> #tsRight0:)"));
+        try {
+            evaluate("Object tsSetDNUShortcuts: #(#tsDnu0:)");
+            makeMegamorphic("tsSendWrongArityFixProbe", "tsWrongArityFixProbe");
+            assertEvaluatesToTrue("(Object new tsDirectWrongArityFixProbe: TsWrongArityClass new) == #dnuFallback");
+            assertEvaluatesToTrue("(Object new tsPerformWrongArityFixProbe: TsWrongArityClass new) == #dnuFallback");
+            assertEvaluatesToTrue("(Object new tsSendWrongArityFixProbe: TsWrongArityClass new) == #dnuFallback");
+
+            evaluate("TsWrongArityClass methodDict at: #tsDnu0: put: TsRightArityMethod");
+            assertEvaluatesToTrue("(Object new tsDirectWrongArityFixProbe: TsWrongArityClass new) = #(#fixedShortcut #tsDirectWrongArityProbe)");
+            assertEvaluatesToTrue("(Object new tsPerformWrongArityFixProbe: TsWrongArityClass new) = #(#fixedShortcut #tsWrongArityPerformProbe)");
+            assertEvaluatesToTrue("(Object new tsSendWrongArityFixProbe: TsWrongArityClass new) = #(#fixedShortcut #tsWrongArityFixProbe)");
+            assertEvaluatesToTrue("(Object new tsSend6ArgOnShortcutClass: TsWrongArityClass new) == #dnuFallback");
+
+            assertEvaluatesToTrue(
+                            "| wideSel |",
+                            "wideSel := ('tsWideDnu0', (String with: (Character value: 16r03B1)), ':') asSymbol.",
+                            "TsWrongArityClass methodDict at: wideSel put: TsRightArityMethod.",
+                            "Object tsSetDNUShortcuts: {wideSel}.",
+                            "wideSel class name = 'WideSymbol' and: [(Object new tsDirectWrongArityFixProbe: TsWrongArityClass new) = #(#fixedShortcut #tsDirectWrongArityProbe)]");
+        } finally {
+            evaluate(String.join(" ",
+                            "Object tsSetDNUShortcuts: #(). #tsDnu0: flushCache.",
+                            "Smalltalk globals removeKey: #TsWrongArityClass; removeKey: #TsRightArityMethod"));
+        }
+    }
+
+    /**
+     * Direct message-fallback and shortcut-fallback targets whose classes move to new targets must
+     * be reclaimed in place without overflowing the send site to megamorphic lookup.
+     */
+    @Test
+    public void testShortcutTargetsReclaimedInPlace() {
+        defineShortcutPrimitive();
+        defineSender("tsSendShortcutReclaimProbe", "tsShortcutReclaimProbe");
+        assertEvaluatesToTrue(
+                        "| base a b sender |",
+                        "base := Object newSubclass. base compileSilently: 'doesNotUnderstand: aMessage ^ aMessage lookupClass'.",
+                        "a := base newSubclass. b := base newSubclass.",
+                        "sender := Object new.",
+                        "[1 to: 10 do: [:i |",
+                        "    Object tsSetDNUShortcuts: #().",
+                        "    ((sender tsSendShortcutReclaimProbe: a new) == a and: [(sender tsSendShortcutReclaimProbe: b new) == b]) ifFalse: [^ false].",
+                        "    Object tsSetDNUShortcuts: #(#tsDnu0:).",
+                        "    base compileSilently: 'tsDnu0: selector ^ ', i printString.",
+                        "    ((sender tsSendShortcutReclaimProbe: a new) = i and: [(sender tsSendShortcutReclaimProbe: b new) = i]) ifFalse: [^ false].",
+                        "    base compileSilently: 'tsDnu0: selector ^ ', (i + 100) printString.",
+                        "    ((sender tsSendShortcutReclaimProbe: a new) = (i + 100) and: [(sender tsSendShortcutReclaimProbe: b new) = (i + 100)]) ifFalse: [^ false].",
+                        "    base removeSelectorSilently: #tsDnu0:]]",
+                        "    ensure: [Object tsSetDNUShortcuts: #()].",
+                        "(sender tsSendShortcutReclaimProbe: a new) == a and: [(sender tsSendShortcutReclaimProbe: b new) == b]");
+        final Dispatch0Node sendNode = findSend0Node("tsSendShortcutReclaimProbe", "tsShortcutReclaimProbe");
         assertFalse(sendNode.isMegamorphicLookup());
         assertFalse(sendNode.isMegamorphicCall());
         assertEquals(2, sendNode.getNumCachedClasses());
